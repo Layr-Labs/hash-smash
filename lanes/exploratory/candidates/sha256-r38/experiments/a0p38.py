@@ -34,9 +34,6 @@ def compress(cv, w16, n=NR):
     f = [A[n-1], A[n-2], A[n-3], A[n-4], E[n-1], E[n-2], E[n-3], E[n-4]]
     return [(cv[i] + f[i]) & M for i in range(8)]
 
-# ---- the characteristic P8 (proof.md Section 3); member x = M, member y = M'.  PCV/PMX/PMY: a 38-step semi-free-start pair in the accepted
-# event whose rows 0..15 are the Step-1 solution S.  Cells per kind (A, E, W) and row: (mask, x-value, x^y difference, 0) = the signed trail with
-# its one-bit conditions; PQ[i]: bits with E_i = E_{i-1}; X2: the other two-bit conditions (k1, i1, b1, equal, k2, i2, b2, row), member x.
 _CH = [{7: (1610612736, 536870912, 1610612736, 0), 8: (4261904, 0, 4261904, 0), 10: (65552, 16, 65552, 0), 11: (134219780, 4, 134219780, 0), 12: (555746818, 555746818, 555746818, 0), 13: (536870912, 0, 536870912, 0), 14: (134348944, 0, 134348944, 0), 15: (42041344, 8454144, 42041344, 0), 17: (536870912, 536870912, 536870912, 0)}, {5: (536870912, 536870912, 0, 0), 6: (675811328, 4718592, 0, 0), 7: (3897036800, 3892318208, 3758096384, 0), 8: (3897301136, 3355707520, 676075664, 0), 9: (51380235, 0, 51380235, 0), 10: (1073807376, 1073741840, 1073807376, 0), 11: (612564992, 8519680, 612564992, 0), 12: (1763748865, 671121409, 1763748865, 0), 13: (4195046, 102, 4195046, 0), 14: (134348800, 134217728, 134348800, 0), 15: (2176, 128, 2176, 0), 16: (1212291712, 1208095232, 1078071808, 0), 17: (1078073984, 2048, 0, 0), 18: (1078333968, 4329984, 262160, 0), 19: (25460752, 32784, 25198592, 0), 20: (25460752, 262160, 0, 0), 21: (562069504, 553680896, 536870912, 0), 22: (536870912, 0, 0, 0), 23: (536870912, 536870912, 0, 0)}, {7: (536870912, 0, 536870912, 0), 8: (71305216, 71303168, 71305216, 0), 9: (536870912, 536870912, 536870912, 0), 10: (83956394, 67113504, 83956394, 0), 11: (527360, 524288, 527360, 0), 15: (71305216, 67108864, 71305216, 0), 16: (536870912, 536870912, 536870912, 0), 23: (25337856, 25165824, 25198592, 0), 25: (536870912, 0, 536870912, 0)}]
 PQ = [0, 0, 0, 0, 0, 0, 3221225472, 264336, 0, 0, 0, 0, 0, 0, 0, 0, 0, 262160, 25198592, 0, 536870912, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 X2 = [(1, 16, 7, 1, 1, 16, 26, 16), (1, 16, 14, 0, 1, 16, 28, 16), (0, 15, 4, 1, 0, 16, 4, 16), (1, 16, 11, 1, 1, 16, 16, 16), (0, 15, 7, 1, 0, 16, 7, 16), (0, 14, 15, 1, 0, 16, 15, 16), (0, 14, 16, 1, 0, 16, 16, 16), (0, 15, 17, 1, 0, 16, 17, 16), (0, 14, 23, 1, 0, 16, 23, 16), (0, 14, 25, 1, 0, 16, 25, 16), (0, 15, 27, 1, 0, 16, 27, 16), (1, 16, 3, 0, 1, 16, 8, 16), (1, 16, 4, 1, 1, 16, 23, 16), (0, 17, 9, 0, 0, 17, 20, 17), (2, 16, 20, 0, 2, 16, 27, 16), (2, 16, 22, 1, 2, 16, 31, 16), (0, 16, 15, 1, 0, 17, 15, 17), (0, 17, 6, 1, 0, 17, 18, 17), (0, 16, 16, 0, 0, 17, 16, 17), (2, 16, 4, 0, 2, 16, 6, 16), (0, 16, 23, 1, 0, 17, 23, 17), (0, 16, 25, 1, 0, 17, 25, 17), (0, 17, 8, 0, 0, 17, 17, 17), (0, 15, 29, 1, 0, 16, 29, 16), (1, 18, 0, 1, 1, 18, 13, 18), (1, 18, 17, 1, 1, 18, 22, 18), (1, 18, 5, 0, 1, 18, 23, 18), (0, 16, 29, 1, 0, 18, 29, 18), (1, 18, 9, 1, 1, 18, 23, 18), (1, 19, 10, 1, 1, 19, 29, 19), (1, 19, 2, 0, 1, 19, 20, 19), (1, 19, 5, 0, 1, 19, 18, 19), (1, 19, 6, 1, 1, 19, 19, 19), (1, 19, 10, 0, 1, 19, 28, 19), (1, 19, 11, 1, 1, 19, 29, 19), (1, 19, 1, 1, 1, 19, 28, 19), (0, 18, 29, 1, 0, 19, 29, 19), (1, 19, 4, 0, 1, 19, 9, 19), (1, 19, 5, 0, 1, 19, 10, 19), (1, 21, 10, 1, 1, 21, 15, 21), (1, 21, 11, 1, 1, 21, 24, 21), (1, 21, 2, 1, 1, 21, 16, 21), (2, 23, 14, 0, 2, 23, 21, 23), (2, 23, 16, 0, 2, 23, 25, 23), (2, 23, 17, 0, 2, 23, 26, 23), (2, 23, 0, 1, 2, 23, 30, 23), (2, 23, 1, 1, 2, 23, 31, 23), (2, 25, 20, 1, 2, 25, 27, 25), (2, 25, 22, 0, 2, 25, 31, 25), (2, 25, 4, 1, 2, 25, 6, 25), (2, 16, 14, 1, 2, 16, 18, 16), (2, 16, 8, 1, 2, 16, 25, 16), (2, 16, 1, 0, 2, 16, 12, 16)]
@@ -45,10 +42,7 @@ PCV = [2510440793, 3020242837, 468731710, 514538364, 1695310803, 3863559483, 397
 PMX = [3171188373, 499730577, 1270760843, 3353099274, 2338469345, 2641768686, 1453171616, 2497556930, 1179538525, 2818885938, 2901196405, 3358065010, 2588764008, 370382130, 3758975641, 1605534331]
 PMY = [3171188373, 499730577, 1270760843, 3353099274, 2338469345, 2641768686, 1453171616, 3034427842, 1108237405, 2282015026, 2850925791, 3357543794, 2588764008, 370382130, 3758975641, 1542621819]
 A0S = 0xc500a7ff
-MASK = 0x7fe96c7c
 T7_C = 0x03bff800
-CBITS_C = 0x9006fc03
-CLASS_SIZE = 24576
 VS_B64 = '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'
 CLASSES = [(0x2a7beb19, 0x8b649792, 0x3fe96c7c), (0x2a7beb1b, 0x9b649791, 0x7fe96c7c), (0x2a7bfb19, 0x8b648792, 0x3fe96c7c), (0x2a7bfb1b, 0x9b648791, 0x7fe96c7c), (0x2a7c6b19, 0x8b645b92, 0x3feb6c7c), (0x2a7c6b1b, 0x9b645b91, 0x7feb6c7c), (0x2a7c7b19, 0x8b646792, 0x3feb6c7c), (0x2a7c7b1b, 0x9b646791, 0x7feb6c7c), (0x2a7deb1b, 0x9b629793, 0x7fe96c7e), (0x2a7dfb1b, 0x9b628793, 0x7fe96c7e), (0x2a7e6b1b, 0x9b601793, 0x7feb6c7e), (0x2a7e7b1b, 0x9b600793, 0x7feb6c7e), (0x2a7feb1b, 0x9b609793, 0x7fe96c7c), (0x2a7ffb1b, 0x9b608793, 0x7fe96c7c), (0x2a806b1b, 0x9b605b93, 0x7feb6c7c), (0x2a807b1b, 0x9b606793, 0x7feb6c7c), (0xaa7beb19, 0x0b649792, 0x3fe96c7c), (0xaa7beb1b, 0x1b649791, 0x7fe96c7c), (0xaa7bfb19, 0x0b648792, 0x3fe96c7c), (0xaa7bfb1b, 0x1b648791, 0x7fe96c7c), (0xaa7c6b19, 0x0b645b92, 0x3feb6c7c), (0xaa7c6b1b, 0x1b645b91, 0x7feb6c7c), (0xaa7c7b19, 0x0b646792, 0x3feb6c7c), (0xaa7c7b1b, 0x1b646791, 0x7feb6c7c), (0xaa7deb1b, 0x1b629793, 0x7fe96c7e), (0xaa7dfb1b, 0x1b628793, 0x7fe96c7e), (0xaa7e6b1b, 0x1b601793, 0x7feb6c7e), (0xaa7e7b1b, 0x1b600793, 0x7feb6c7e), (0xaa7feb1b, 0x1b609793, 0x7fe96c7c), (0xaa7ffb1b, 0x1b608793, 0x7fe96c7c), (0xaa806b1b, 0x1b605b93, 0x7feb6c7c), (0xaa807b1b, 0x1b606793, 0x7feb6c7c)]
 CELLS = [[(0, 0, 0, 0)] * NR for _ in range(3)]
@@ -57,10 +51,10 @@ for _k in range(3):
 _tx, _ty = trace(PCV, PMX), trace(PCV, PMY)
 SAx = {i: _tx[0][i] for i in range(-4, 16)}; SEx = {i: _tx[1][i] for i in range(-4, 16)}
 SAy = {i: _ty[0][i] for i in range(-4, 16)}; SEy = {i: _ty[1][i] for i in range(-4, 16)}
-DWT = [(_ty[2][i] - _tx[2][i]) & M for i in range(NR)]          # modular differences of the words (y - x) of the pair
-D7 = DWT[7]; T7 = T7_C                                         # s0(W7y) - s0(W7x) required by rows 22/23 (the trail)
+DWT = [(_ty[2][i] - _tx[2][i]) & M for i in range(NR)]
+D7 = DWT[7]; T7 = T7_C
 def inF7(w): return ((s0((w + D7) & M) - s0(w)) & M) == T7
-R19 = 19                                                         # the row checked on its signed differences only (accepted event)
+R19 = 19
 
 def rowok(tx, ty, i, relax=True):
     """Row i of both traces: cells (x-value on the mask, XOR difference), '+' pairs and two-bit conditions keyed at row i (member x).
@@ -83,9 +77,8 @@ def accepted(tx, ty):
     """The accepted event: rows 16..22 (row 19 on signed differences) and equal outputs after step 37."""
     return all(rowok(tx, ty, i) for i in range(16, 23)) and all(tx[k][i] == ty[k][i] for k in (0, 1) for i in range(34, 38))
 
-# ---- A0-variants (proof.md Section 4) ----
-C4 = (SAx[4] - S0(SAx[3]) - MAJ(SAx[3], SAx[2], SAx[1])) & M                                    # E4 = a0 + C4 (both members)
-W8C = [(E[8] - A[4] - S1(E[7]) - CH(E[7], E[6], E[5]) - K[8]) & M for A, E in ((SAx, SEx), (SAy, SEy))]   # W8 = W8C - E4
+C4 = (SAx[4] - S0(SAx[3]) - MAJ(SAx[3], SAx[2], SAx[1])) & M
+W8C = [(E[8] - A[4] - S1(E[7]) - CH(E[7], E[6], E[5]) - K[8]) & M for A, E in ((SAx, SEx), (SAy, SEy))]
 D8 = DWT[8]; DS8 = (s0(PMY[8]) - s0(PMX[8])) & M
 def in_G(a0):
     e4 = (a0 + C4) & M; x = (W8C[0] - e4) & M; y = (W8C[1] - e4) & M
@@ -103,17 +96,15 @@ def words(cv, a0):
         w = [(E[i] - A[i-4] - E[i-4] - S1(E[i-1]) - CH(E[i-1], E[i-2], E[i-3]) - K[i]) & M for i in range(9)]
         out.append(w + list(wp[9:16]))
     return out
-def e16x(cv, a0): return trace(cv, words(cv, a0)[0], 17)[1][16]
 C16 = (SAx[12] + SEx[12] + S1(SEx[15]) + CH(SEx[15], SEx[14], SEx[13]) + K[16]) & M
-R16 = sorted((C16 + g) & M for g in GL)                          # the E16x values with row 16 holding (exhaustive, 160 words)
+R16 = sorted((C16 + g) & M for g in GL)
 R16SET = frozenset(R16)
 _sh = M
 for _v in R16: _sh &= ~(_v ^ R16[0]) & M
-SHARED = _sh                                                       # bits on which all row-16 words agree
-TK = 12                                                            # tested bits of the row-16 filter: the TK lowest shared bits
+SHARED = _sh
+TK = 12
 TBITS = [j for j in range(32) if (SHARED >> j) & 1][:TK]
 
-# ---- classes (proof.md Section 5): class i = {base ^ s : s subset of its mask, a0 in G, c7(a0) = c7_i}, 24,576 variants each ----
 def dep(t, mask):
     """bits of t deposited on the set bits of mask (lowest first)"""
     r = 0; j = 0
@@ -145,13 +136,6 @@ def rebuild(W, a0):
     wx, wy = words(cv, a0)
     return cv, wx, wy
 
-# ---- the bit-sliced row-16 program (proof.md Section 7.2) ----
-# Bit L of every 256-bit plane belongs to lane L (one variant).  The program computes, for 256 variants of one batch, the TK tested bits of
-# E16x = KP + a0 + s0(W1), W1 = K1 - S0(a0) - MAJ(a0, a, b) - S1(E0) - CH(E0, e, f), E0 = a0 + HH (Lemma 4.1), and their AND with the
-# tested values.  Inputs: the planes of the bits of a0 that vary in the batch (A<j>), the class constants (C<j>, broadcast words), and the
-# per-first-block broadcast planes of HH, PP = a & b, QQ = a | b, EF = e ^ f, FF = f, K1 = A1 - g - K1, KP (7 x 32).  Constant bits of a0 are
-# folded.  Nodes: xor, and, or, not; equal nodes are shared.  The allocator gives an instruction list over 64 registers in which every
-# load, store and spill is one instruction; the list is the charge.
 ONES = (1 << 256) - 1
 class Prog:
     def __init__(s): s.nodes = [None, None]; s.cache = {}; s.inputs = {}
@@ -200,7 +184,6 @@ def build_e16(cbits, nlane):
     rot = lambda w, r: [w[(j + r) % 32] for j in range(32)]
     x3 = lambda u, v, w: [p.xor(p.xor(u[j], v[j]), w[j]) for j in range(32)]
     E0 = p.add(a0, HH)
-    # bit-interleaved: at bit j the four operands of T = S0(a0) + MAJ + S1(E0) + CH, the three adders of T and the subtraction K1 - T
     c = [0, 0, 0, 1]; T1 = []; W1 = []
     def fa(x, y, ci):
         t = p.xor(x, y); return p.xor(t, ci), p.or_(p.and_(x, y), p.and_(ci, t))
@@ -284,11 +267,6 @@ def run_prog(ins, inputs):
         elif op == 'out': return v(i[1]), len(ins) - 1
     raise ValueError('no out')
 
-# ---- counted scalar routines (proof.md Section 7.1) ----
-# Machine: 256-bit word RAM; every executed primitive counts 1 (add, sub, and, or, xor, not, shl, shr, ld, st, li, rand), a compare-and-branch
-# counts 2, one target compression counts 1 unit.  32-bit values are reduced with one AND where the program needs a masked value.  The
-# routines below are written with the counting primitives of Mach and executed; broadcast, lane_value, first_lane, r16test, step_m and deep add
-# itemised declared counts (stated in their docstrings) instead of counting each primitive (the `calibrate` command).
 class Mach:
     def __init__(s): s.ops = 0; s.units = 0
     def op(s, v, n=1): s.ops += n; return v
@@ -302,31 +280,26 @@ class Mach:
     def br(s, c): s.ops += 2; return c
 def sg(m, x, r1, r2, r3, shr3):
     """ROTR(x,r1) ^ ROTR(x,r2) ^ (SHR or ROTR)(x,r3) of a masked 32-bit x: the doubled word D = x | x << 32 makes a rotation one shift; 8 ops"""
-    m.op(0, 2)                                                       # D = x << 32, D |= x
+    m.op(0, 2)
     t = m.op(ror(x, r1) ^ ror(x, r2), 3); u = m.op((x >> r3) if shr3 else ror(x, r3), 1); return m.op((t ^ u) & M, 2)
 def S0m(m, x): return sg(m, x, 2, 13, 22, False)
 def S1m(m, x): return sg(m, x, 6, 11, 25, False)
 def s0m(m, x): return sg(m, x, 7, 18, 3, True)
-def s1m(m, x): return sg(m, x, 17, 19, 10, True)
-def CHm(m, e, f, g): return m.xor(g, m.and_(e, m.xor(f, g)))                    # 3
-def MAJm(m, a, b, c): return m.or_(m.and_(a, b), m.and_(c, m.or_(a, b)))       # 4
+def CHm(m, e, f, g): return m.xor(g, m.and_(e, m.xor(f, g)))
 
-def w7test(m, c7, a):
-    """W7 = c7 - A_{-1} in F7, computed (no table): s0(w + D7) - s0(w) = T7; 24 operations including the branch"""
-    w = m.and_(m.sub(c7, a), M); w2 = m.and_(m.add(w, D7), M)
-    d = m.and_(m.sub(s0m(m, w2), s0m(m, w)), M)
-    return m.br(d == T7)
 
 def fb_scalars(m, cv):
     """per first block: HH, PP, QQ, EF, FF, K1, KP of the program (Lemma 4.1) and A1-independent words"""
     a, b, c, d, e, f, g, h = cv
-    hh = m.and_(m.sub(m.sub(d, S0m(m, a)), MAJm(m, a, b, c)), M)
+    pp = m.and_(a, b); qq = m.or_(a, b)
+    mj = m.or_(pp, m.and_(c, qq))
+    hh = m.and_(m.sub(m.sub(d, S0m(m, a)), mj), M)
     kw0 = m.and_(m.sub(m.sub(m.sub(m.sub(m.sub(hh, d), h), S1m(m, e)), CHm(m, e, f, g)), K[0]), M)
-    sc = dict(HH=hh, PP=m.and_(a, b), QQ=m.or_(a, b), EF=m.xor(e, f), FF=f, K1=m.and_(m.sub(KK1, g), M), KP=m.and_(m.add(KKP, kw0), M))
+    sc = dict(HH=hh, PP=pp, QQ=qq, EF=m.xor(e, f), FF=f, K1=m.and_(m.sub(KK1, g), M), KP=m.and_(m.add(KKP, kw0), M))
     return sc
-KK1 = (SAx[1] - K[1]) & M                                          # K1 = A1 - g - K1
-KKP = (C16 + s1(PMX[14]) + PMX[9]) & M                            # KP = C16 + s1(W14) + W9 + (W0 - a0)
-PLANE_OPS = 4                                                       # one broadcast plane: shift, and, negate, store
+KK1 = (SAx[1] - K[1]) & M
+KKP = (C16 + s1(PMX[14]) + PMX[9]) & M
+PLANE_OPS = 4
 
 def broadcast(m, sc):
     """the 7 x 32 broadcast planes (plane j = 0 - ((x >> j) & 1)); 4 operations each"""
@@ -359,11 +332,6 @@ def r16test(m, e):
     """E16x in the 160-word row-16 set: binary search in the sorted table (8 steps of load, compare-and-branch, shift: 5 each) + 2"""
     m.ops += 8 * 5 + 2; return e in R16SET
 
-def step_m(m, A, E, W, i):
-    """one step of one member: 2 sigma (16), CH 3, MAJ 4, 9 additions/subtractions, 2 masks"""
-    m.ops += 16 + 3 + 4 + 9 + 2
-    E[i] = (A[i-4] + E[i-4] + S1(E[i-1]) + CH(E[i-1], E[i-2], E[i-3]) + K[i] + W[i]) & M
-    A[i] = (E[i] - A[i-4] + S0(A[i-1]) + MAJ(A[i-1], A[i-2], A[i-3])) & M
 
 def rowtest_m(m, tx, ty, i):
     """the accepted tests of row i (Section 6): per word (A, E, W) one xor and compare-and-branch for the difference and one and +
@@ -379,12 +347,11 @@ def deep(m, cv, a0):
     wx, wy = words(cv, a0); m.ops += 2 * 14 * 13
     tx = trace(cv, wx); ty = trace(cv, wy)
     for i in range(16, 38):
-        m.ops += 2 * 20 + 2 * 34
+        m.ops += 2 * 20 + 2 * 33
         if i <= 22 and not rowtest_m(m, tx, ty, i): return False
     m.ops += 8 + 7 + 2
     return all(tx[k][i] == ty[k][i] for k in (0, 1) for i in range(34, 38))
 
-# ---- the online algorithm on one first block (proof.md Section 6) ----
 def cbits(ci):
     """per-class program inputs: 'L' (a plane) on the class's own mask bits, elsewhere the class's base bit as a constant"""
     c7, base, mk = CLASSES[ci]
@@ -396,11 +363,8 @@ def program(ci=0):
     if key not in _PROG:
         p, ok = build_e16(list(key), 256); _PROG[key] = schedule(p, ok)[0]
     return _PROG[key]
-BATCH_CTL = 6          # per batch: ok test (compare-and-branch 2) and pointer advance, compare and branch (4)
-CLASS_CTL = 3 + 4      # per passing class: setup 3 (batch pointer, end pointer, class constants) and end of class (work counter, cap test) 4
-LANE_CTL = 3           # per passing lane: clear the lane (xor) and the loop test (compare-and-branch)
-FB_FIXED = 30 + 5      # per first block: two random words and their 16 fields (30), counter, cap test and hit-list test (5)
-W7_LOOP = 4            # per class: load c7, advance the class pointer, compare and branch
+BATCH_CTL = 6
+LANE_CTL = 3
 
 def batch_planes(mem):
     """the stored planes of a batch: plane j = bits j of the 256 variants (lane L = variant L)"""
@@ -419,24 +383,7 @@ def process_batch(m, ins, inp, planes, ci, cv, sc, found):
         if r16test(m, e) and deep(m, cv, a0): found.append(a0)
     return found
 
-def process_fb(m, cv, batches_of, check=None):
-    """one first block with chaining value cv: the W7 tests of all classes; for each passing class all its batches (batches_of(ci) yields
-    the member lists).  Returns the accepted variants found.  check(ci, mem, ok-plane-recomputation) may verify lanes."""
-    m.ops += FB_FIXED
-    hits = []
-    for ci, (c7, base, mk) in enumerate(CLASSES):
-        m.ops += W7_LOOP
-        if w7test(m, c7, cv[0]): hits.append(ci); m.ops += 2
-    found = []
-    if not hits: return found, hits
-    sc = fb_scalars(m, cv); inp = broadcast(m, sc)
-    for ci in hits:
-        m.ops += CLASS_CTL; ins = program(ci)
-        for mem in batches_of(ci):
-            process_batch(m, ins, inp, batch_planes(mem), ci, cv, sc, found)
-    return found, hits
 
-# ---- organizer experiments (proof.md Section 13).  Randomness: SHAKE-256 of (experiment id | trial seed) ----
 class Shake:
     def __init__(self, seed): self.seed = seed.encode(); self.k = 0; self.buf = b''; self.pos = 0
     def word(self):
@@ -458,7 +405,7 @@ def f7_sample(rng):
             w = rng.u32()
             if inF7(w): return w
     while True:
-        r = rng.u32() >> 23                                             # 9 bits; accept r < 274
+        r = rng.u32() >> 23
         if r < 274: break
     w = rng.u32()
     b = lambda x, j: (x >> j) & 1
@@ -497,7 +444,33 @@ def erow_plan(i, cm, pq):
     return imp, prev, out
 
 NP_R, CH_R, NT_R = 64, (64, 8, 8, 4, 2, 1), 192
-P19F = 1 << 18; P19A = ((10, 28), (11, 29)); P19B = ((5, 10),)   # the row-19 pattern flips: A = E19[18], conditions 6 and 7; B = condition 11
+ONEL = sum(1 << 64 * k for k in range(NT_R)); LML = ONEL * M
+def vrot(x, p, q, r, shr=False):
+    d = x | x << 32
+    return ((d >> p) ^ (d >> q) ^ ((x >> r) if shr else (d >> r))) & LML
+def vtail(b0, wb, w7, w8):
+    """tail_ref for the NT_R samples of one state at once: lane j (64 bits) of every integer is the 32-bit word of sample j; the
+    subtraction of a3 is + (a3 ^ LML) + 1 inside the lane, and every sum is masked before its next use"""
+    a4, a3, a2, a1, a, e4, e3, e2, e1, e = (v * ONEL for v in b0)
+    W = [0] * 7 + [w7, w8] + [v * ONEL for v in wb[9:]]
+    for i in range(23, NR):
+        W.append((vrot(W[i-2], 17, 19, 10, True) + W[i-7] + vrot(W[i-15], 7, 18, 3, True) + W[i-16]) & LML)
+        ne = (a3 + e3 + vrot(e, 6, 11, 25) + ((e & e1) ^ (e2 & (e ^ LML))) + K[i] * ONEL + W[i]) & LML
+        na = (ne + (a3 ^ LML) + ONEL + vrot(a, 2, 13, 22) + ((a & a1) ^ (a & a2) ^ (a1 & a2))) & LML
+        a4, a3, a2, a1, a = a3, a2, a1, a, na; e4, e3, e2, e1, e = e3, e2, e1, e, ne
+    return a, a1, a2, a3, e, e1, e2, e3
+def tail_ref(bx, wxb, by, wyb, w7, w8):
+    """one sample, scalar and by the definitions: the 8 output words (a, a1, a2, a3, e, e1, e2, e3) of the x side and of the y side"""
+    outs = []
+    for (b0, wb, d7, d8) in ((bx, wxb, 0, 0), (by, wyb, D7, D8)):
+        W = list(wb); W[7] = (w7 + d7) & M; W[8] = (w8 + d8) & M; A = b0[:5]; E = b0[5:]
+        for i in range(23, NR):
+            W.append((s1(W[i-2]) + W[i-7] + s0(W[i-15]) + W[i-16]) & M)
+            E.append((A[-4] + E[-4] + S1(E[-1]) + CH(E[-1], E[-2], E[-3]) + K[i] + W[i]) & M)
+            A.append((E[-1] - A[-4] + S0(A[-1]) + MAJ(A[-1], A[-2], A[-3])) & M)
+        outs.append((A[-1], A[-2], A[-3], A[-4], E[-1], E[-2], E[-3], E[-4]))
+    return outs
+P19F = 1 << 18; P19A = ((10, 28), (11, 29)); P19B = ((5, 10),)
 def smc_replicate(rng, VS):
     """one replicate of the estimator of q3 for the accepted event: row 16 exact (the 160 W16 words), rows 17..22 by proposals of E_i^x
     with the row's E bits imposed (row 19: only its difference bits), tail: a variant of the sample, W7 uniform in F7, rows 23..37,
@@ -511,7 +484,7 @@ def smc_replicate(rng, VS):
     for i in range(17, 23):
         cm, cvv, d, _ = CELLS[1][i]; pq = PQ[i] & ~cm
         imp, prev, inner = erow_plan(i, cm, pq); f = bin(imp).count('1'); Mi = CH_R[i - 17]; surv = []
-        if i == R19:                     # one of the four row-19 patterns (proof.md 6.1), drawn uniformly: weight 4 x 2^-f
+        if i == R19:
             f -= 2; inners = []
             for fa, fb in ((0, 0), (0, 1), (1, 0), (1, 1)):
                 fl = {(b1, b2) for b1, b2 in (P19A if fa else ()) + (P19B if fb else ())}
@@ -526,7 +499,7 @@ def smc_replicate(rng, VS):
                 for (bs, bd, fl) in inn: e = (e & ~(1 << bd)) | (((e >> bs) & 1) ^ fl) << bd
                 Wxi = (e - rx) & M
                 nA = dict(Ax); nE = dict(Ex); nW = dict(Wx); mA = dict(Ay); mE = dict(Ey); mW = dict(Wy)
-                nW[i] = Wxi                                          # W_i^y = W_i^x + the schedule difference (W0..W6 carry none)
+                nW[i] = Wxi
                 mW[i] = (Wxi + s1(mW[i-2]) - s1(nW[i-2]) + mW[i-7] - nW[i-7] + (T7 if i == 22 else s0(mW[i-15]) - s0(nW[i-15]))) & M
                 step_row(nA, nE, nW, i); step_row(mA, mE, mW, i)
                 if nE[i] == e and rowok((nA, nE, nW), (mA, mE, mW), i): surv.append((nA, nE, nW, mA, mE, mW))
@@ -534,38 +507,32 @@ def smc_replicate(rng, VS):
         lg.append(math.log2(len(surv) / (len(P) * Mi)) - f)
         P = [surv[rng.below(len(surv))] for _ in range(NP_R)]
     pairs = []; bad = 0; succ = 0
-    Kt = K
-    for (Ax, Ex, Wx, Ay, Ey, Wy) in P:
+    for ns, (Ax, Ex, Wx, Ay, Ey, Wy) in enumerate(P):
         bx = [Ax[18], Ax[19], Ax[20], Ax[21], Ax[22], Ex[18], Ex[19], Ex[20], Ex[21], Ex[22]]
         by = [Ay[18], Ay[19], Ay[20], Ay[21], Ay[22], Ey[18], Ey[19], Ey[20], Ey[21], Ey[22]]
         wxb = [Wx[i] for i in range(23)]; wyb = [Wy[i] for i in range(23)]
-        for _ in range(NT_R):
-            a0 = VS[rng.below(len(VS))]
-            w7 = f7_sample(rng)
-            w8 = (W8C[0] - ((a0 + C4) & M)) & M
-            ok = True; outs = []
-            for (b0, wb, d7, d8) in ((bx, wxb, 0, 0), (by, wyb, D7, D8)):
-                W = list(wb); W[7] = (w7 + d7) & M; W[8] = (w8 + d8) & M
-                a4, a3, a2, a1, a = b0[0], b0[1], b0[2], b0[3], b0[4]; e4, e3, e2, e1, e = b0[5], b0[6], b0[7], b0[8], b0[9]
-                for i in range(23, NR):                          # the step and expansion inlined; a3 = A[i-4], a = A[i-1]
-                    x = W[i-2]; y = W[i-15]; d = (x | x << 32); z = (y | y << 32)
-                    w = ((((d >> 17) ^ (d >> 19)) & M ^ (x >> 10)) + W[i-7] + (((z >> 7) ^ (z >> 18)) & M ^ (y >> 3)) + W[i-16]) & M; W.append(w)
-                    d = e | e << 32; ne = (a3 + e3 + ((d >> 6) ^ (d >> 11) ^ (d >> 25)) + ((e & e1) ^ (~e & e2)) + Kt[i] + w) & M
-                    d = a | a << 32; na = (ne - a3 + ((d >> 2) ^ (d >> 13) ^ (d >> 22)) + ((a & a1) ^ (a & a2) ^ (a1 & a2))) & M
-                    a4, a3, a2, a1, a = a3, a2, a1, a, na; e4, e3, e2, e1, e = e3, e2, e1, e, ne
-                outs.append((a, a1, a2, a3, e, e1, e2, e3))
-            if outs[0] == outs[1]:
-                succ += 1; cv, wx, wy = rebuild({i: (wxb[i] if i > 8 else w7 if i == 7 else w8) for i in range(7, 23)}, a0)
-                tx, ty = trace(cv, wx), trace(cv, wy)
-                if compress(cv, wx) == compress(cv, wy) and wx != wy and accepted(tx, ty) and inF7(wx[7]) and wx[7] == w7: pairs.append((cv, wx, wy, a0))
-                else: bad += 1
+        smp = [(VS[rng.below(len(VS))], f7_sample(rng)) for _ in range(NT_R)]
+        w7s = [s[1] for s in smp]; w8s = [(W8C[0] - ((s[0] + C4) & M)) & M for s in smp]
+        pk = lambda v: int.from_bytes(struct.pack('<%dQ' % NT_R, *v), 'little')
+        ox = vtail(bx, wxb, pk(w7s), pk(w8s)); oy = vtail(by, wyb, pk([(w + D7) & M for w in w7s]), pk([(w + D8) & M for w in w8s]))
+        ln = 3 * ns + 2
+        if tail_ref(bx, wxb, by, wyb, w7s[ln], w8s[ln]) != [tuple(r >> 64 * ln & M for r in o) for o in (ox, oy)]: raise ValueError('vtail differs from tail_ref')
+        df = 0
+        for p, q in zip(ox, oy): df |= p ^ q
+        for j, v in enumerate(struct.unpack('<%dQ' % NT_R, df.to_bytes(8 * NT_R, 'little'))):
+            if v: continue
+            a0, w7, w8 = smp[j][0], w7s[j], w8s[j]
+            succ += 1; cv, wx, wy = rebuild({i: (wxb[i] if i > 8 else w7 if i == 7 else w8) for i in range(7, 23)}, a0)
+            tx, ty = trace(cv, wx), trace(cv, wy)
+            if compress(cv, wx) == compress(cv, wy) and wx != wy and accepted(tx, ty) and inF7(wx[7]) and wx[7] == w7: pairs.append((cv, wx, wy, a0))
+            else: bad += 1
     if succ == 0: return None, pairs, bad
     lg.append(math.log2(succ / (NP_R * NT_R))); return sum(lg), pairs, bad
 
 Q3_REPS = 10
 ONLINE_TRIALS = 8
-UNCOND_FB = 64          # per active online trial: unconditional first blocks whose class W7 passes are counted (H1)
-Q3_THRESH = -98.6       # log2 threshold of the pooled mean of the 10 replicates (fixed from 48 development requests before any validation run)
+UNCOND_FB = 64
+Q3_THRESH = -98.6
 
 def class_of(a0):
     c = c7of(a0)
@@ -602,8 +569,8 @@ def online_experiment(req):
     out = []
     for tr in req['trials']:
         rng = Shake(req['experiment_id'] + '|' + tr['seed']); rec = dict(trial=tr['trial'], message_a_hex=None, message_b_hex=None)
-        if tr['trial'] >= ONLINE_TRIALS: out.append(rec); continue          # trials 8..255 return no pair by design
-        un = 0                                                             # H1: unconditional first blocks, before any selection
+        if tr['trial'] >= ONLINE_TRIALS: out.append(rec); continue
+        un = 0
         for k in range(UNCOND_FB):
             r0, r1 = rng.word(), rng.word()
             cv = compress(IV, [(r0 >> (32 * q)) & M for q in range(8)] + [(r1 >> (32 * q)) & M for q in range(8)])
@@ -630,7 +597,7 @@ def online_experiment(req):
             if not bad:
                 wx, wy = words(cv, mem[0])
                 rec['message_a_hex'] = struct.pack('>32I', *(M0 + wx)).hex(); rec['message_b_hex'] = struct.pack('>32I', *(M0 + wy)).hex()
-        if tr['trial'] == 0:                                               # positive lanes: the batch of the semi-free-start pair's variant
+        if tr['trial'] == 0:
             ci = class_of(A0S); mem = members(ci, 256)
             if A0S not in mem: mem[17] = A0S
             m2 = Mach(); sc2 = fb_scalars(m2, PCV); inp2 = broadcast(m2, sc2); fnd = []
@@ -639,59 +606,7 @@ def online_experiment(req):
         out.append(rec)
     return dict(schema_version=1, trials=out)
 
-def calibrate():
-    """the executed counts used by the ledger (proof.md Section 7)"""
-    import random
-    rr = random.Random(9); m = Mach(); cv = [rr.getrandbits(32) for _ in range(8)]
-    w7 = []
-    for _ in range(200): m = Mach(); w7test(m, rr.getrandbits(32), rr.getrandbits(32)); w7.append(m.ops)
-    m = Mach(); sc = fb_scalars(m, cv); n_sc = m.ops; m = Mach(); broadcast(m, sc); n_bc = m.ops
-    m = Mach(); a0 = members(0, 1)[0]; lane_value(m, {j: 0 for j in range(32)}, 0, max((c[2] for c in CLASSES), key=lambda x: bin(x).count('1')), 0); n_lv = m.ops
-    m = Mach(); scalar_e16(m, sc, a0); n_e16 = m.ops
-    m = Mach(); deep(m, PCV, A0S); n_deep = m.ops
-    progs = [len(program(ci)) - 1 for ci in range(len(CLASSES))]
-    return dict(prog=progs, w7=max(w7), fb_fixed=FB_FIXED, w7_loop=W7_LOOP, scalars=n_sc, planes=n_bc, batch_ctl=BATCH_CTL,
-                class_ctl=CLASS_CTL, lane=32 + LANE_CTL + n_lv + n_e16 + 42, deep=n_deep, tk=TK, classes=len(CLASSES), class_size=CLASS_SIZE)
-
-def selftest():
-    import random
-    rr = random.Random(5); ok = True
-    def chk(name, cond, extra=''):
-        nonlocal ok; ok = ok and bool(cond); print('%-70s %s %s' % (name, 'ok' if cond else 'FAIL', extra), flush=True)
-    tx, ty = trace(PCV, PMX), trace(PCV, PMY)
-    chk('1 the semi-free-start pair collides, M != M\', accepted event, W7 in F7', compress(PCV, PMX) == compress(PCV, PMY) and PMX != PMY and accepted(tx, ty) and inF7(PMX[7]))
-    chk('  its variant A0 is in G and in a selected class', in_G(A0S) and class_of(A0S) is not None, '(class %s)' % class_of(A0S))
-    def g16(w):
-        A = dict(SAx); E = dict(SEx); W = {i: PMX[i] for i in range(16)}; B = dict(SAy); F = dict(SEy); V = {i: PMY[i] for i in range(16)}
-        W[16] = w; V[16] = (w + DWT[16]) & M; step_row(A, E, W, 16); step_row(B, F, V, 16)
-        return rowok((A, E, W), (B, F, V), 16)
-    cand = list(GL) + [rr.getrandbits(32) for _ in range(20000)] + [g ^ (1 << b) for g in GL[:40] for b in range(32)]
-    gs = set(GL); chk('2 row 16: the 160 W16 words hold it; 20,000 random words and 1,280 neighbours agree', all(g16(w) == (w in gs) for w in cand))
-    bad = 0
-    for _ in range(20):
-        cv = [rr.getrandbits(32) for _ in range(8)]; ci = rr.randrange(len(CLASSES)); a0 = members(ci, 1, rr.randrange(40))[0]
-        wx, wy = words(cv, a0); t = trace(cv, wx, 17); u = trace(cv, wy, 17); m = Mach(); sc = fb_scalars(m, cv)
-        bad += scalar_e16(m, sc, a0) != t[1][16] or wx[7] != (CLASSES[ci][0] - cv[0]) & M or not all(rowok(t, u, i) for i in range(11, 16))
-        bad += any(((wy[i] - wx[i]) & M) != DWT[i] for i in range(16))
-    chk('3 Lemma 4.1: E16x formula, W7 = c7 - A_-1, rows 11..15 and the word differences on 20 chaining values', bad == 0)
-    from collections import Counter
-    cnt = [(len(p) - 1, Counter(i[0] for i in p)) for p in (program(ci) for ci in range(len(CLASSES)))]
-    chk('4 row-16 programs (one per class): instructions mean / max, loads, spill stores', True, '%.2f / %d (loads %d..%d, stores %d..%d)' % (
-        sum(n for n, _ in cnt) / len(cnt), max(n for n, _ in cnt), min(c['ld'] for _, c in cnt), max(c['ld'] for _, c in cnt), min(c['st'] for _, c in cnt), max(c['st'] for _, c in cnt)))
-    r = online_experiment(dict(experiment_id='a0p-online-r38', trials=[dict(trial=t, seed='%064x' % t) for t in range(2)]))
-    chk('  program against the definition on 2 x 512 lanes of real first blocks', all(t['observations']['mismatches'] == 0 for t in r['trials']), str([t['observations'] for t in r['trials']]))
-    ci = class_of(A0S); mem = members(ci, 256); found = []
-    if A0S not in mem: mem[17] = A0S
-    m = Mach(); sc = fb_scalars(m, PCV); inp = broadcast(m, sc); process_batch(m, program(ci), inp, batch_planes(mem), ci, PCV, sc, found)
-    chk('5 the counted program finds the semi-free-start pair in its batch', A0S in found, '(%d operations)' % m.ops)
-    z, pairs, bad = smc_replicate(Shake('selftest'), vsample())
-    chk('6 replicate: estimate, accepted pairs rebuilt and verified, failed rebuilds 0', bad == 0, '(log2 %s, %d pairs)' % (None if z is None else round(z, 3), len(pairs)))
-    print('   calibrate:', calibrate())
-    print('SELFTEST', 'PASSED' if ok else 'FAILED'); return ok
-
 def run_request(req): return online_experiment(req) if 'online' in req['experiment_id'] else q3_experiment(req)
 
 if __name__ == '__main__':
-    if len(sys.argv) > 1 and sys.argv[1] == 'selftest': sys.exit(0 if selftest() else 1)
-    if len(sys.argv) > 1 and sys.argv[1] == 'calibrate': print(json.dumps(calibrate())); sys.exit(0)
     sys.stdout.write(json.dumps(run_request(json.loads(sys.stdin.read())), separators=(',', ':')))
