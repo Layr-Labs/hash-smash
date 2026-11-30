@@ -9,78 +9,268 @@
   "certificate_manifest": "certificates/manifest.json",
   "experiment_manifest": "experiments/manifest.json",
   "claim": {
-    "time_log2": 87.14808,
+    "time_log2": 79.54081,
     "time_unit": "target-compressions",
-    "memory_log2_bytes": 28.1,
-    "preprocessing_log2": 78.09276,
+    "memory_log2_bytes": 20.0,
+    "preprocessing_log2": 61.58497,
     "success_probability": 0.39,
-    "nonuniform_advice_log2_bytes": 14
+    "nonuniform_advice_log2_bytes": 10.52357
   },
   "restrictions": [
-    "Target sha256-r38-prefix-v1 exactly: SHA-256 steps 0..37 on every padded block, the standard IV once, FIPS 180-4 padding, feed-forward, all eight digest words; outputs two distinct 128-byte messages M0 || M1, M0 || M1' with equal digests.",
-    "Construction: the memory-efficient A0-variant attack (design of 2d1c4fc2 and fb176310 on ePrint 2026/1120 / 2026/1080; per-class row-16 programs as in 08be594), our implementation experiments/a0p38.py, with our characteristic P8 and the accepted event rows 16..22 (row 19 on signed differences) plus a direct output comparison.",
-    "Cost: exact ledger ledger_a0p.py: N_FB = 1,510,856,422,634,357,630,235,398 first blocks, 32 classes of 24,576 variants (786,432 in all), per-class row-16 programs of 1,438 to 1,482 instructions (mean 1462.25) per 256 variants, executed counts; T x 2728 = 467765448296261394038709429793; claimed 87.14808.",
-    "Success probability at least 0.39 under H1, H2 (q3_model 2^-97.0000), H3, by Bonferroni per first block, independent first blocks and Chebyshev caps.",
-    "Memory 2^28.10 bytes (online 3,659,904 bytes; the preprocessing peak)."
+    "CURRENT ROW (G16): the parent's D8 sparse-band attack (64794aaa, 79.73427) with a new front end and a new window. Exact N=2,398,900,439,873,162,125,155,910,101; exact time_log2=79.54080391650100859221324330731857108812896467281...; time_log2 79.54081 upward; memory_log2_bytes=20 (unchanged arena); K=11,618,209,548,242 (the parent's row-21 widening credit is not used: s_low = 0). Part I of proof.md controls; Part II is the parent's proof with marked supersessions.",
+    "GROUP FRONT END (Sections G1, G2, Appendix G-B): the window is G16, 16 aligned groups of 2^16 values of a0; the probing predicate t(a0) in [0,8) U [7168,7176) is evaluated EXACTLY by the two-tier decomposition of Lemma FE-1 in a counted straight-line program on 16-lane vectors of 16-bit lanes: expected main scan E_main=658,990.12 operations per kept chaining value (exact 5271921/8), 2,048 hits at E_hit=161,252 (hits are recorded in a 2,048-byte buffer and handed to the probe at the end of each block). Closed forms are asserted equal to executed counts; no carry crosses a lane (asserted per addition); at most 16 live vector registers.",
+    "WINDOW G16 (Section G3): exact G(G16)=2,057,466,239,904 over 2^20 values of a0 and |C12|=53,096,854, by two independent programs; the sliced program reproduces the parent's G_SEL=2,051,404,269,120 exactly. gsel=0.036954217850. The window is 16 words (advice 1,472 B with the P8 data) instead of the 8,192-byte bitmap.",
+    "CONSTANTS ON G16 (Section G4; every charged number comes from a bounded-memory static single-thread run; xorshift64 runs were discarded): F7R=0.1189866 and F7R_HI=0.1189913 (bounded-memory Monte Carlo, 2e9 draws; the Rao-Blackwell estimator agrees); H8 ratio window/W9 and H9 ratio class/all re-measured with the exact class law (one class draw per good pair); the one-sided 99% bounds are charged: MSG_LO=-0.0016, MSG_CLS=-0.0070 (the parent charged point values).",
+    "EXACT WINDOW KEY: on every lane admitted by the existing front-end predicate, u0 is in 3..10 and the old main/next key equals (yp+11)&15. SETUP_U10 13->8 removes five executed operations per probe without changing the accepted set.",
+    "CARRIED YP: Appendix AK hoists Hrp1 = Hr - KFm + 1029 once per chaining value (CV_HOIST 2->3), carries yp directly into probe, and reduces SETUP_U10 8->6 without changing the accepted set.",
+    "CARRIED MAJORITY: retain consecutive A-word XORs in the sequential deep loop; exact majority costs 3/member, STEP3B 3014->2970 (this filing charges every step-3b call its maximum path, 2,970 + 6, so the parent mean H3B is not used).",
+    "EXECUTED FUSED RECOVERY. The charged Appendix-X13 source implements f911=((z14<<2) xor (u1416<<9) xor (lane<<9)) & 0xE00 and f1=((z14>>9) xor ((top4&1)<<1) xor (lane>>2)) & 2, with uint16 truncation on u1416<<14. Wren's vector witness proves equality on 20,000 trials including 10,000 planted; this package selftest checks 16,144 recoveries with zero mismatches.",
+    "Target sha256-r38-prefix-v1 exactly: SHA-256 steps 0..37 on every padded block, the standard IV once, FIPS 180-4 padding, feed-forward, all eight digest words. Output: two distinct 128-byte messages M0||M1 and M0||M1' (common first block) with equal digests; step 3b accepts only if A34..A37, E34..E37 match (Lemma 1, Section 1).",
+    "u10t4 compact sparse-band table with 1,104-row band-15 prefix: aligned band 15 rows 492,624..524,287 are rejected before address formation and are not allocated; the first 1,104 rows of band 15 (rows 491,520..492,623) ARE allocated, which is legal because band-15 exclusion is a cost choice, not a structural limit. Empty code is zero; occupied residues 0/1/2 are encoded as 1/2/3. Exact census (independent exhaustive C scan over all 2^32 words, r=8174, C=3): 1,477,961 covered values and 469,514 retained rows (bands 0..14 = 1,474,581 / 468,455; band-15 prefix rows 0..1103 = 3,380 covered / 1,059 retained). The already-charged guard preserves the post-guard online load/mask/unpack/recovery prices.",
+    "MASK64 Simultaneous Filter (READC1=5) & 1-Pass 16-Lane split16 Recovery (REC_OPS=71, REC_OPS_MAX=252, Appendix ZV.1): test (ror256(MASK256, A) & 1) != 0 with rotation count A <= 255 (byte-split record) (0 mismatches across 16,384 exhaustive checks) and recover full 32-bit u across all 16 guesses of u[10..13] in one 256-bit register (0 mismatches across 16,144 checks).",
+    "cls_k5 kept class unchanged (((cv0>>24)&62)==12, SELJ=5); the parent's bit-sliced batch front end (GBS=221, 19,328 B of tables) is NOT used. Uniform LUT region of the arena unchanged in size (Section G6).",
+    "Deterministic full-cycle ustart (NE=2^32): each epoch executes K=11,618,209,548,242 first blocks, N_CV=49,899,830,047,774,324,293,632. The sparse-band set is frozen before outcomes and the inherited full-cycle product bound is unchanged.",
+    "EXACT CURRENT LEDGER (Appendix G-A, reproduces the parent's exact N first): work of a kept chaining value=1,450,275; wbar=48074.079623518344251587; vmax=1,025,442,228,314 (cap of one first block: up to 16 recovered preimages per table read, each charged its full downstream path, Section G5; the mean claw cost carries 1 + 50/469,514 for the extra lane hits of the recovery, census of Section G9); build=73,036,312,489; V_CV=2,398,890,690,674,993,836,586,602,491; V_MAX=2,398,891,004,363,567,397,277,962,235; ALLOW=9,435,509,593,702,435,651,584; OVER=1,025,442,228,314; FIN=67,968; N=2,398,900,439,873,162,125,155,910,101; time_log2=79.5408039165010085922132433073185710881... upward to 79.54081.",
+    "SUPPORT OF INHERITED PREMISES (Appendix G-D): the parent's registered support of H3-P1 (the 24-chaining-value panel and the registered dependence tests), of H2-P1 and H2b (the registered q3 runs, the paired P1 runs and the transfer premises) and of H7 (the panel of the forced-bit events by bucket retention), the sections support-8, support-9 and historical-13 (its Section 13) of the parent's archive, is reproduced verbatim and hash-checked; the per-seed records, the registrations and run records of its Appendices P, H and Q and the other archive sections stay omitted (Section G8).",
+    "CURRENT MEMORY: complete mapped envelope 1,048,576 B (256 pages), memory_log2_bytes=20; the arena request 1,024,000 B = 250 pages is the parent's, its 38,720-byte region after the table now holds 19,968 B of this filing's objects (Section G6). No RSS or residency premise. Rounded-field scalar=79.54081."
   ],
   "heuristics": [
     {
-      "id": "H1-single-trial-chaining-value",
-      "role": "score-critical",
-      "statement": "For M0 uniform on {0,1}^512 (two fresh random words per first block), CV1 = F_38(IV, M0) behaves as a uniform 256-bit value for the events of one fixed variant (W7, W16..W22 and E16x distributed as in Lemma 5.1).",
-      "scope": "g, the per-first-block success probability and the expected work.",
-      "extrapolation": "The premise of the A0-variant lineage. Organizer evidence: a0p-online-r38 draws 64 unconditional first blocks per active trial and counts the W7 passes of all 32 classes (our validation: 5,693 passes in 2,560 blocks against 5,480 expected); it then runs the counted program on real first blocks.",
-      "limitations": "A premise about the first-block compression.",
       "evidence_ids": [
-        "proof:186-191",
-        "proof:373-394"
-      ]
+        "proof:254-256",
+        "proof:257-261",
+        "proof:347-350",
+        "proof:56-86",
+        "experiment:a0p-online-r38",
+        "experiment:fe-lemma-g16"
+      ],
+      "extrapolation": "Historical 15-column scans and inherited panels support H1 uniformity. Current u10t4 C=3, L=1 controls (Appendix X13), sliced fillr2_1m.c, and 3-seed native witness_u10_1125m.c (Appendix ZV.4) verify deterministic retention E(8174,C=3,L=1)=499,621 and zero recovery mismatches. This filing adds the organizer experiment fe-lemma-g16, which executes the vector program of the main scan on organizer-seeded chaining values and reports its hit counts (expected 2^-9 of the values) next to the scalar definition's.",
+      "id": "H1-uniform-chaining-values",
+      "limitations": "A premise about the 38-step first-block compression; the experiments use deterministic seed expansion and reduced sizes; full-scale runs cover seven chaining values.",
+      "role": "score-critical",
+      "scope": "Expected work of one kept chaining value (Section G5); claws/a0 = 160*469,514/2^32 = 0.0174907595 (D8 extended table); 2,048 hits per kept chaining value of the group front end (Section G2). Supports the H1 postfilter law, the Bernstein cap (Lemma 3) and fixed-table independence within each epoch u in 0..2^32-1.",
+      "statement": "The first blocks M0 are fresh uniform 512-bit strings and cv = F_38(IV, M0) behave as independent uniform 256-bit values. For every a0, F(a0) and h(a0) are independent and uniform, y = R16H[0] - r - F(a0) probes with probability 16/8192 = 2^-9 (also every lane evaluation, true or wrong class, of the group front end: T0 is uniform because cv[7] enters k0 once), a probe makes 20 reads (1 per head), claws/a0 = 160*499,621/2^32 for the full table (160*469,514/2^32 for the D8 extended table), a1 = u - h(a0) is uniform given claw, C1 passes at 1/8, and given each deterministic epoch table T(u) (u in 0..2^32-1), first-block works W_j and success indicators 1_{X(u,cv_j)>=1} are independent across j=1..K."
     },
     {
-      "id": "H2-q3-accepted-event",
-      "role": "score-critical",
-      "statement": "The average over the 786,432 selected variants (32 classes) of Pr[the pair is in the accepted event (rows 16..22 with row 19 on signed differences, equal outputs) | good pair] is at least q3_model = 2^-97.0000.",
-      "scope": "N_FB and the whole attack term.",
-      "extrapolation": "40 multilevel-splitting runs (seeds 4001..4040) with the variants of the selected classes: mean 2^-96.1821, one-sided 99% Student bound 2^-96.5603, bootstrap 2^-96.5278, 188,796 verified collisions (two stalled runs counted as 0); an independent Python implementation (the organizer replica, a lower-bound event restricted to four row-19 patterns and 512 sampled variants): 480 development replicates, mean 2^-96.2059; organizer replica a0p-q3-r38 with a frozen pass rule.",
-      "limitations": "Participant-run Monte Carlo with a heavy-tailed middle stage; the replica tests a reduced version.",
       "evidence_ids": [
-        "proof:257-311",
-        "proof:373-394"
-      ]
+        "proof:347-350",
+        "proof:87-111",
+        "proof:112-122",
+        "experiment:a0p-online-r38"
+      ],
+      "extrapolation": "The inherited exhaustive N12/G counts and real-word controls remain in Sections 3.7/6 and the historical archive. All 5,422 isolated native-pair checks agree with the retained predicates. The restriction retains the stated H1/H7 transfer premises.",
+      "id": "H1-P1-postfilter-law",
+      "limitations": "F7's per-chaining-value spread makes few-chaining-value measurements of the good-pair rate noisy; the expectation over a uniform chaining value is what the bound uses.",
+      "role": "score-critical",
+      "scope": "q_pf(G16, cls_k5) = 2^-14.1671 in N_CV and in the post-filter chain term of the per-claw cost.",
+      "statement": "For the claws the u-table procedure finds, Pr[C1 and C2 and G and F7] = q_pf = 57,726,359,870,197 x 287,309,824 / 2^90 = 2^-16.1877 (P(C1)=1/8, |C1 and C2|=53,096,854, W9 G count 57,726,359,870,197, |F7|=287,309,824). In this filing MASK64 prefilters C1 inside the 16-bit bucket test (3/16 survivors before split16 recovery and exact C1, Section 3.6); the good-pair set is unchanged. With the window G16 (Section G3), P(G | C1 C2, G16) = 2,057,466,239,904 / (2^20 x 53,096,854) = 0.036954217850. With cls_k5 ((cv0 >> 24) & 62 == 12, Section 3.8 & H9) and F7R = 0.1189866 (Section G4), q_pf(G16, cls_k5) = 2^-14.1671."
     },
     {
-      "id": "H3-pairs-in-first-block",
-      "role": "score-critical",
-      "statement": "The average over successes of the expected number of other row-16 passes of the same first block is at most 2^-5.1.",
-      "scope": "The Bonferroni factor of a first block.",
-      "extrapolation": "750 rebuilt successes: 6 other row-16 passes among 153,649,152 evaluated variants of the passing classes; 99% Poisson limit 2^-5.69.",
-      "limitations": "Measured on rebuilt estimator successes.",
       "evidence_ids": [
-        "proof:257-311"
-      ]
+        "proof:363-364",
+        "proof:2929-2995",
+        "proof:351-360",
+        "experiment:a0p-q3-r38"
+      ],
+      "extrapolation": "The registered P1/base q3 runs, the paired runs, their diagnostics and the lower bounds are described in Appendix G-D (section support-9 of the parent's archive, reproduced verbatim) and Section 9; the per-seed records (the parent's Appendices Q and R.1) are not reproduced (Section G8). Because Section 7 runs deterministically over all N_E=2^32 values of ustart (full cycle), the deterministic product bound withdraws Lemma T and a-bar <= 2^10*q3r (1 - 2^-25 retained conservatively).",
+      "id": "H2-P1-q3-transfer",
+      "limitations": "Participant-run sequential Monte Carlo with a heavy-tailed middle stage; the deep rows (about 2^-71 per good pair) are represented through the declared transfer premises; premises (a) and (b) transfer beyond the measured P1 components (sensitivity of (a): up to about 0.37 bit of time_log2 if the gain were absent); the u-table's retention weighting of u is covered by H7.",
+      "role": "score-critical",
+      "scope": "q3r, hence N_CV and the full attack cost; deterministic full-cycle ustart withdraws Lemma T and a-bar.",
+      "statement": "A good pair of the u-table procedure is accepted by step 3b with probability q3r >= q3_P1 x 2^32 / 160 = 2^-71.4010, where q3_P1 = 2^-96.0791 = q3_model x 2^D_LB on W9 = [9*2^26, 10*2^26). Every a0 in G16 lies in W9, its claws' a1 are uniform (H1), and its u = W1 is retained from fixed R*=8174 under H7. Under Section 7's deterministic full-cycle ustart product bound, no per-table Lemma T or a-bar upper bound is required."
     },
     {
-      "id": "H4-allowances",
-      "role": "score-critical",
-      "statement": "The computation spent on the characteristic search, S and the class data, and all development is at most A_C + A_S + DEV = 2^78 + 2^74 + 2^70 target compressions.",
-      "scope": "The allowance term (negligible against T).",
-      "extrapolation": "One 10-core machine, less than 2^22 core-seconds in all (participant accounting); the envelope holds for any machine running ten cores for a full year at up to 2^30 target compressions per core-second (2^58.3 < 2^70).",
-      "limitations": "Envelope independent of the measured rate; with A_C = 2^84 the ledger gives time_log2 = 87.29999 (+0.15191).",
       "evidence_ids": [
-        "proof:312-344"
-      ]
+        "proof:363-364",
+        "proof:2929-2995",
+        "experiment:a0p-q3-r38"
+      ],
+      "extrapolation": "The registered estimator, its confidence interpretation and its limitations are described in Appendix G-D (section support-9, verbatim) and Section 9; the per-seed records (the parent's P, Q and R) are not reproduced (Section G8). No finite current check validates a probability near 2^-96.",
+      "id": "H2b-smc-estimator-validity",
+      "limitations": "Participant-run tool, not executed by the organizer; heavy-tailed middle stage (some ratio seeds die, counted as 0); the estimator is validated on known answers and on its own reproductions, not on an independent implementation.",
+      "role": "score-critical",
+      "scope": "q3_model and D_LB, hence q3r, N_CV and the attack term (the same scope as H2-P1).",
+      "statement": "The sequential Monte Carlo estimator traillab (the lineage's own C tool, not shipped), with which q3_model and the paired difference D_LB were measured, estimates the accepted-event rate of the stated model without material bias. It replays every sample on real 38-step compressions of both members (0 replay mismatches required), treats rows 16..21 as the importance-split prefix (8,192 particles, 256 proposals per row; the row-16 stage is exact with weight 160/2^32) and counts EXACT (zero output difference after step 37) in the window rows 22..37. Its per-seed values, combined by the registered one-sided rules, give conservative bounds for the true rate."
     },
     {
-      "id": "H5-bitsliced-planes",
-      "role": "score-critical",
-      "statement": "One instruction on a 256-bit plane costs one word operation (the 256-bit word RAM of the cost model); each class's row-16 program is charged at its executed instruction count, loads and stores included (expected work at the mean over the classes, the work cap at the maximum).",
-      "scope": "The dominant work term.",
-      "extrapolation": "Executed instruction by instruction and compared with the scalar definition on sampled batches (selftest, a0p-online-r38).",
-      "limitations": "Full-scale execution is infeasible.",
       "evidence_ids": [
-        "proof:217-237",
-        "proof:373-394"
-      ]
+        "proof:361-362",
+        "proof:2929-2995",
+        "proof:351-360",
+        "experiment:a0p-q3-r38"
+      ],
+      "extrapolation": "Registered 24-CV panel and registered dependence tests: Section 8 and Appendix G-D (section support-8 of the parent's archive, reproduced verbatim). Under deterministic full-cycle ustart (Section 7), linearity of expectation across all 2^32 tables means only the (u, cv)-averaged bound E[X(X-1)] <= 2^-7.5 E[X] is required.",
+      "id": "H3-P1-within-cv-dependence",
+      "limitations": "The acceptance probability is represented by component panels. The 24-CV panel was not stratified by the cv0 class, and the marginal class-rate measurements (F7R, MSG_CLS on an independent pool) do not by themselves establish a factorial-moment inequality, so the class-conditioned transfer is a declared premise supported by those measured components.",
+      "role": "score-critical",
+      "scope": "The Bonferroni factor is the constant 1 - 2^-8.5 = 0.99723786413599... per chaining value: E[J(J-1)]/2 <= 2^-8.5 E[J], and with E[J]=NA*ca_lo*q_pf*q3r=2^-71.41 the absolute loss is 2^-79.91. The factor multiplies E[J] once and carries no E[J] inside the correction. The tighter evaluation recorded in Appendix G-D, section support-8 (2^-61.8) is not charged because it needs a bound on E[K(K-1)]/E[K] that the premise does not supply: K = 2^20 with probability about 2^5.99/2^20 and K = 0 otherwise keeps E[K] and gives E[J(J-1)]/E[J] = q3r(2^20-1), far above 2^-61.8 and still below the declared 2^-7.5. An earlier revision wrote 1 - 2^-8.5*E[J]; that is invalid and withdrawn.",
+      "statement": "Group independence within a chaining value (the form of H5-group-independence of the accepted 44870635): good pairs of one chaining value that share no endpoint (a0 or u) are independent trials of the accepted event, each with probability q3r; good pairs sharing an endpoint form a group counted once. Consequence used: for a uniform chaining value and any table, J (accepted good pairs among all claws of the chaining value) has E[J(J-1)] <= 2^-7.5 E[J]. This filing applies the same premise to the kept-CV class ((cv0 >> 24) & 62 == 12): the class conditions only cv[0], the panel below is drawn from uniform chaining values (so about 1/32 of its CVs are in-class), and the transfer of the second-moment bound to the class-conditioned law is part of this declared premise."
+    },
+    {
+      "evidence_ids": [
+        "proof:369-370",
+        "proof:257-261"
+      ],
+      "extrapolation": "Historical R.1-R.4 record the P8 search under 2^52.65 target compressions; here sfs_1m.c (Appendix ZV.4) unconditionally caps solver memory (static buffers: 128 KiB trail and 180 KiB ring; VmHWM = 212,992 B; the parent's text names its older envelope, 1,105,920 B, and this bound is below it) inside 1,048,576 B via fixed static FIFO nogood eviction while A_C = 2^60 target compressions covers bounded-memory search time as a declared exploratory allowance.",
+      "id": "H4a-allowance-characteristic-search",
+      "limitations": "Declared bounded-memory time allowance premise: full unguided characteristic search at <= 512 KiB static cap is covered by A_C = 2^60 target compressions (163x above historical Kissat's 2^52.65 compressions) rather than replayed at full difficulty.",
+      "role": "score-critical",
+      "scope": "Active price term ALLOW = 3*2^60*C = 9,435,509,593,702,435,651,584 (0.000393% of N) and Phase A <= 1,048,576 B cap.",
+      "statement": "The characteristic P8 of 1a695f0b and all verification/search runs are obtained within peak memory <= 1,048,576 B, the envelope of this claim (sfs_1m.c generalized-condition solver with fixed static trail and 4,096-slot FIFO nogood ring, VmHWM = 212,992 B) at total work at most A_C = 2^60 target compressions (declared exploratory allowance premise)."
+    },
+    {
+      "evidence_ids": [
+        "proof:369-370",
+        "proof:257-261"
+      ],
+      "extrapolation": "sfs_1m.c verifies full 38-step P8 conformance and solves a 20-unpinned-bit Step-1 instance from scratch in 218 nodes (104 conflicts) at VmHWM = 212,992 B; full-scale bounded-memory Step-1 work remains covered inside A_S = 2^60 target compressions (493x above historical Kissat's 2^51.05).",
+      "id": "H4b-allowance-step1-solve",
+      "limitations": "Declared exploratory time-allowance premise for bounded-memory Step-1 solving; complete historical execution log unavailable.",
+      "role": "supporting",
+      "scope": "Active allowance term.",
+      "statement": "S (the dense Step-1 solution of P8) is obtained using fixed-buffer generalized-condition CDCL/backtracking (sfs_1m.c, VmHWM = 212,992 B <= 1,048,576 B) at a total cost of at most A_S = 2^60 target compressions (declared exploratory allowance premise)."
+    },
+    {
+      "evidence_ids": [
+        "proof:369-370",
+        "proof:141-162"
+      ],
+      "extrapolation": "All development computations (gmass_1m.c, fillr2_1m.c, msample_1m.c, H7 on production 1.00 MiB u10t4 table, cls_k5 F7R/MSG_CLS panels, and prior q3/ratio studies) remain inside DEV = 2^60 compressions, charged in time only; their memory is not part of the attack's envelope (Section G8, item 11, which also withdraws the parent's bound of 1,105,920 B on it). This filing's development (the exact G count, the window scan, the F7 estimators, the H8 and H9 panels, the front-end tests) is below 2^42 target compressions in all; the exact count is sliced (single-thread static build VmHWM 784 kB).",
+      "id": "H4c-development-charge",
+      "limitations": "Participant accounting.",
+      "role": "supporting",
+      "scope": "Active allowance term.",
+      "statement": "All development computation of this package and of the lineage it builds on (exhaustive passes, C ports, the q3 and ratio studies, the table-law counts, checks, failed runs and reruns), whether or not the procedure reads its output, is at most DEV = 2^60 target compressions, charged in full (declared allowance premise)."
+    },
+    {
+      "evidence_ids": [
+        "proof:312-326",
+        "proof:44-55",
+        "proof:56-86",
+        "proof:123-140",
+        "experiment:fe-lemma-g16",
+        "experiment:a0p-online-r38",
+        "experiment:a0p-q3-r38"
+      ],
+      "extrapolation": "Section G2 lists every term; fe_group.py (Appendix G-B) executes the program with a counting machine and asserts lane bounds, the register limit and the closed forms; 24,000 (chaining value, group) pairs agree with the scalar definition. Organizer evidence: experiment fe-lemma-g16 executes the counted main scan (P and Q builds, class passes, kernel blocks, register file, lane checks) on organizer-seeded values and returns a token only if its hit set equals the scalar definition and its executed count equals the closed form; a0p-online-r38 and a0p-q3-r38 are the parent's bounded controls.",
+      "id": "H5prime-pricing",
+      "limitations": "Prices are the cost model's unit prices applied to an explicit straight-line count; the 256-bit additions of packed 16-bit lanes are correct and priced as one operation only because no carry crosses a lane (bounds in Table L, asserted when executed). The program text is estimated, not natively measured (Section G6). The organizer executes the main scan of the vector program only: the hit path (lane decoding, hit buffer, flush, extraction), the probe, the claws and the table build are counted by participant execution or by the parent's accounting.",
+      "role": "score-critical",
+      "scope": "The whole time bound (Section G5, Appendix G-A).",
+      "statement": "Under collision-frontier-v5, C=2728. Section 4 prices the epoch build (73,036,312,489), the class test, the setup, the probe at rate 2^-9 with 20 reads (READC1=5), 0-op walk, 3/16 firing split16 recovery, the post-filter segments 13/22/24, all as in the parent, and, for every step-3b call, its maximum path 2,970 + 6 (the parent's mean 840.361097 is not used). This filing replaces the parent's batch front end and extraction by the group front end of Section G2: expected main scan E_main=658,990.12 operations per kept chaining value (executed closed forms: P build 812, Q build 1465 per group, kernel blocks 4847 and 3003, carry-class expectation exact) and a hit path of at most 78 operations per true hit (including the hand-over of its record to the probe through a 2,048-byte buffer; +8 in the mixed vector, 36 per wrong-class firing; E_hit=161,252 for 2,048 hits), each executed operation priced under the stated conventions (256-bit word RAM, loads and stores 2, packed 16-bit lanes with no cross-lane carry). The mean cost of a claw is multiplied by 1 + 50/469,514 for the extra lane hits of the recovery (exhaustive census of Section G9, premise H11)."
+    },
+    {
+      "evidence_ids": [
+        "proof:365-368",
+        "proof:141-162",
+        "proof:1434-1440",
+        "proof:1470-1796"
+      ],
+      "extrapolation": "From the parent's measured table-build witness (Appendix D8-B; ZV.4 and ZW: 6,129 B of text in two image pages; replay of the D8 arena: 1,024,000 B requested, measured peak 1,044,480 B) to the complete attack: the arena request, its page count and the image and stack pages are the parent's; for the new front end Section G6 gives the reduction (objects removed and added, text placed in the freed bytes at the architectural maximum instruction length). No complete executable of the attack exists in either filing.",
+      "id": "H6-memory-figure",
+      "limitations": "No complete executable of the attack is built or measured, here or in the parent: the parent's native witness covers the table-build phase only; the code of the other phases (probe, recovery, post-filters, step 3b, claws) and of the new front end is placed by accounting, and the text of the front end is a static count of a counted program, not a native build. The parent does not itemise its 19,904-byte LUT budget (Section G6 derives the 19,328 bytes of its front-end tables from their own descriptions). Requested and page-rounded mapped bytes are counted, not RSS.",
+      "role": "score-critical",
+      "scope": "Memory term of the scalar (memory_log2_bytes = 20), charged at exactly the envelope with no slack: each page beyond it would raise memory_log2_bytes, and the scalar, by 0.00562. The all-phases peak is the Phase F arena; Phases A-E of the parent peak below 741,376 B.",
+      "statement": "The complete attack, run phase after phase, can be built as one executable (code, data and stack) whose mapped pages total at most 256 pages = 1,048,576 B = 2^20: the parent's arena (a table of 492,624 x 2 = 985,248 B, a 32 B pad and the 38,720-byte region of LUTs, MASK256, SCTAB and advice: 1,024,000 B requested, exactly 250 pages) plus the parent's two image pages and four stack pages. This is the parent's premise H6, inherited unchanged, and this filing does not add to it: it removes 27,520 B of data from the 38,720-byte region (the parent's front-end tables and its SEL bitmap) and adds 8,768 B (the 16 group words 64 B, the tables 2,608 B and the working storage 6,080 B of fe_group.py with its hit buffer, 16 B of padding), so 18,752 B stay free, and the text of the new front end (at most 1,200 instructions by a static count, at most 18,000 B at 15 B per instruction) is placed in them (Section G6). The claim charges the complete sequential peak at 1,048,576 B."
+    },
+    {
+      "evidence_ids": [
+        "proof:263-268",
+        "proof:275-276",
+        "proof:351-360",
+        "proof:2929-2995",
+        "experiment:a0p-online-r38"
+      ],
+      "extrapolation": "Fixed R*=8174 and exact C=3, L=1 retention count E(8174,C=3,L=1)=499,621 verified identically across three ustart seeds in witness_u10_1125m.c and sliced fillr2_1m.c. Section 7 iterates deterministically through all N_E=2^32 ustart values. D8 uses the same declared acceptance/retention transfer after an outcome-independent pre-address deletion of band 15; no separate H-D8 premise is introduced. The retention law was also tested on the shallow acceptance components: the forced-bit events of rows 17 to 21 of 667,218,763 claws and 9,185 good pairs were counted separately for buckets with at most six covered words (every covered word retained) and with more (retention below 1): no association (for good pairs at most |z| = 1.76 against the expected rate; relative standard error 2e-4 for the claw rates), Appendix G-D section historical-13 (the historical panel used 15-column tables and the earlier lane format).",
+      "id": "H7-utable-retention-law",
+      "limitations": "Declared strengthening of average-over-alignments H7 to fixed R*=8174. Finite checks verify the exact retained counts, sparse-band encoding and zero u10t4 recovery mismatches, but do not prove rows 22..37 or the acceptance-law transfer to the remaining fifteen bands. The panel of Appendix G-D covers rows 17 to 21 only; the deep event (rows 22 to 37) is not measurable and the transfer to it is the declared premise.",
+      "role": "score-critical",
+      "scope": "Deterministic full-cycle success expectation across all u in 0..2^32-1; D8 deletes band 15 from row 492,624 onward (keeping its first 1,104 rows) before address formation and uses exact E=469,514 on both success and cost sides.",
+      "statement": "The construction fixes r = R* = 8174 and runs deterministically through every epoch table T(u) for u in 0 .. 2^32 - 1. The full table retains exact count 499,621 and the D8 extended table (bands 0..14 plus the 1,104-row band-15 prefix) retains exact count 469,514. Premise: at R*=8174, averaged uniformly over all 2^32 values of u and uniform chaining values, good-pair acceptance is independent of coverage class and retention, including after the outcome-independent pre-address deletion of band 15."
+    },
+    {
+      "evidence_ids": [
+        "proof:284-285",
+        "proof:87-111",
+        "proof:112-122",
+        "experiment:a0p-online-r38"
+      ],
+      "extrapolation": "Seeds 101..168, 1.7e9 pairs per side with the bounded-memory exact good-pair sampler msample4_sm.c (splitmix64, static single-thread, one process per seed and side): profile counts 258,257 (G16) and 256,840 (W9), log2 ratio +0.007938, standard error 0.004079, one-sided 99% lower bound -0.001552. The parent's panel on SEL (1.7e9 pairs per side) is not used.",
+      "id": "H8-window-state-invariance",
+      "limitations": "Rows 22..37 of the state part are not directly measurable at the claimed probability. The state transfer is a declared premise; the window was selected by sampled G mass before this measurement, which was made on the selected window itself. A one-sided bound, not the point, is charged.",
+      "role": "score-critical",
+      "scope": "Score-setting H8 message factor MSG_LO = -0.0016 (log2).",
+      "statement": "Given the message-difference profile of a good pair, the state part of the acceptance is unchanged between the window G16 and W9. This declared premise prices the measured message part: log2 of the profile probability ratio G16/W9, point +0.0079, charged at its one-sided 99% lower bound MSG_LO = -0.0016."
+    },
+    {
+      "evidence_ids": [
+        "proof:286-289",
+        "proof:112-122",
+        "experiment:a0p-online-r38"
+      ],
+      "extrapolation": "Seeds 201..300, 2.5e9 pairs per side with the bounded-memory exact sampler msample4_sm.c (splitmix64; the class side draws ONE class chaining value per good pair, which is the online law; an earlier panel with a 100,000-draw loop did not sample that law and is a cross-check only): profile counts 380,035 (all cv0) and 380,234 (class, one class draw per good pair), log2 ratio +0.000755, standard error 0.003309, one-sided 99% lower bound -0.006943.",
+      "id": "H9-cv0-class-invariance",
+      "limitations": "Rows 16..37 of the state part are not directly measurable at the claimed probability. The conditional-state transfer is a declared premise; a one-sided bound, not the point, is charged.",
+      "role": "score-critical",
+      "scope": "q_pf(G16, cls_k5) uses F7R of Section G4; score-setting MSG_CLS = -0.0070 (log2).",
+      "statement": "Only first blocks in cls_k5 are kept. Given the P8 message profile, this H9 premise posits identical conditional state acceptance and prices the whole-message measurement on G16: log2 of the profile probability ratio class/all, point +0.0008, charged at its one-sided 99% lower bound MSG_CLS = -0.0070."
+    },
+    {
+      "evidence_ids": [
+        "proof:371-373",
+        "proof:374-375",
+        "proof:183-196",
+        "experiment:a0p-online-r38",
+        "experiment:a0p-q3-r38"
+      ],
+      "extrapolation": "Hashes detect changed bytes. Fresh local runs of the shipped program selftest and of the embedded witness are reported in Appendix U/X13, and their outputs are reproducible from the package text.",
+      "id": "H-historical-execution-integrity",
+      "limitations": "The two inherited organizer experiments cover bounded controls only and fe-lemma-g16 covers the main scan of the new front end; participant run claims of the inherited records (P8 search, H7 panels, q3 estimators, witness runs) are not trusted execution evidence. The provenance of this filing's own measurements is the separate premise H10. No finite replay estimates the deep success event.",
+      "role": "supporting",
+      "scope": "The evidentiary standing of every inherited participant record (P8 search, H7 panels, q3 estimators, witness runs); it bounds what the retained hashes prove and therefore the strength of the exploratory case.",
+      "statement": "SHA-256 commitments in this package name the historical records of the parent (the encoded archives are not reproduced here, except three sections of the archive of Appendix V that stand verbatim in Appendix G-D; Section G8); they do not authenticate that the named executions occurred with the stated inputs or resources, and several historical seeds, formulas, binaries and platforms are unavailable."
+    },
+    {
+      "evidence_ids": [
+        "proof:286-289",
+        "proof:112-122"
+      ],
+      "extrapolation": "Recomputed for G16 (Section G4): bounded-memory Monte Carlo 1,980,000,000 draws (M = 64 class values per draw) in 44 static single-thread processes (disjoint seeds; `VmHWM` at most 784 kB): mean 0.118988987, standard error 9.91e-07, one-sided 99% bounds 0.1189867 and 0.1189913.; cross-check RB 0.118989441 (se 1.25e-6); the same estimators on the parent's SEL give 0.11934, the parent's filing 0.11968 (unexplained, not used).",
+      "id": "H9F7-GoForceX-exhaustive-density-bounds",
+      "limitations": "Participant measurement, not organizer-executed; the estimators depend on a good generator (the xorshift64 variant was biased and is discarded); H9's deep conditional-state transfer remains a premise.",
+      "role": "score-critical",
+      "scope": "F7R and F7R_HI only; hence q_pf, stopped-path expected work, N_CV and the final time ledger.",
+      "statement": "The cls_k5 (((cv0 >> 24) & 62) == 12) F7 rate over G16 has one-sided 99% lower bound 0.1189866 and upper bound 0.1189913 from a bounded-memory Monte Carlo over G-conditioned draws (f7direct_sm.c, 2e9 draws, static single-thread processes); the Rao-Blackwell estimator over the exhaustive 2^32 F7 enumeration (2e8 draws, not bounded-memory) is a cross-check."
+    },
+    {
+      "id": "H10-participant-measurement-integrity",
+      "role": "supporting",
+      "statement": "The participant-run measurements that set constants of this filing are the outputs of the programs committed in Appendices G-B and G-C, run with the seeds and sizes stated in Sections G3, G4 and G7: the exact count G(G16), the census of the extra lane hits (Section G9), the F7R estimators, the H8 and H9 profile panels, the window-selection scan and the front-end checks. The run inventory of Section G7 lists every run whose number is used, with its control runs, and every discarded run and why. The reported numbers are what those programs print, and none was selected among runs by its value (the discarded runs differ from the charged numbers by at most 0.0010 bit).",
+      "scope": "Provenance of G(G16), F7R, F7R_HI, MSG_LO and MSG_CLS (hence q_pf, K and the time ledger), of the census of the extra lane hits (the factor 1 + 50/E of the mean claw cost), and of the hit-path and check counts of the front end. It concerns what was run, not the extrapolation of the measured quantities to the attack, which H8, H9 and H9F7 state.",
+      "extrapolation": "None: a statement about what was run, not a statistical extrapolation. Support: (i) the same exact-count program reproduces the parent's exact G(SEL) = 2,051,404,269,120; (ii) two independent F7 estimators agree (1.8 combined standard errors) and the Rao-Blackwell estimator on the parent's window agrees with the parent's older class-rate interval; (iii) the per-seed counts of the H8 and H9 panels are consistent with independent Poisson counts (Section G7); (iv) every charged number comes from a bounded-memory static single-thread run, and the earlier large-memory runs and an independent estimator (Rao-Blackwell) agree with them (Sections G3, G4); (v) the organizer executes the main scan of the front end (fe-lemma-g16); (vi) the sources of all charged numbers are in the proof and can be rerun with the stated seeds (the cross-check estimator f7rb_sm.c, on which no charged number depends, is not reproduced); (vii) the census reproduces the parent's independent counts of the table (covered, removed, retained, mismatches, multi_preimage = 13 at its three starts).",
+      "evidence_ids": [
+        "proof:87-111",
+        "proof:112-122",
+        "proof:163-182",
+        "proof:197-213",
+        "proof:2369-2928",
+        "experiment:fe-lemma-g16"
+      ],
+      "limitations": "Not organizer-run: the executor (20 s, 128 MiB, one CPU, standard library) cannot run the exact count or the panels of about 10^9 samples. Seeds are chosen by the participant; no holdout and no multiple-comparison correction is claimed; the H8 and H9 bounds are separate one-sided 99% bounds. If this statement were false, G(G16), F7R, MSG_LO and MSG_CLS would lose their empirical basis and the claim would rest on the parent's constants for SEL with their transfer to G16 unmeasured."
+    },
+    {
+      "id": "H11-extra-lane-hit-census",
+      "role": "supporting",
+      "statement": "In every epoch at most 50 of the 469,514 retained entries of the table have a second lane hit in the recovery recover_10_top4_v16, at most one extra each (8 of the 56 covered words with a second hit are genuine second preimages), as computed exhaustively over all 2^32 words by census.c (Section G9); and, under H1, a claw targets each retained entry with probability about 1/E, so multiplying the mean cost of a claw by 1 + 50/469,514 = 1.0001065 bounds the extra work of the extra lane hits (each adds at most one mean claw).",
+      "scope": "The multiplier 1.0001065 of the mean claw cost in the expected work of a kept chaining value (Section G5; about 1.5e-5 bit of time_log2). The deterministic cap of one first block charges up to 16 candidates per read and does not use this premise.",
+      "extrapolation": "None beyond H1: the count of rows is exhaustive (every covered word of all 2^32 words, 512 slices), not a sample, and holds at every start of the epoch because at most one word per row is retained. Support: the census reproduces the parent's independent counts (covered 1,572,864; removed by the guard 94,903; retained rows 499,621 and 469,514; 0 recovery mismatches; multi_preimage = 13 at the parent's three starts, which counts rows with a second lane hit). An extra lane costs at most 5.45 operations in the mean against the 17.82 of a whole mean claw (a factor 3.3 to spare), which also covers the differences between the residue classes in the claw rates.",
+      "evidence_ids": [
+        "proof:197-213",
+        "proof:123-140",
+        "proof:2369-2928",
+        "proof:1396-1400"
+      ],
+      "limitations": "Participant-run: the executor (20 s, one CPU) cannot enumerate 2^32 words, so the census is covered by H10; its source and outputs are in the proof and it was run once; its merge asserts that the 512 slices tile the rows exactly once and that no word has more than one extra lane hit. The uniform target of a claw is H1, as for ca. Without it, if all 18,340 claws of a kept chaining value landed on these entries, the extra work would raise the expected work per first block (wbar) by 6.5% (+0.091 bit of time_log2)."
     }
   ]
 }
