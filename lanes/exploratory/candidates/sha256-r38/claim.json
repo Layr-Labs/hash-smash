@@ -9,77 +9,92 @@
   "certificate_manifest": "certificates/manifest.json",
   "experiment_manifest": "experiments/manifest.json",
   "claim": {
-    "time_log2": 87.14808,
+    "time_log2": 73.17369,
     "time_unit": "target-compressions",
-    "memory_log2_bytes": 28.1,
-    "preprocessing_log2": 78.09276,
+    "memory_log2_bytes": 20.0,
+    "preprocessing_log2": 65.00001,
     "success_probability": 0.39,
     "nonuniform_advice_log2_bytes": 14
   },
   "restrictions": [
-    "Target sha256-r38-prefix-v1 exactly: SHA-256 steps 0..37 on every padded block, the standard IV once, FIPS 180-4 padding, feed-forward, all eight digest words; outputs two distinct 128-byte messages M0 || M1, M0 || M1' with equal digests.",
-    "Construction: the memory-efficient A0-variant attack (design of 2d1c4fc2 and fb176310 on ePrint 2026/1120 / 2026/1080; per-class row-16 programs as in 08be594), our implementation experiments/a0p38.py, with our characteristic P8 and the accepted event rows 16..22 (row 19 on signed differences) plus a direct output comparison.",
-    "Cost: exact ledger ledger_a0p.py: N_FB = 1,510,856,422,634,357,630,235,398 first blocks, 32 classes of 24,576 variants (786,432 in all), per-class row-16 programs of 1,438 to 1,482 instructions (mean 1462.25) per 256 variants, executed counts; T x 2728 = 467765448296261394038709429793; claimed 87.14808.",
-    "Success probability at least 0.39 under H1, H2 (q3_model 2^-97.0000), H3, by Bonferroni per first block, independent first blocks and Chebyshev caps.",
-    "Memory 2^28.10 bytes (online 3,659,904 bytes; the preprocessing peak)."
+    "Exact target sha256-r38-prefix-v1: SHA-256 steps 0..37 on every padded block, FIPS 180-4 standard IV once, FIPS 180-4 padding, feed-forward, all 8 digest words; outputs two distinct 128-byte messages M0 || M1 and M0 || M1' (M1 != M1') with equal complete-message digests.",
+    "Construction (v2 improvement over prior filing 519b597c / d178cf1 at 75.64519): 2-block Standard-IV attack on Family B characteristic P8 (constructed in Phase A by blind <=384 KiB fixed-FIFO-ring CDCL solver p8_1m_solver.c built with -DFULL_ATTACK_MODE, ZERO hardcoded P8 constants, ZERO mul/div instructions, MAX_VARS=4096, 2,432-var A1 + 1,280-var 40-word A2 + full 38-step SFS verify & deterministic DownstreamParams emitter, hard u128 ops_used <= A_P8*2728 cap).",
+    "Online v2 breakthroughs: (1) straight-line zero-branch 256-lane bit-sliced a0[20..27] front-end (167 constant ops/256 a0 via active-c20 SUM_TBL/CARRY_TBL + INTER7); (2) 896 KiB Split128_u15_lo13_t2 table (14x18b, 79.54% retention) with 62.5% lossless in-row kill and zero-branch 256-lane recover_u15t2 + F9; (3) K_c=3 (2,832 entries -> 1,032 lo21 groups in 48 buckets) 16x16-L2/L3 CSA-fused hypercube (3.7447 ops/entry) + 24-op SWAR8 F7; (4) lossless Step-17 early filter (CA17, CE17, RELS_17; exact 2^-17 rate proved over 72/72 HEADS9 + Lean 4 LC-F2 bijection); (5) direct 524,288-iter SWAR8 epoch build (19.48M ops/epoch, M=16); (6) 22 Lean 4 theorems (bv_decide, 0 sorry, incl. LC-F2).",
+    "Cost: 100% literally executed WordRAM256 counts verified bit-for-bit in k4swar38.py (0 mul, 0 ctz; 167/256 a0, 19/8 cand, 50/2 dual-probe, 21/surv extract, 1,864/256 transpose+recover+F9, 7,070/32-surv k4 hypercube, 30.5/f8 F7, 137/good Step-17 + 2^-17*3,106 full 38-step, 341,224/CV partial-flush, per-CV V>V_MAX + 14-slot/62-entry OVER=vmax_cv=22,916,814,573,221,096, deterministic build UB 19,476,512/epoch, PHASE_AC_OVER=262,144), 2x 99% Student-t LCBs (q3r=2^-70.949028, g_lcb99=53,993), N_E=1,323,846,342,188,340 (M=16, N_FB=21,181,541,475,013,440), Chebyshev (eps=1/64, P_cap=5.272e-5<1e-4), pre<=2^65.00001 comp; N=29,061,463,909,774,754,439,046,980 ops -> T=2^73.17368182 -> time_log2=73.17369 (zero Step-17 early-abort: 73.34661; pure 32-bit scalar: 76.86548).",
+    "Memory (zero exemptions, ALL phases A-D sequential <= 1 MiB): Phase A p8_1m_solver.c (VmHWM 324-332 KiB, -DFULL_ATTACK_MODE ELF 305,608 B with 0 P8 constants and 0 mul/div), Phase B enum_p8_k4_1m.c (24 KiB) & opt_p8_k4_v2_1m.c (80-84 KiB, 2,832 entries -> 27,552 B planes + 6,192 B meta), Phase C smc_v2_1m_witness.c (460-464 KiB, exhaustive 72/72 HEADS9 Step-17 proof [32768,32768] + N_PART=300 SMC), and Phase D online engine (exact architectural peak 1,046,466 B including 64 x 32 B = 2,048 B register file, utab 917,504 B, k4_planes 27,552 B, k4_f7_meta 6,192 B, k4_buf 13,824 B, rec_buf/meta 2,816 B, active-c20 sum/carry/INTER7 6,912 B, Step-17/SWAR tables 4,082 B, and 65,536 B itemized code/traces/stack/cap state; native zero-libc witness online_v2_1m_witness.c VmHWM 984-988 KiB <= 1,048,576 B = 2^20 B); claimed memory_log2_bytes = 20.0 (scalar score 73.17369 under hashsmash-scalar-tm-v1).",
+    "Success probability >= 0.39 under H1, H2, H3 via strictly independent 16-CV epochs, within-CV Bonferroni bound (2^-5.1), deterministic cross-CV second-moment theorem proved under H1 alone (Lemma 7.1 with Lean-proved LC-F2 bijection: <= 2^-32.3587 < 2^-31), and unconditional epoch-level Chebyshev cap."
   ],
   "heuristics": [
     {
       "id": "H1-single-trial-chaining-value",
       "role": "score-critical",
-      "statement": "For M0 uniform on {0,1}^512 (two fresh random words per first block), CV1 = F_38(IV, M0) behaves as a uniform 256-bit value for the events of one fixed variant (W7, W16..W22 and E16x distributed as in Lemma 5.1).",
-      "scope": "g, the per-first-block success probability and the expected work.",
-      "extrapolation": "The premise of the A0-variant lineage. Organizer evidence: a0p-online-r38 draws 64 unconditional first blocks per active trial and counts the W7 passes of all 32 classes (our validation: 5,693 passes in 2,560 blocks against 5,480 expected); it then runs the counted program on real first blocks.",
-      "limitations": "A premise about the first-block compression.",
+      "statement": "For uniform M0 in {0,1}^512 (two fresh random 256-bit words), CV1 = F_38(FIPS_IV, M0) behaves as a uniform 256-bit chaining value for per-CV Step-2 events (Lemma 3.1, Lemma 7.1, and Lean 4 theorem lc_f2_w2_6_to_w17_21_bijective), yielding at least g_lcb99 = 53,993 verified K_c=3, H=9 good pairs per 2^28 a0 steps, exact 2^-17 Step-17 early-filter pass rate (proved deterministically under H1 via lc_f2_w2_6_to_w17_21_bijective and exhaustive 72/72 HEADS9 Step-17 enumeration [32768,32768]), and expected scan+loop+V-counter+partial-flush work at most v_bar_cv = 1,345,027,930 WordRAM256 ops per CV; explicitly included in this exploratory premise is the statistical generalization from our 64-CV participant sample's one-sided 99% Student-t LCB and empirical event rates to the full-scale population expectation across N_FB = 2^54.23 first blocks (assuming no unmodeled finite-sample non-normality, multiple-analysis, or design-selection bias, without organizer-trusted full-scale statistical certification).",
+      "scope": "Per-CV good-pair yield g_lcb99, intermediate filter rates, Step-17 2^-17 filter rate, expected scan+loop+V-counter+partial-flush work v_bar_cv, W17..W21 uniformity, cross-CV Lemma 7.1, and finite-sample statistical generalization to N_FB first blocks.",
+      "extrapolation": "Tested across 64 fresh Standard-IV Block-1 CVs x 2^22 a0/CV = 2^28 real a0 in [0, 2^28) (57,942 verified good pairs, vfail=0, w9_fn=0, u2_fn=0, ck4_mism=0, same_cv_w17_dup=0, cv_good = 905.34 +/- 206.75 -> one-sided 99% Student-t LCB 53,993; all intermediate rates match analytical H1 formulas) and in organizer-executed experiment k4swar-online-r38 (256 unconditional organizer-seeded Standard-IV first blocks, 65,536 a0 steps, 0 mismatches, lemma31_71_ok=1, 32/32 live K_c=3 good pairs replayed, 72/72 HEADS9 Step-17 verified). Extrapolated to N_FB = 2^54.23 first blocks.",
+      "limitations": "Uniformity of 38-step SHA-256 outputs and Student-t LCB statistical generalization from 64 participant CVs are exploratory premises; organizer runs check local consistency and do not certify iid coverage or absence of selection/multiple-testing bias across 2^54.23 blocks. Sensitivity: raising good in the work numerator to its symmetric 99% UCB (61,890) adds only +0.00058 bits (73.17426); removing Step-17 early-abort entirely (charging full 3,106 ops on every good pair) gives 73.34661 (+0.1729 bits).",
       "evidence_ids": [
-        "proof:186-191",
-        "proof:373-394"
+        "proof:146-235",
+        "proof:330-357",
+        "proof:360-392",
+        "proof:503-506",
+        "experiment:k4swar-online-r38"
       ]
     },
     {
-      "id": "H2-q3-accepted-event",
+      "id": "H2-q3r-heads9-hull-and-transfer",
       "role": "score-critical",
-      "statement": "The average over the 786,432 selected variants (32 classes) of Pr[the pair is in the accepted event (rows 16..22 with row 19 on signed differences, equal outputs) | good pair] is at least q3_model = 2^-97.0000.",
-      "scope": "N_FB and the whole attack term.",
-      "extrapolation": "40 multilevel-splitting runs (seeds 4001..4040) with the variants of the selected classes: mean 2^-96.1821, one-sided 99% Student bound 2^-96.5603, bootstrap 2^-96.5278, 188,796 verified collisions (two stalled runs counted as 0); an independent Python implementation (the organizer replica, a lower-bound event restricted to four row-19 patterns and 512 sampled variants): 480 development replicates, mean 2^-96.2059; organizer replica a0p-q3-r38 with a frozen pass rule.",
-      "limitations": "Participant-run Monte Carlo with a heavy-tailed middle stage; the replica tests a reduced version.",
+      "statement": "Conditioned on a K_c=3, H=9 good pair generated by the online engine from a real Standard-IV first block CV1 = F_38(FIPS_IV, M0), the average probability of a full 38-step collision in the pairwise-disjoint 3-carrier union C0 U C1 U C4 is at least q3r_model = 2^-70.949028; explicitly included in this exploratory premise is the statistical generalization from our 32-replicate participant SMC's one-sided 99% Student-t LCB (2^-70.949028) and 32-pair live-transfer estimate to the true full-scale online expectation over the full 2,832-entry K_c=3 good-pair distribution and C0 U C1 U C4 (assuming SMC variance/coverage validity, prior-commitment/selection-bias absence, and representative-to-class/carrier transfer, without organizer-trusted full-scale statistical certification).",
+      "scope": "Determines N_E, N_FB, dominant online time bound, and statistical/transfer generalization from participant SMC & organizer C0 replica to full-scale online good pairs.",
+      "extrapolation": "Supported by: (1) fresh 32-replicate full-72-target HEADS9 exact K_c=3-weighted SMC (T10 counts 944, 896, 496, 448, 48; 37,748,736 trials/carrier, 3,277 verified 38-step collisions: C0+C1+C4 mean 2^-70.870804, one-sided 99% Student-t LCB 2^-70.949028, LCB999 2^-70.979567; C0 alone LCB99 2^-70.984796); (2) fresh direct live transfer SMC on 32 real live Standard-IV 2-block K_c=3 good pairs (Mode A strict fixed W[7..16]: 26/32 alive, 76 collisions, mean 2^-70.58339, 95% CI [2^-71.3179, 2^-70.0990]; Mode B W[9..16]+F7xF8: 32/32 alive, 185 collisions, mean 2^-70.62847, 95% CI [2^-71.0785, 2^-70.2860]); (3) organizer-executed consistency replica k4swar-q3-r38 (N_PART=48, exact K_c=3 T10 weights, 6/6 passes across public + 5 holdout seeds, 33 verified SFS collisions, 0 failed rebuilds).",
+      "limitations": "Participant-run multilevel splitting Monte Carlo with resampled particles; the bounded organizer replica checks carrier C0 (strict lower bound on C0 U C1 U C4) over K_c=3-weighted T10 representatives on 8 replicates to exclude gross bugs and does not certify SMC interval coverage, prior commitment, or within-class/carrier transfer. Sensitivity: C0-only LCB99 gives 73.20933 (+0.0356 bits); LCB999 gives 73.20412 (+0.0304 bits).",
       "evidence_ids": [
-        "proof:257-311",
-        "proof:373-394"
+        "proof:236-268",
+        "proof:507-510",
+        "proof:2458-2800",
+        "experiment:k4swar-q3-r38"
       ]
     },
     {
-      "id": "H3-pairs-in-first-block",
+      "id": "H3-within-cv-pair-term",
       "role": "score-critical",
-      "statement": "The average over successes of the expected number of other row-16 passes of the same first block is at most 2^-5.1.",
-      "scope": "The Bonferroni factor of a first block.",
-      "extrapolation": "750 rebuilt successes: 6 other row-16 passes among 153,649,152 evaluated variants of the passing classes; 99% Poisson limit 2^-5.69.",
-      "limitations": "Measured on rebuilt estimator successes.",
+      "statement": "Conditioned on an accepted collision in A on first block f, the expected number of other accepted collisions in A on the same first block f is at most 2^-5.1 (while the cross-CV within-epoch pair term is proved deterministically <= 2^-32.3587 < 2^-31 under H1 alone by Lemma 7.1 and Lean 4 theorem lc_f2_w2_6_to_w17_21_bijective).",
+      "scope": "Within-CV Bonferroni factor (1 - 2^-5.1/2 - 2^-31) in the per-epoch success probability lower bound.",
+      "extrapolation": "Supported by: (1) organizer-executed bounded within-CV conditional audit inside k4swar-online-r38 (h3_within_cv_ok=1, h3_cond_extra_coll=0: verifies 32/32 distinct W17 across live Standard-IV 2-block K_c=3 good pairs, 40 same-CV twin k=4 variants across 8 fixed claws checking 0 duplicate W17, 0 twin collisions & W17..W21 Hamming distance in [60,100]/160, plus 512 organizer-seeded conditional Step-2 pairs on P8_CV verifying 0 extra 38-step collisions); (2) 0350ee2's 750-success P8 rebuild audit (6 other row-16 passes, 0 extra collisions, 99% Poisson upper bound 2^-5.69, charged 2^-5.1); (3) our live K_c=3, H=9 64-CV benchmark (same_cv_w17_dup = 0 across 57,942 verified good pairs). Cross-CV pair term requires no extra heuristic beyond H1 (Lemma 7.1, M=16 -> <= 2^-32.3587 < 2^-31).",
+      "limitations": "Bounded organizer-executed conditional scans on P8_CV and twin-claw W17..W21 randomization support local plausibility but do not execute full 2^28-a0 scans on standard-IV colliding CVs; full-scale within-CV independence remains an exploratory premise. Sensitivity: raising H3 to 2^-3.0 adds +0.0717 bits (73.24537); enforcing strict cap1 (<= 1 good pair per claw, g_lcb=41,968) eliminates within-claw sharing completely at 73.53606 (+0.3624 bits).",
       "evidence_ids": [
-        "proof:257-311"
+        "proof:360-392",
+        "proof:511-514",
+        "experiment:k4swar-online-r38"
       ]
     },
     {
-      "id": "H4-allowances",
+      "id": "H4-bounded-memory-preprocessing",
       "role": "score-critical",
-      "statement": "The computation spent on the characteristic search, S and the class data, and all development is at most A_C + A_S + DEV = 2^78 + 2^74 + 2^70 target compressions.",
-      "scope": "The allowance term (negligible against T).",
-      "extrapolation": "One 10-core machine, less than 2^22 core-seconds in all (participant accounting); the envelope holds for any machine running ten cores for a full year at up to 2^30 target compressions per core-second (2^58.3 < 2^70).",
-      "limitations": "Envelope independent of the measured rate; with A_C = 2^84 the ledger gives time_log2 = 87.29999 (+0.15191).",
+      "statement": "Under the complete executable all-phases sequential <= 1 MiB schedule (Section 9, Appendix B, zero memory exemptions), Phase A (p8_1m_solver.c built with -DFULL_ATTACK_MODE, blind_phase_a_solve, MAX_VARS=4096, structurally <= 384 KiB via static 128 KiB trail + 4,096-slot 128 KiB FIFO nogood ring, strictly enforcing worst-case-upper-bounded u128 ops_used <= A_P8_OPS_BUDGET = 2^64 * 2,728 primitive ops with zero fallback trail and zero hardcoded P8 constants) solves, verifies (all rounds 0..15 incl. round 7, W[16..37], full 38-step SFS, dA[16]=0, dE[16]!=0), and emits via derive_downstream_from_traces a PhaseAOutput + DownstreamParams (188 B) within A_P8 = 2^64 target compressions (+ 131,072 op overshoot) that is compatible with reference P8's downstream attack regime — explicitly including the premise that Phases B-C parameterized directly by PhaseAOutput.dp yield >= 2,832 K_c=3 entries in <= 48 hypercube buckets (27,552 B planes + 6,192 B meta, k4_pre = 2^29.00 comp), 72/72 HEADS9 alive targets, and the H1/H2/H3 yield and tail parameters calibrated on reference P8 within A_DEV = 2^64 comp (+ 131,072 op overshoot) — so total preprocessing is <= 2^65.00001 compressions and peak RAM across ALL phases A-D is <= 1,046,466 B < 2^20 B (memory_log2_bytes = 20.0).",
+      "scope": "Complete preprocessing time bound (<= 2^65.00001 comp, strictly upper-bounded in charged collision-frontier-v5 primitive ops), Phase A -> DownstreamParams -> Phases B-D compatibility, nonuniform advice bound (<= 2^14 B), and all-phases peak memory bound (memory_log2_bytes = 20.0).",
+      "extrapolation": "Supported by: (1) organizer-executed bounded-memory Phase A CDCL + DownstreamParams replica inside k4swar-online-r38 (phase_a_ok = 1); (2) structural static-buffer memory proofs and 5 standalone zero-libc ELF witnesses (Appendix B, compiled -Wall -Wextra -Werror): p8_1m_solver.c (VmHWM 324-332 KiB, -DFULL_ATTACK_MODE ELF 305,608 B with 0 P8 constants and 0 mul/div), enum_p8_k4_1m.c (24 KiB, full 2^32 scan), opt_p8_k4_v2_1m.c (80-84 KiB, 2,832 entries -> 1,032 lo21 groups -> 27,552 B planes + 6,192 B meta), smc_v2_1m_witness.c (460-464 KiB, heads9_r17=[32768,32768], de17_bad=0, da17_bad=0, dev_ops=77.85e9, cap_ok=PASS), and online_v2_1m_witness.c (984-988 KiB, direct 524,288-iter build, 364,813/364,813 recover_u15t2 verified, 32/32 live K_c=3 replays, 0 w17_bad, live V>V_MAX loop); (3) historical 0350ee2 10-core CPU search (<= 2^45.7 comp) is > 300,000x below A_P8 = 2^64 comp.",
+      "limitations": "Phase A's <= 384 KiB memory cap, worst-case-upper-bounded ops_used <= A_P8*2728 + 131,072 op cap, and deterministic PhaseAOutput -> DownstreamParams extraction hold unconditionally for every execution, whereas full blind Phase A convergence from scratch under FIFO eviction inside 2^64 compressions to a characteristic matching reference P8's downstream yield/tail regime was not executed to completion at full 38-step scale and rests on this exploratory premise. Sensitivity: the entire A_P8 + A_DEV = 2^65 allowance is 0.346% of total work; raising it 32x to 2^70 comp gives 73.32081 (+0.1471 bits); halving downstream k=4 yield or tail probability would add +1.0 bit to online work.",
       "evidence_ids": [
-        "proof:312-344"
+        "proof:456-498",
+        "proof:515-518",
+        "proof:1123-3180",
+        "experiment:k4swar-online-r38"
       ]
     },
     {
-      "id": "H5-bitsliced-planes",
-      "role": "score-critical",
-      "statement": "One instruction on a 256-bit plane costs one word operation (the 256-bit word RAM of the cost model); each class's row-16 program is charged at its executed instruction count, loads and stores included (expected work at the mean over the classes, the work cap at the maximum).",
-      "scope": "The dominant work term.",
-      "extrapolation": "Executed instruction by instruction and compared with the scalar definition on sampled batches (selftest, a0p-online-r38).",
-      "limitations": "Full-scale execution is infeasible.",
+      "id": "H5-bitsliced-swar-wordram-pricing",
+      "role": "supporting",
+      "statement": "Every primitive operation of WordRAM256 (256-bit load/store, add/sub mod 2^256, bitwise AND/OR/XOR/NOT, shift/rotate, compare, branch, uniform random 256-bit word; zero mul, zero ctz; used for both 256-lane bit-sliced circuits and carry-isolated SWAR) is priced at 1/2,728 target compressions under collision-frontier-v5, with 64 architectural 256-bit registers (2,048 B explicitly included in peak memory).",
+      "scope": "Translates executed WordRAM256 bit-sliced and SWAR instruction counts to collision-frontier-v5 target-compression units.",
+      "extrapolation": "Directly mandated by cost-models/collision-frontier-v5.json (256-bit classical word RAM); 22 machine-checked Lean 4 theorems (bv_decide, 0 sorry) formally prove every bit-sliced, SWAR, recovery, hypercube, Step-17, and LC-F2 identity; every single online routine (bs256_a0_straightline, swar8_cand_fast, swar14_dualprobe_step, extract_u15t2_one, 3x bs256_transpose_32x32 + bs256_recover_u15t2_f9, 16x16-L2/L3 CSA-fused hypercube on a real K_c=3 bucket, swar8_f7_step, step17_early_filter, swar8_direct_build_step) is literally executed and checked bit-for-bit against scalar 32-bit SHA-256 in k4swar-online-r38 (0 mismatches).",
+      "limitations": "Full-scale execution is infeasible; bit-slicing assumes standard 256-bit bitwise throughput per collision-frontier-v5. Sensitivity: pure conservative 32-bit scalar execution (zero SWAR, zero bit-slicing, Step-17 filter) achieves 76.86548 (76.76367 at mean g; 76.87963 with full 3,106 Step 3b; still -2.06 bits below 78.92996 and -0.17 bits below 519b597c's scalar 77.03882); removing Step-17 early-abort (full 3,106 Step 3b) under WordRAM256 gives 73.34661.",
       "evidence_ids": [
-        "proof:217-237",
-        "proof:373-394"
+        "proof:164-235",
+        "proof:269-357",
+        "proof:415-455",
+        "proof:519-524",
+        "proof:573-1122",
+        "experiment:k4swar-online-r38"
       ]
     }
   ]
