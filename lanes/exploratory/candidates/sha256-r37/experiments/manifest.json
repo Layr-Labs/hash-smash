@@ -1,0 +1,67 @@
+{
+  "experiments": [
+    {
+      "event": {
+        "kind": "full-collision"
+      },
+      "hypothesis": "Organizer-checked (controls): 118 returned pairs and 138 no-pair trials across 256 public-seed trials (hashsmash-public-seed-v1, no holdout nonce), 0 full collisions of the complete standard-IV target (these are semi-free-start collisions from CV1, not from the IV; anyone can verify them offline with the 37-step compression). Tests that A0-variants of S (proof.md Lemmas 4.2, 4.3) reach full 37-step SFS collisions through every cell of rows 16..36 across all 8 pattern branches (4 row-18/19 patterns x 2 R16x branches) and that this filing's counted bit-sliced online program (6-bit scalar-low borrow-uniform W6 + single-kernel cube-shared bit-sliced U[0..23] + 2-way factored ROBDD F_pre + 16-bit guarded SCAN8/FIRST15/SECOND9) detects every constructed pair in trials 0..15. Public-seed organizer run: 256 trials, two byte-identical executions; counters are untrusted participant observations (118/118 internal SFS checks_passed, detected_by_counted_program=16 for all 16 returned trials 0..15) and the organizer checks returned pairs itself; estimates no probability and infers no attack cost.",
+      "id": "a0-sfs-r37",
+      "kind": "python-message-pairs-v1",
+      "program": "experiments/lowm.py",
+      "scope": "Constructibility of variant dense parts and end-to-end detection by the counted bit-sliced online program (proof.md Sections 4.3, 7, 9 and 13.2). Supports H2 only through constructibility of full 37-step semi-free-start collisions across all 8 pattern branches and H4 only through Step-1 completion cost; estimates no probability."
+    },
+    {
+      "event": {
+        "kind": "full-collision"
+      },
+      "hypothesis": "Organizer-checked (controls): 5 returned pairs and 251 no-pair trials across 256 public-seed trials (hashsmash-public-seed-v1, no holdout nonce), 0 full collisions of the complete target (rows 16..36 are not expected to hold). Returned pairs are those active trials whose first block with a passing class had a good pair. Untrusted participant observations across the 8 active trials (two byte-identical executions; no attack-cost or probability inference): 512 unconditional first blocks (72 passing first blocks vs 65.5 expected from exact P_PASS = 549066752/2^32 = 0.12784 under H1, 1,496 class passes), 70 selected first blocks, 24 processed classes, 8,592 good pairs, 29 survivors, and 0 mismatches of every kind (class_lane, pass_lane, goodset, address, row16, cell). Tests bit-for-bit functional exactness of the compiled straight-line WordRAM programs for F7, 6-bit scalar-low borrow-uniform W6 + f6_comb_0..7, exact Case-A m0==0 skip, single-kernel zero-JIT cube-shared and flat bit-sliced U[0..23], 2-way factored ROBDD F_pre (zero false negatives), tr_out16/tr_out8, SCAN8, FIRST15/SECOND9, and scalar u_ref survivor recovery against scalar definitions on organizer-seeded first blocks. Does not test q3, H1 at scale, or H3.",
+      "id": "a0-online-r37",
+      "kind": "python-message-pairs-v1",
+      "program": "experiments/lowm.py",
+      "scope": "Bit-for-bit functional exactness of the complete compiled straight-line WordRAM online program against scalar definitions on organizer-seeded first blocks (proof.md Sections 6, 8, 9 and 13.2). Supports H5 and Lemmas 6.2, 8.1, 8.2 and checks P_PASS; a consistency check of H1, not a proof, and infers no attack cost."
+    },
+    {
+      "event": {
+        "kind": "full-collision"
+      },
+      "hypothesis": "Organizer-checked (controls): 0 returned pairs (256 no-pair trials), 0 full collisions. Untrusted participant observations (hashsmash-public-seed-v1, no holdout nonce, 100 active trials x 150 real first blocks = 15,000 blocks, two byte-identical executions; no probability or cost inference): under H1 expected counts per 150 blocks are ~2.38 for w7 and ~40.1 for w6 (238 and 4,014 over 15,000 blocks); observed W7=275, W6=3,993, coW6=1,267, w7_and_w6=22, w7_w6_pairs=60.",
+      "id": "h1-cv1-filters-nonce",
+      "kind": "python-message-pairs-v1",
+      "program": "experiments/lowm.py",
+      "scope": "Program check of the H1 consequence that the W7 class filter and W6 filter pass at their exact rates on real 37-step chaining values (proof.md Section 5.1, Lemma 5.1, Appendix H). Estimates no probability and does not test q3, rows >= 16, cost, or scale."
+    },
+    {
+      "event": {
+        "kind": "full-collision"
+      },
+      "hypothesis": "Organizer-checked (controls): 0 returned pairs (256 no-pair trials), 0 full collisions. Untrusted participant observations (hashsmash-public-seed-v1, no holdout nonce, 100 active trials x 150 real first blocks = 15,000 blocks, two byte-identical executions; no probability or cost inference): coW6 and w7_w6_pairs measure within-class W6 correlation (exceeding the independent-variant baseline ~3.7 per 150 blocks because four variants of one class share bits, which the ledger does not assume independent); observed W7=247, W6=4,036, coW6=1,264, w7_and_w6=27, w7_w6_pairs=82.",
+      "id": "h3-cowpass-nonce",
+      "kind": "python-message-pairs-v1",
+      "program": "experiments/lowm.py",
+      "scope": "Program check at the W6 level of within-class co-pass dependence (proof.md Section 10 and Appendix H). Does not test row 16 or later rows and cannot establish H3 at full scale."
+    },
+    {
+      "event": {
+        "expected_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+        "kind": "digest-xor-mask",
+        "mask_hex": "000000000000000000000000000000000000000000000000000000000000000f"
+      },
+      "hypothesis": "Organizer-checked (controls): 8 returned pairs (248 no-pair trials) across 256 public-seed trials (hashsmash-public-seed-v1, no holdout nonce), all 8 passing the organizer-recomputed 4-bit digest-xor-mask event (generic mask witnesses, not full collisions, carrying no cryptographic collision weight). Theory: dependence factor R = P / [C (S/N)^2] = 1 at FIRST15/SECOND9/row-16 levels despite within-class W6 correlation. Untrusted participant observations across 16 active trials x 4 selected blocks = 64 blocks (411 classes, two byte-identical executions; no iid probability inference): W6=(N=839,808, S=81,608, P=171,761,468, C=5,595,314,112, R=3.250842); FIRST15/lo=(N=81,608, S=5,409 [0.06628 vs exact 2207/32768=0.06735], P=747,858, C=171,761,468, R=0.991117); SECOND9/mid=(N=5,409, S=307 [cond 0.05676 vs exact 0.05621], P=2,298, C=747,858, R=0.953868); exact row16=(N=307, S=37 [4.53e-4 vs 2^-11=4.88e-4], P=35, C=2,298, R=1.048555). Rows 17..36 and full-scale H1-H7/q3 remain inherited premises.",
+      "id": "h3-ladder-r37",
+      "kind": "python-message-pairs-v1",
+      "program": "experiments/lowm.py",
+      "scope": "H3 dependence ladder through W6, FIRST15, SECOND9, and exact row 16 on organizer-seeded first blocks (proof.md Section 10 and Appendix H). Rows 17..36 are not reached; returned pairs are generic 4-bit mask witnesses, not collisions."
+    },
+    {
+      "event": {
+        "kind": "full-collision"
+      },
+      "hypothesis": "Organizer-checked (controls): 0 returned pairs (256 no-pair trials), 0 full collisions. Records untrusted participant observation counters (explicitly labeled untrusted by the organizer executor; measures no full-collision probability and makes no attack-cost or iid probability inference) for H6 (ROW_FIX per-nl scan events and realized cube/flat partial-bucket tail excess TAIL_PASS <= 2,100 ops/passing FB), H8 (Case-A partial-batch operation-weighted m0!=0 rate RHO_A_P <= 11/20 = 0.55), and 2-way ROBDD F_pre/FIRST15/row-16 rates across 64 active trials x 20 fresh SHAKE first blocks (1,280 blocks). Public-seed run (hashsmash-public-seed-v1, no holdout nonce, two byte-identical executions) participant observations: 163 passing first blocks, 1,089,670 good pairs, runs176..256=(2,538, 2,614, 191,208, 173,665, 6,876), total runs=376,901; Case-A partial-batch m0!=0 operation-weighted rate 32,512,260/61,666,291 = 0.5272 (unweighted 3,096/6,007 = 0.5154) below filed RHO_A_P = 0.55; realized cube/flat tail excess 313,880.38/163 = 1,925.65 ops/passing FB below filed TAIL_PASS = 2,100; F_pre pass rate 64,888/1,089,670 = 0.05955 (exact 485/8192 = 0.05920), F_pre&FIRST15 rate 18,795/1,089,670 = 0.01725 (exact 9011/524288 = 0.01719), exact r16_pass = 496 (4.55e-4 vs 2^-11 = 4.88e-4). Filed charges remain backed by the 1,500-passing-FB study (Appendix Q) and inherited 99% block-bootstrap ROW_FIX receipts (Appendix P).",
+      "id": "h6-orgstats-r37",
+      "kind": "python-message-pairs-v1",
+      "program": "experiments/lowm.py",
+      "scope": "Deterministic execution of participant instrumentation for H6 (ROW_FIX scan rates and cube/flat tail excess TAIL_PASS), H8 (Case-A partial-batch m0!=0 rate RHO_A_P), and F_pre/FIRST15/row-16 filter rates on organizer seeds (proof.md Sections 9.3, 9.5, 9.6 and Appendices P, Q). Measures no probability, infers no attack cost, and returns no pairs."
+    }
+  ],
+  "schema_version": 1
+}
