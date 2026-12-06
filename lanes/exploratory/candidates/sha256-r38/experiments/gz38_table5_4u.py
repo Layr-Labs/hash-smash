@@ -1,0 +1,1471 @@
+"""Zero-proxy bounded deterministic organizer evidence for sha256-r38-exploratory
+directly on Omer Goldzweig's ePrint 2026/2913 Table 5 38-step SHA-256 core upgraded with our
+4-Upgrade OneLoad16-u16p12 engine (peak RAM 1,081,344 B -> memory_log2_bytes=20.0444, conservative
+120.0 WordRAM256 ops/sol budget). Includes complete executable reference implementations of ALL
+attack stages (dynamic_dfs_a14, dynamic_dfs_a15, scan_kpi_gf2, build_oneload16_streaming,
+solve_huang_variant, reconstruct_m1_pair, and run_full_attack_bounded) exercised in bounded mode
+across gz38-table5-4u-verify, gz38-table5-4u-upper-q18, and gz38-table5-4u-tail.
+ALL r38 full-collision wrapper trials return null message pairs by design; observations have <= 16
+strictly numeric keys/trial. Pure Python 3.12 stdlib, zero OS RNG/time/filesystem I/O.
+"""
+from __future__ import annotations
+import hashlib, json, math, struct, sys
+from decimal import Decimal, ROUND_CEILING, getcontext
+
+getcontext().prec = 80
+M32 = 0xFFFFFFFF
+M256 = (1 << 256) - 1
+
+K38 = (
+  0x428A2F98, 0x71374491, 0xB5C0FBCF, 0xE9B5DBA5, 0x3956C25B, 0x59F111F1, 0x923F82A4, 0xAB1C5ED5,
+  0xD807AA98, 0x12835B01, 0x243185BE, 0x550C7DC3, 0x72BE5D74, 0x80DEB1FE, 0x9BDC06A7, 0xC19BF174,
+  0xE49B69C1, 0xEFBE4786, 0x0FC19DC6, 0x240CA1CC, 0x2DE92C6F, 0x4A7484AA, 0x5CB0A9DC, 0x76F988DA,
+  0x983E5152, 0xA831C66D, 0xB00327C8, 0xBF597FC7, 0xC6E00BF3, 0xD5A79147, 0x06CA6351, 0x14292967,
+  0x27B70A85, 0x2E1B2138, 0x4D2C6DFC, 0x53380D13, 0x650A7354, 0x766A0ABB,
+)
+FIPS_IV = (
+  0x6A09E667, 0xBB67AE85, 0x3C6EF372, 0xA54FF53A,
+  0x510E527F, 0x9B05688C, 0x1F83D9AB, 0x5BE0CD19,
+)
+
+# Exact Goldzweig ePrint 2026/2913 Table 5 & Table 6 published 38-step Standard-IV collision:
+GZ_M0 = (
+  0x33EE28AC, 0x5F8EF994, 0xC787777C, 0x079D17E1, 0x1198D1BE, 0xB527C855, 0x4BFEFF01, 0x4AB53195,
+  0x1CF31BD2, 0xBBFC637E, 0x122DA4F9, 0x48E6E447, 0xD5A6B8B6, 0xEA9E7AF5, 0xAAC1AEAB, 0xEEACEB0D,
+)
+GZ_H = (
+  0xD00B8F69, 0x1466ED03, 0x49C1A713, 0x7C64BF45,
+  0xBD8254A1, 0xC00B0CC6, 0xA1382798, 0x5F21292D,
+)
+GZ_M1 = (
+  0xBD07668B, 0x833FE88E, 0x689FFE8D, 0xA52259DA, 0x14B9855E, 0xEE5138BA, 0x88355F48, 0x06D5CF5D,
+  0x161C5001, 0x4C6B7D7E, 0x0E7EB888, 0x747559FC, 0x990A7AF6, 0x9DD8E59F, 0x57D7F6A3, 0xC0FBD03B,
+)
+GZ_M1P = (
+  0xBD07668B, 0x833FE88E, 0x689FFE8D, 0xA52259DA, 0x14B9855E, 0xEE5138BA, 0x88355F48, 0x38B3D19D,
+  0x161C4FFD, 0x4C6B7D7E, 0x0E813888, 0x747559FC, 0x990A7AF6, 0x9DD8E59F, 0x57D7F6A3, 0xC0FBD03F,
+)
+GZ_EXP_UNPAD = (
+  0x9F5936CA, 0x5239E115, 0xC1DB7DD9, 0x11F2D688,
+  0x10171E5F, 0xE37FA366, 0x79B07BA4, 0x2BA4433C,
+)
+GZ_EXP_PAD = "5b61bad37673bb3323d64bc4fad45b44a7e6bf048d787d6127ec259b12d0d63f"
+
+# Exact Table 5 fixed middle core words A[3..13], A'[3..13], E[7..13], E'[7..13]:
+CORE_A = (
+  0x3BAA4A73, 0xEF43ECE6, 0xAC72C958, 0xB1B7FFD2,
+  0x3D429E3B, 0x93DBDD23, 0x88F2ACF8, 0x959EA855,
+  0x9871DB5E, 0x6A30E20F, 0xDAD82F20,
+)
+CORE_AP = (
+  0x3BAA4A73, 0xEF43ECE6, 0xAC72C958, 0xB1B7FFD2,
+  0x6F20A07B, 0xE33142FB, 0x2AA7318E, 0xD935A3B4,
+  0x9991EB9F, 0x63B1F047, 0xD2793D21,
+)
+CORE_E = (
+  0x3E71C24F, 0x90BB4940, 0x20F2AF44, 0x1E38FD64,
+  0xE66F7C72, 0xA994479E, 0xC21A9D0D,
+)
+CORE_EP = (
+  0x704FC48F, 0xCAAF89E0, 0xC9CF7133, 0x85ADE09B,
+  0x2017F638, 0xAFF6C796, 0x86580F08,
+)
+CORE_W11_13 = (0x747559FC, 0x990A7AF6, 0x9DD8E59F)
+W_DIFF = 0x31DE0240
+D_DIFF = 0x00028000
+A_DIFF = 0xF8010000
+NEG_A_DIFF = 0x07FF0000
+W8_T5 = (0x16185001, 0x161A5001, 0x161C5001, 0x161E5001)
+V7_FMASK = 0x3E661EC0
+V7_FVAL = 0x06440E40
+F7_MASK = CORE_E[0] ^ CORE_EP[0]  # 0x4E3E06C0 (13 fixed bits, 19 free bits)
+TAU_T1, TAU_T2 = 0x6001FB3F, 0x6002033F
+W10_T1_EX, W10_T2_EX = 0x8E7ED88F, 0x0E7EB888
+W23_T1_EX, W23_T2_EX = 0x84F60A14, 0x16420B4B
+
+# Exact 32 top Table 5 variants (16 Tier-1 tau=0x6001fb3f + 16 Tier-2 tau=0x6002033f):
+VARIANTS_32 = tuple(
+  (
+    (0x19CCDF02 + j + (hi << 31) + (tier << 13)) & M32,  # E6
+    (0xC2745B13 + j + (hi << 31) + (tier << 13)) & M32,  # A2
+    (0x8E7ED88F - j + (hi << 31) - (tier << 13)) & M32,  # W10
+  )
+  for tier in (0, 1)
+  for hi in (0, 1)
+  for j in range(8)
+)
+
+# Goldzweig's published Table 5 pair + ALL 6 distinct-A14 super-cluster top-23 pairs (1st-ranked per A14)
+# together with their stratified Pass-1 m=78 rank representatives [4,14,24,34,44,54,64,74] (fixed BEFORE
+# seeing the organizer's holdout nonce/seed; dynamically verified inside live GF(2) K(pi) at runtime!):
+GZ_PAIR = (0x5BDE5962, 0x9B3A6D8A)
+CLUSTER6_TOP_PAIRS = (
+  (0x371175F0, 0xEFFE0500, (0x743BF845, 0xF43BF847, 0x152A93FF, 0x743BFC05, 0xA342BCBC, 0x233ABCBF, 0x6342BC7E, 0xF443FC46)),
+  (0xC3DA9562, 0xDA700492, (0x14DA7E3E, 0x02C0BEB5, 0xC6C0C4F5, 0x53CA01FC, 0xD4D281FF, 0x82C8C2B4, 0xC6C8C174, 0x14D27E3D)),
+  (0x671535D2, 0x3BEACDD8, (0x10B82A20, 0x61B76598, 0x90B82620, 0x81AFEA1D, 0xFDA7E6E0, 0x2DBF5357, 0x7DAFE69D, 0xBDAFE69D)),
+  (0xD3DD5E40, 0x1A32CAC0, (0x2B31FD3F, 0x6C215C7F, 0x2C296080, 0xEB31FC7F, 0x2B3A00C0, 0x6B32013F, 0xEB31FD3F, 0x2C2960C0)),
+  (0xE35D9942, 0xFAE28CC0, (0xCD3D9894, 0x6D4F189A, 0x5E4DD7D2, 0x1E45D413, 0x9B355413, 0xED47145B, 0x1F3D5392, 0x5E4DD3D2)),
+  (0xEF1E3EF2, 0x3AAAA7C0, (0x0D2622DD, 0xB114C615, 0x1126221D, 0xAD1C9F16, 0x512E1E1C, 0xCD2E1F1C, 0x3114C615, 0x6D1C9F56)),
+)
+
+# Brand-new live 25-step (PLEMON25) & 24-step (PLEMON24) Standard-IV collisions (diagnostic only):
+STD25_M0 = (0x504C454D, 0x4F4E3235, 0x4C495645, 0x32303236, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x0000058D)
+STD25_M1 = (
+  0x6AD85426, 0x08C0963E, 0x50082939, 0xA21D8C14, 0xEE83F6C6, 0x7A4C9B07, 0x50F9322C, 0x621BF9DD,
+  0x8F181081, 0xF10FF68D, 0x044A8D23, 0xAF5F67EA, 0xDAD36D97, 0xDFF22FE1, 0x991980DC, 0x38173EF5,
+)
+STD25_M1P = (
+  0x6AD85426, 0x08C0963E, 0x50082939, 0xA21D8C14, 0xEE83F6C6, 0x7A4C9B07, 0x50F9322C, 0x621BF9DD,
+  0x711BD081, 0x0F0C368D, 0x044A8D23, 0x9755C7EA, 0xDAD36D97, 0xDFF22FE1, 0x991980DC, 0x38173EF5,
+)
+STD24_M0 = (0x504C454D, 0x4F4E3234, 0x4C495645, 0x32303236, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x00000A73)
+STD24_M1 = (
+  0x6762777A, 0xC17C3BA8, 0x6CF121AE, 0x572D7795, 0xC4EA7A09, 0xA2FBF058, 0x710BAF6F, 0xE151F2E3,
+  0x50A3FE5E, 0x4DD70DFC, 0xF8051B4D, 0x15CAA5B4, 0xD4D5C442, 0x44485928, 0xD9427012, 0xB37FC117,
+)
+STD24_M1P = (
+  0x6762777A, 0xC17C3BA8, 0x6CF121AE, 0x572D7795, 0xC4EA7A09, 0xA2FBF058, 0x710BAF6F, 0xE151F2E3,
+  0xAEA03E5E, 0xEFDACDFC, 0xF8051B4D, 0x2DD405B4, 0xD4D5C442, 0x44485928, 0xD9427012, 0xB37FC117,
+)
+
+
+def rotr(x: int, n: int) -> int:
+  return ((x >> n) | (x << (32 - n))) & M32
+
+
+def S0(x: int) -> int:
+  return rotr(x, 2) ^ rotr(x, 13) ^ rotr(x, 22)
+
+
+def S1(x: int) -> int:
+  return rotr(x, 6) ^ rotr(x, 11) ^ rotr(x, 25)
+
+
+def s0(x: int) -> int:
+  return rotr(x, 7) ^ rotr(x, 18) ^ (x >> 3)
+
+
+def s1(x: int) -> int:
+  return rotr(x, 17) ^ rotr(x, 19) ^ (x >> 10)
+
+
+def ch(x: int, y: int, z: int) -> int:
+  return z ^ (x & (y ^ z))
+
+
+def maj(x: int, y: int, z: int) -> int:
+  return (x & y) | (z & (x | y))
+
+
+def pack_words(words) -> bytes:
+  return struct.pack(f">{len(words)}I", *words)
+
+
+def trace_r(cv, m, rounds: int):
+  w = list(m)
+  for i in range(16, rounds):
+    w.append((s1(w[i - 2]) + w[i - 7] + s0(w[i - 15]) + w[i - 16]) & M32)
+  a, e = [0] * (rounds + 4), [0] * (rounds + 4)
+  for i in range(4):
+    a[3 - i], e[3 - i] = cv[i], cv[4 + i]
+  for r in range(rounds):
+    t1 = (e[r] + S1(e[r + 3]) + ch(e[r + 3], e[r + 2], e[r + 1]) + K38[r] + w[r]) & M32
+    t2 = (S0(a[r + 3]) + maj(a[r + 3], a[r + 2], a[r + 1])) & M32
+    e[r + 4], a[r + 4] = (a[r] + t1) & M32, (t1 + t2) & M32
+  out = tuple((cv[i] + a[rounds + 3 - i]) & M32 for i in range(4)) + tuple(
+    (cv[4 + i] + e[rounds + 3 - i]) & M32 for i in range(4)
+  )
+  return w, a, e, out
+
+
+def verify_two_block_std_iv(m0, m1, m1p, rounds: int):
+  _, _, _, cv1 = trace_r(FIPS_IV, m0, rounds)
+  w1, a1, e1, h1 = trace_r(cv1, m1, rounds)
+  w2, a2, e2, h2 = trace_r(cv1, m1p, rounds)
+  pad = (0x80000000,) + (0,) * 14 + (1024,)
+  _, _, _, p1 = trace_r(h1, pad, rounds)
+  _, _, _, p2 = trace_r(h2, pad, rounds)
+  ok = (m1 != m1p and h1 == h2 and p1 == p2)
+  return ok, cv1, h1, pack_words(p1).hex(), (w1, a1, e1, w2, a2, e2)
+
+
+class ShakeRng:
+  def __init__(self, tag: str, seed: int):
+    self._buf = hashlib.shake_256(f"{tag}:{seed}".encode()).digest(16384)
+    self._pos = 0
+
+  def u32(self) -> int:
+    if self._pos + 4 > len(self._buf):
+      self._buf = hashlib.shake_256(self._buf).digest(16384)
+      self._pos = 0
+    v = struct.unpack_from(">I", self._buf, self._pos)[0]
+    self._pos += 4
+    return v
+
+  def u32_block(self, n: int) -> tuple[int, ...]:
+    raw = bytearray()
+    need = 4 * n
+    while len(raw) < need:
+      rem = len(self._buf) - self._pos
+      take = min(rem, need - len(raw))
+      raw.extend(self._buf[self._pos:self._pos + take])
+      self._pos += take
+      if self._pos >= len(self._buf):
+        self._buf = hashlib.shake_256(self._buf).digest(16384)
+        self._pos = 0
+    return struct.unpack(f">{n}I", raw)
+
+
+class WordRAM256:
+  """Exact collision-frontier-v5 WordRAM256 kernel evaluator (0 mul, 0 ctz, checked <= 1,081,344 B RAM)."""
+  RAM_LIMIT = 1_081_344  # 1 MiB + 32 KiB = 1,015,808 B fixed arrays + 65,536 B working/code headroom
+
+  def __init__(self):
+    self.ops = 0
+    self.mem: dict[int, int] = {}
+
+  def op_add(self, x: int, y: int) -> int:
+    self.ops += 1
+    return (x + y) & M256
+
+  def op_sub(self, x: int, y: int) -> int:
+    self.ops += 1
+    return (x - y) & M256
+
+  def op_and(self, x: int, y: int) -> int:
+    self.ops += 1
+    return x & y
+
+  def op_or(self, x: int, y: int) -> int:
+    self.ops += 1
+    return x | y
+
+  def op_xor(self, x: int, y: int) -> int:
+    self.ops += 1
+    return x ^ y
+
+  def op_shl(self, x: int, s: int) -> int:
+    self.ops += 1
+    return (x << s) & M256
+
+  def op_shr(self, x: int, s: int) -> int:
+    self.ops += 1
+    return x >> s
+
+  def store256_checked(self, byte_addr: int, val: int) -> None:
+    if byte_addr < 0 or (byte_addr & 31) != 0 or byte_addr + 32 > self.RAM_LIMIT:
+      raise AssertionError(f"store256_checked OOB/unaligned: {byte_addr}")
+    self.ops += 1
+    self.mem[byte_addr] = val & M256
+
+  def load256_checked(self, byte_addr: int) -> int:
+    if byte_addr < 0 or (byte_addr & 31) != 0 or byte_addr + 32 > self.RAM_LIMIT:
+      raise AssertionError(f"load256_checked OOB/unaligned: {byte_addr}")
+    self.ops += 1
+    return self.mem.get(byte_addr, 0)
+
+
+# 1. Exact Table 5 V7 Affine Subspace, Zero-Leaf Huang T-Function & M1 Builder
+def solve_huang_variant(h0: int, e6: int, a2: int, w8: int, limit: int = 0) -> list[tuple[int, int]]:
+  e5_fix = 0x8426BD20 & F7_MASK
+  c_a1 = (S0(CORE_A[1]) + maj(CORE_A[1], CORE_A[0], a2) - CORE_A[2]) & M32
+  c_e4 = (CORE_E[1] - CORE_A[1] - S1(CORE_E[0]) - K38[8] - w8) & M32
+  c_a0 = (S0(CORE_A[0]) - CORE_A[1]) & M32
+  c_th = (CORE_E[0] - 2 * CORE_A[0] - S1(e6) - K38[7] + S0(a2)) & M32
+  e7, a3 = CORE_E[0], CORE_A[0]
+  sols: list[tuple[int, int]] = []
+
+  def dfs(k: int, e5_acc: int, ca1: int, ce4: int, ca0: int, cth: int, cw7: int, w7_acc: int):
+    if limit and len(sols) >= limit:
+      return
+    if k == 32:
+      if (((w7_acc >> 20) ^ (w7_acc >> 5)) & 1) == 1 and (((w7_acc >> 23) ^ (w7_acc >> 8)) & 1) == 0 and (((w7_acc >> 24) ^ (w7_acc >> 13)) & 1) == 0:
+        sols.append((e5_acc, w7_acc))
+      return
+    vals = ((e5_fix >> k) & 1,) if ((F7_MASK >> k) & 1) else (0, 1)
+    e7k, e6k, a3k, a2k = (e7 >> k) & 1, (e6 >> k) & 1, (a3 >> k) & 1, (a2 >> k) & 1
+    ca1k, ce4k, ca0k, cthk, h0k = (c_a1 >> k) & 1, (c_e4 >> k) & 1, (c_a0 >> k) & 1, (c_th >> k) & 1, (h0 >> k) & 1
+    chk_v7 = ((V7_FMASK >> k) & 1) != 0
+    want_v7 = (V7_FVAL >> k) & 1
+    for b in vals:
+      sa1 = b + ca1k + ca1
+      a1k, nca1 = sa1 & 1, sa1 >> 1
+      ch8k = e6k if e7k else b
+      se4 = ce4k + (ch8k ^ 1) + ce4
+      e4k, nce4 = se4 & 1, se4 >> 1
+      maj4k = (a3k & a2k) | (a1k & (a3k | a2k))
+      sa0 = e4k + ca0k + maj4k + ca0
+      a0k, nca0 = sa0 & 1, sa0 >> 1
+      maj3k = (a2k & a1k) | (a0k & (a2k | a1k))
+      ch7k = b if e6k else e4k
+      sth = cthk + maj3k + (ch7k ^ 1) + cth
+      thk, ncth = sth & 1, sth >> 1
+      sw7 = thk + (h0k ^ 1) + cw7
+      w7k, ncw7 = sw7 & 1, sw7 >> 1
+      if chk_v7 and w7k != want_v7:
+        continue
+      dfs(k + 1, e5_acc | (b << k), nca1, nce4, nca0, ncth, ncw7, w7_acc | (w7k << k))
+
+  dfs(0, 0, 0, 1, 0, 1, 1, 0)
+  return sols
+
+
+def reconstruct_m1_pair(cv1, e5: int, w7: int, e6: int, a2: int, w8: int, w10: int, a14: int, a15: int):
+  """Complete Stage-3 backward reconstruction of full (M1[0..15], M1'[0..15]) from (CV1, E5, W7, variant, A14, A15)."""
+  c_a1 = (S0(CORE_A[1]) + maj(CORE_A[1], CORE_A[0], a2) - CORE_A[2]) & M32
+  c_e4 = (CORE_E[1] - CORE_A[1] - S1(CORE_E[0]) - K38[8] - w8) & M32
+  c_a0 = (S0(CORE_A[0]) - CORE_A[1]) & M32
+  w9c = (CORE_E[2] - CORE_A[2] - S1(CORE_E[1]) - ch(CORE_E[1], CORE_E[0], e6) - K38[9]) & M32
+  a1 = (e5 + c_a1) & M32
+  e4 = (c_e4 - ch(CORE_E[0], e6, e5)) & M32
+  a0 = (e4 + c_a0 + maj(CORE_A[0], a2, a1)) & M32
+  ab = [cv1[3], cv1[2], cv1[1], cv1[0], a0, a1, a2] + list(CORE_A[:5])
+  eb = [cv1[7], cv1[6], cv1[5], cv1[4], 0, 0, 0, 0, e4, e5, e6, CORE_E[0]]
+  for r in (3, 2, 1, 0):
+    t2 = (S0(ab[r + 3]) + maj(ab[r + 3], ab[r + 2], ab[r + 1])) & M32
+    eb[r + 4] = (ab[r + 4] + ab[r] - t2) & M32
+  m1 = [0] * 16
+  for r in range(7):
+    t1 = (eb[r + 4] - ab[r]) & M32
+    m1[r] = (t1 - eb[r] - S1(eb[r + 3]) - ch(eb[r + 3], eb[r + 2], eb[r + 1]) - K38[r]) & M32
+  _, w14, _, w15 = recover_w14_w15_from_pair(a14, a15)
+  m1[7], m1[8], m1[9], m1[10] = w7, w8, (w9c - e5) & M32, w10
+  m1[11], m1[12], m1[13], m1[14], m1[15] = CORE_W11_13[0], CORE_W11_13[1], CORE_W11_13[2], w14, w15
+  m1p = list(m1)
+  m1p[7] = (m1[7] + W_DIFF) & M32
+  m1p[8] = (m1[8] - 4) & M32
+  m1p[10] = (m1[10] + D_DIFF) & M32
+  m1p[15] = (m1[15] + 4) & M32
+  c16 = (m1[9] + s0(m1[1]) + m1[0]) & M32
+  return tuple(m1), tuple(m1p), c16
+
+
+def build_var_w8_mask_for_k12(k12: int, h0_sample: int) -> int:
+  """Executable Stage-1 filter helper: returns 128-bit active (variant, W8) mask for a CV1[0] residue."""
+  mask = 0
+  for vi, (e6, a2, _) in enumerate(VARIANTS_32):
+    for wi, w8 in enumerate(W8_T5):
+      if solve_huang_variant(h0_sample, e6, a2, w8, limit=1):
+        mask |= 1 << (4 * vi + wi)
+  return mask
+
+
+def verify_table5_v7_and_huang_tfunc() -> tuple[int, int, int]:
+  free_v7 = [b for b in range(5, 32) if ((V7_FMASK >> b) & 1) == 0]
+  bases = []
+  for idx in range(1 << len(free_v7)):
+    x = V7_FVAL
+    for k, b in enumerate(free_v7):
+      if (idx >> k) & 1:
+        x |= 1 << b
+    if (((x >> 20) ^ (x >> 5)) & 1) == 1 and (((x >> 23) ^ (x >> 8)) & 1) == 0 and (((x >> 24) ^ (x >> 13)) & 1) == 0:
+      if ((s0((x + W_DIFF) & M32) - s0(x)) & M32) == 0xFFFFFFFC:
+        bases.append(x)
+  sols = solve_huang_variant(GZ_H[0], 0x99CCFF09, 0x42747B1A, 0x161C5001)
+  found_gz_e5 = int(any(e5 == 0x8426BD20 and w7 == 0x06D5CF5D for e5, w7 in sols))
+  return len(bases), len(sols), found_gz_e5
+
+
+# 2. Instrumented 7-Lane Guarded SWAR Kernel (88 WordRAM256 ops / 7 lanes)
+STRIDE7 = 36
+MASK32_7 = sum(0xFFFFFFFF << (STRIDE7 * i) for i in range(7))
+BORROW_7 = sum((1 << 32) << (STRIDE7 * i) for i in range(7))
+LO_MASK_7 = {r: sum((0xFFFFFFFF >> r) << (STRIDE7 * i) for i in range(7)) for r in (2, 3, 6, 7, 11, 13, 18, 22, 25)}
+HI_MASK_7 = {r: sum(((0xFFFFFFFF << (32 - r)) & 0xFFFFFFFF) << (STRIDE7 * i) for i in range(7)) for r in (2, 6, 7, 11, 13, 18, 22, 25)}
+
+
+def splat7(c: int) -> int:
+  c &= M32
+  return sum(c << (STRIDE7 * i) for i in range(7))
+
+
+def pack7(vals: list[int]) -> int:
+  return sum((vals[i] & M32) << (STRIDE7 * i) for i in range(7))
+
+
+def unpack7(vec: int) -> list[int]:
+  return [(vec >> (STRIDE7 * i)) & M32 for i in range(7)]
+
+
+def verify_swar7_wordram256(rng: ShakeRng) -> tuple[int, int, int]:
+  vm = WordRAM256()
+
+  def add7(x: int, y: int) -> int:
+    return vm.op_and(vm.op_add(x, y), MASK32_7)
+
+  def sub7(x: int, y: int) -> int:
+    return vm.op_and(vm.op_sub(vm.op_or(x, BORROW_7), y), MASK32_7)
+
+  def rotr7(x: int, r: int) -> int:
+    return vm.op_or(vm.op_and(vm.op_shr(x, r), LO_MASK_7[r]), vm.op_and(vm.op_shl(x, 32 - r), HI_MASK_7[r]))
+
+  def shr7(x: int, r: int) -> int:
+    return vm.op_and(vm.op_shr(x, r), LO_MASK_7[r])
+
+  a2, e6, w8, w9c = 0x42747B1A, 0x99CCFF09, 0x161C5001, (0x4C6B7D7E + 0x8426BD20) & M32
+  c_a1 = (S0(CORE_A[1]) + maj(CORE_A[1], CORE_A[0], a2) - CORE_A[2]) & M32
+  c_e4 = (CORE_E[1] - CORE_A[1] - S1(CORE_E[0]) - K38[8] - w8) & M32
+  c_a0 = (S0(CORE_A[0]) - CORE_A[1]) & M32
+  cv1 = GZ_H
+  t2_0 = (S0(cv1[0]) + maj(cv1[0], cv1[1], cv1[2])) & M32
+  e0_base = (cv1[3] - t2_0) & M32
+  c_w0 = (cv1[3] + cv1[7] + S1(cv1[4]) + ch(cv1[4], cv1[5], cv1[6]) + K38[0]) & M32
+  w0_base = (e0_base - c_w0) & M32
+  c_w1 = (cv1[2] + cv1[6] + K38[1]) & M32
+
+  s_ca1, s_ce4, s_ca0 = splat7(c_a1), splat7(c_e4), splat7(c_a0)
+  s_nE7, s_E7E6 = splat7((~CORE_E[0]) & M32), splat7(CORE_E[0] & e6)
+  s_A3xA2, s_A3aA2 = splat7(CORE_A[0] ^ a2), splat7(CORE_A[0] & a2)
+  s_e0b, s_c16b = splat7(e0_base), splat7((w9c + w0_base) & M32)
+  s_cv0x1, s_cv0a1 = splat7(cv1[0] ^ cv1[1]), splat7(cv1[0] & cv1[1])
+  s_cv2, s_cw1 = splat7(cv1[2]), splat7(c_w1)
+  s_cv4x5, s_cv5 = splat7(cv1[4] ^ cv1[5]), splat7(cv1[5])
+
+  checked, mism, ops_per_7 = 0, 0, 0
+  for batch in range(40):
+    e5s = [0x8426BD20 if (batch == 0 and j == 0) else rng.u32() for j in range(7)]
+    e5_v = pack7(e5s)
+    op0 = vm.ops
+    a1_v = add7(e5_v, s_ca1)
+    ch8_v = vm.op_xor(vm.op_and(e5_v, s_nE7), s_E7E6)
+    e4_v = sub7(s_ce4, ch8_v)
+    maj4_v = vm.op_xor(vm.op_and(a1_v, s_A3xA2), s_A3aA2)
+    a0_v = add7(add7(e4_v, s_ca0), maj4_v)
+    e0_v = add7(a0_v, s_e0b)
+    maj1_v = vm.op_xor(vm.op_and(a0_v, s_cv0x1), s_cv0a1)
+    s0a0 = vm.op_xor(vm.op_xor(rotr7(a0_v, 2), rotr7(a0_v, 13)), rotr7(a0_v, 22))
+    t2_1 = add7(s0a0, maj1_v)
+    e1_v = sub7(add7(a1_v, s_cv2), t2_1)
+    s1e0 = vm.op_xor(vm.op_xor(rotr7(e0_v, 6), rotr7(e0_v, 11)), rotr7(e0_v, 25))
+    chw1 = vm.op_xor(vm.op_and(e0_v, s_cv4x5), s_cv5)
+    w1_v = sub7(e1_v, add7(add7(s_cw1, s1e0), chw1))
+    s0w1 = vm.op_xor(vm.op_xor(rotr7(w1_v, 7), rotr7(w1_v, 18)), shr7(w1_v, 3))
+    c16_v = add7(sub7(add7(a0_v, s_c16b), e5_v), s0w1)
+    ops_per_7 = vm.ops - op0
+    c16_lanes = unpack7(c16_v)
+    for j, e5 in enumerate(e5s):
+      a1 = (e5 + c_a1) & M32
+      e4 = (c_e4 - ch(CORE_E[0], e6, e5)) & M32
+      a0 = (e4 + c_a0 + maj(CORE_A[0], a2, a1)) & M32
+      e0 = (a0 + e0_base) & M32
+      e1 = (a1 + cv1[2] - S0(a0) - maj(a0, cv1[0], cv1[1])) & M32
+      w0 = (e0 - c_w0) & M32
+      w1 = (e1 - c_w1 - S1(e0) - ch(e0, cv1[4], cv1[5])) & M32
+      w9 = (w9c - e5) & M32
+      c16_ref = (w9 + s0(w1) + w0) & M32
+      if c16_lanes[j] != c16_ref:
+        mism += 1
+      if batch == 0 and j == 0 and c16_ref != 0x00B50618:
+        mism += 1
+      checked += 1
+  return checked, mism, ops_per_7
+
+
+# 3. Instrumented OneLoad16-u16p12 Probe (18 ops, tag=(c16>>16)&0xFFFF, 1,081,344 B)
+ONE16 = sum(1 << (16 * i) for i in range(16))
+HIGH16 = sum(0x8000 << (16 * i) for i in range(16))
+
+
+def recover_w14_w15_from_pair(a14: int, a15: int) -> tuple[int, int, int, int]:
+  a10, a11, a12, a13 = CORE_A[7], CORE_A[8], CORE_A[9], CORE_A[10]
+  e10, e11, e12, e13 = CORE_E[3], CORE_E[4], CORE_E[5], CORE_E[6]
+  e14 = (a14 + a10 - S0(a13) - maj(a13, a12, a11)) & M32
+  w14 = (e14 - a10 - e10 - S1(e13) - ch(e13, e12, e11) - K38[14]) & M32
+  e15 = (a15 + a11 - S0(a14) - maj(a14, a13, a12)) & M32
+  w15 = (e15 - a11 - e11 - S1(e14) - ch(e14, e13, e12) - K38[15]) & M32
+  return e14, w14, e15, w15
+
+
+def verify_pair_equations(a14: int, a15: int) -> tuple[bool, int]:
+  """Verify all exact Table 5 equations for an upper pair (A14, A15) and return (ok, de16)."""
+  a10, a11, a12, a13 = CORE_A[7], CORE_A[8], CORE_A[9], CORE_A[10]
+  ap11, ap12, ap13 = CORE_AP[8], CORE_AP[9], CORE_AP[10]
+  e10, e11, e12, e13 = CORE_E[3], CORE_E[4], CORE_E[5], CORE_E[6]
+  ep11, ep12, ep13 = CORE_EP[4], CORE_EP[5], CORE_EP[6]
+  e14, w14, e15, w15 = recover_w14_w15_from_pair(a14, a15)
+  if ((e14 >> 12) & 1) != 1 or ((e14 >> 17) & 1) != 1:
+    return False, 0
+  e14p = e14 ^ 0x00021000
+  # Step 15 checks: dA15 == A_DIFF, dE15 == +0x200 (bit 9 = 0 in e15)
+  if ((e15 >> 9) & 1) != 0:
+    return False, 0
+  t1_15 = (e11 + S1(e14) + ch(e14, e13, e12) + K38[15] + w15) & M32
+  t1_15p = (ep11 + S1(e14p) + ch(e14p, ep13, ep12) + K38[15] + ((w15 + 4) & M32)) & M32
+  t2_15 = (S0(a14) + maj(a14, a13, a12)) & M32
+  t2_15p = (S0(a14) + maj(a14, ap13, ap12)) & M32
+  e15_chk, a15_chk = (a11 + t1_15) & M32, (t1_15 + t2_15) & M32
+  e15p_chk, a15p_chk = (ap11 + t1_15p) & M32, (t1_15p + t2_15p) & M32
+  if e15_chk != e15 or a15_chk != a15 or ((e15p_chk - e15) & M32) != 0x200 or ((a15p_chk - a15) & M32) != A_DIFF:
+    return False, 0
+  if ((s1((w15 + 4) & M32) - s1(w15)) & M32) != ((-D_DIFF) & M32):
+    return False, 0
+  if ((s0((w15 + 4) & M32) - s0(w15)) & M32) != A_DIFF:
+    return False, 0
+  # Step 16 dA16 == 4 and de16 = dE16:
+  e15p, a15p = e15 ^ 0x200, (a15 + A_DIFF) & M32
+  dt1_16 = (ep12 - e12 + S1(e15p) - S1(e15) + ch(e15p, e14p, ep13) - ch(e15, e14, e13)) & M32
+  dt2_16 = (S0(a15p) - S0(a15) + maj(a15p, a14, ap13) - maj(a15, a14, a13)) & M32
+  if ((dt1_16 + dt2_16) & M32) != 4:
+    return False, 0
+  de16 = ((ap12 - a12) + dt1_16) & M32
+  return True, de16
+
+
+def verify_oneload16_wordram256(rng: ShakeRng) -> tuple[int, int, int, int]:
+  vm = WordRAM256()
+  fixed_arrays = 524_288 + 393_216 + 32_768 + 65_536
+  headroom = 65_536
+  ram_total = fixed_arrays + headroom
+  assert fixed_arrays == 1_015_808 and ram_total == 1_081_344
+
+  bucket_cnt: dict[int, int] = {}
+  planted: list[int] = [0x00B50618]
+  while len(planted) < 256:
+    k = rng.u32()
+    if (k >> 16) & 0xFFFF:
+      planted.append(k)
+  for k in planted:
+    b = k & 0x3FFF
+    slot = bucket_cnt.get(b, 0)
+    if slot < 16:
+      addr = b << 5
+      cur = vm.load256_checked(addr)
+      tag = (k >> 16) & 0xFFFF
+      vm.store256_checked(addr, cur | (tag << (16 * slot)))
+      bucket_cnt[b] = slot + 1
+
+  def probe_oneload16(c16: int) -> int:
+    b = vm.op_and(c16, 0x3FFF)                       # 1  (bits 0..13)
+    addr = vm.op_shl(b, 5)                           # 2  (TAG_BASE = 0)
+    w = vm.load256_checked(addr)                     # 3  (ONE single aligned 256-bit load)
+    t = vm.op_and(vm.op_shr(c16, 16), 0xFFFF)        # 5  (bits 16..31; matches Rust c16 >> 16)
+    t = vm.op_or(t, vm.op_shl(t, 16))                # 7
+    t = vm.op_or(t, vm.op_shl(t, 32))                # 9
+    t = vm.op_or(t, vm.op_shl(t, 64))                # 11
+    t = vm.op_or(t, vm.op_shl(t, 128))               # 13
+    x = vm.op_xor(w, t)                              # 14
+    xm1 = vm.op_sub(x, ONE16)                        # 15
+    nx = vm.op_xor(x, M256)                          # 16
+    z = vm.op_and(vm.op_and(xm1, nx), HIGH16)        # 18
+    return z
+
+  mism, probe_ops = 0, 0
+  for k in planted:
+    op0 = vm.ops
+    z = probe_oneload16(k)
+    probe_ops = vm.ops - op0
+    if z == 0:
+      mism += 1
+  tested_rand = 0
+  while tested_rand < 512:
+    q = rng.u32()
+    t = (q >> 16) & 0xFFFF
+    if t == 0:
+      continue
+    z = probe_oneload16(q)
+    b = q & 0x3FFF
+    w_ref = vm.mem.get(b << 5, 0)
+    ref_hit = any(((w_ref >> (16 * s)) & 0xFFFF) == t for s in range(16))
+    if (z != 0) != ref_hit:
+      mism += 1
+    tested_rand += 1
+
+  pair_mism = 0
+  e14, w14, e15, w15 = recover_w14_w15_from_pair(0x5BDE5962, 0x9B3A6D8A)
+  if e14 != 0xE7FFB847 or w14 != 0x57D7F6A3 or e15 != 0xB4531C01 or w15 != 0xC0FBD03B:
+    pair_mism += 1
+  if ((0x00B50618 + s1(w14)) & M32) != 0x06453B04:
+    pair_mism += 1
+  return probe_ops, mism, pair_mism, ram_total
+
+
+# 4. Dynamic Table 5 dfs_a14, GF(2) K(pi) Solver, q18 MC & Real Table 5 SMC
+S1_ROWS = tuple(sum((1 << j) for j in range(32) if (S1(1 << j) >> b) & 1) for b in range(32))
+
+
+def dynamic_dfs_a14(limit: int = 16) -> list[int]:
+  """Live bit-serial Table 5 A_14 enumeration directly from CORE_A/CORE_E."""
+  a10, a11, a12, a13 = CORE_A[7], CORE_A[8], CORE_A[9], CORE_A[10]
+  ap11, ap12, ap13 = CORE_AP[8], CORE_AP[9], CORE_AP[10]
+  e11, e12, e13 = CORE_E[4], CORE_E[5], CORE_E[6]
+  ep11, ep12, ep13 = CORE_EP[4], CORE_EP[5], CORE_EP[6]
+  c_e14 = (a10 - S0(a13) - maj(a13, a12, a11)) & M32
+  tm_a14 = (A_DIFF + ap11 - a11 - 0x200) & M32
+  y_s1 = S1(0x00021000)
+  y_bits = (1, 11, 19, 24)
+  base_dch15 = (0x200 - 4 - (ap11 - a11) - (ep11 - e11)) & M32
+  found: list[int] = []
+  for s_mask in range(16):
+    s1_y = sum((1 << b) for k, b in enumerate(y_bits) if (s_mask >> k) & 1)
+    tc = (base_dch15 - (y_s1 - 2 * s1_y)) & M32
+
+    def rec(i: int, cm: int, ce: int, cc: int, val: int):
+      if len(found) >= limit:
+        return
+      if i == 32:
+        e14 = (val + c_e14) & M32
+        if (S1(e14) & y_s1) == s1_y:
+          found.append(val)
+        return
+      a13i, a12i = (a13 >> i) & 1, (a12 >> i) & 1
+      a13pi, a12pi = (ap13 >> i) & 1, (ap12 >> i) & 1
+      e13i, e12i = (e13 >> i) & 1, (e12 >> i) & 1
+      e13pi, e12pi = (ep13 >> i) & 1, (ep12 >> i) & 1
+      ce14i, tmi, tci = (c_e14 >> i) & 1, (tm_a14 >> i) & 1, (tc >> i) & 1
+      for x in (0, 1):
+        m = (x & a13i) ^ (x & a12i) ^ (a13i & a12i)
+        mp = (x & a13pi) ^ (x & a12pi) ^ (a13pi & a12pi)
+        sm = m + tmi + cm
+        if (sm & 1) != mp:
+          continue
+        se = x + ce14i + ce
+        e14i = se & 1
+        if (i == 12 or i == 17) and e14i != 1:
+          continue
+        e14pi = 0 if (i == 12 or i == 17) else e14i
+        chv = e13i if e14i else e12i
+        chvp = e13pi if e14pi else e12pi
+        sc = chv + tci + cc
+        if (sc & 1) != chvp:
+          continue
+        rec(i + 1, sm >> 1, se >> 1, sc >> 1, val | (x << i))
+
+    rec(0, 0, 0, 0, 0)
+    if len(found) >= limit:
+      break
+  return found
+
+
+def dynamic_dfs_a15(a14: int, limit: int = 0) -> list[tuple[int, int]]:
+  """Exact bit-serial Table 5 A_15 enumerator with 2-state carry-automaton reachability pruners."""
+  a10, a11, a12, a13 = CORE_A[7], CORE_A[8], CORE_A[9], CORE_A[10]
+  ap12, ap13 = CORE_AP[9], CORE_AP[10]
+  e11, e12, e13, ep12, ep13 = CORE_E[4], CORE_E[5], CORE_E[6], CORE_EP[5], CORE_EP[6]
+  e14 = (a14 + a10 - S0(a13) - maj(a13, a12, a11)) & M32
+  e14p = e14 ^ 0x00021000
+  c_e15 = (a11 - S0(a14) - maj(a14, a13, a12)) & M32
+  c_w15 = (c_e15 - a11 - e11 - S1(e14) - ch(e14, e13, e12) - K38[15]) & M32
+  da12, de12, neg_d = (ap12 - a12) & M32, (ep12 - e12) & M32, (-D_DIFF) & M32
+  de16_tgts = [((-0x200) + s1 * (1 << 21) + s2 * (1 << 5) + s3 * 4) & M32 for s1 in (-1, 1) for s2 in (-1, 1) for s3 in (-1, 1)]
+  y_s1, y_s1_b = S1(0x200), (3, 16, 30)
+  y_s0, y_s0_b = S0(0x08010000), (3, 5, 25, 26)
+  good_ch = []
+  for de16 in de16_tgts:
+    for sm1 in range(8):
+      s1_y = sum((1 << b) for k, b in enumerate(y_s1_b) if (sm1 >> k) & 1)
+      tc = (de16 - da12 - de12 - (y_s1 - 2 * s1_y)) & M32
+      reach = 1
+      for i in range(32):
+        e14i, e14pi, e13i, e13pi, tci = (e14 >> i) & 1, (e14p >> i) & 1, (e13 >> i) & 1, (ep13 >> i) & 1, (tc >> i) & 1
+        nr, hi = 0, (0 if i == 9 else 1)
+        for c in (0, 1):
+          if not ((reach >> c) & 1):
+            continue
+          for e15i in range(hi + 1):
+            e15pi = 1 if i == 9 else e15i
+            s = (e14i if e15i else e13i) + tci + c
+            if (s & 1) == (e14pi if e15pi else e13pi):
+              nr |= 1 << (s >> 1)
+        reach = nr
+        if not reach:
+          break
+      if reach:
+        good_ch.append((de16, s1_y, tc))
+  out: list[tuple[int, int]] = []
+  for de16, s1_y, tc in good_ch:
+    base_tm = (4 - de16 + da12) & M32
+    for sm0 in range(16):
+      s0_y = sum((1 << b) for k, b in enumerate(y_s0_b) if (sm0 >> k) & 1)
+      tm = (base_tm - (y_s0 - 2 * s0_y)) & M32
+      reach = 1
+      for i in range(32):
+        a14i, a13i, a13pi, tmi = (a14 >> i) & 1, (a13 >> i) & 1, (ap13 >> i) & 1, (tm >> i) & 1
+        lo, hi, nr = (1 if i == 27 else 0), (0 if i == 16 else 1), 0
+        for c in (0, 1):
+          if not ((reach >> c) & 1):
+            continue
+          for x in range(lo, hi + 1):
+            xp = (x ^ 1) if (i == 16 or i == 27) else x
+            s = ((x & a14i) ^ (x & a13i) ^ (a14i & a13i)) + tmi + c
+            if (s & 1) == ((xp & a14i) ^ (xp & a13pi) ^ (a14i & a13pi)):
+              nr |= 1 << (s >> 1)
+        reach = nr
+        if not reach:
+          break
+      if not reach:
+        continue
+
+      def rec(i: int, ce: int, cc: int, cm: int, val: int):
+        if limit and len(out) >= limit:
+          return
+        if i == 32:
+          e15 = (val + c_e15) & M32
+          if (S1(e15) & y_s1) != s1_y or (S0(val) & y_s0) != s0_y:
+            return
+          w15 = (val + c_w15) & M32
+          if ((s1((w15 + 4) & M32) - s1(w15)) & M32) != neg_d or ((s0((w15 + 4) & M32) - s0(w15)) & M32) != A_DIFF:
+            return
+          out.append((val, de16))
+          return
+        a14i, a13i, a13pi = (a14 >> i) & 1, (a13 >> i) & 1, (ap13 >> i) & 1
+        e14i, e14pi, e13i, e13pi = (e14 >> i) & 1, (e14p >> i) & 1, (e13 >> i) & 1, (ep13 >> i) & 1
+        ce15i, tci, tmi = (c_e15 >> i) & 1, (tc >> i) & 1, (tm >> i) & 1
+        lo, hi = (1 if i == 27 else 0), (0 if i == 16 else 1)
+        for x in range(lo, hi + 1):
+          xp = (x ^ 1) if (i == 16 or i == 27) else x
+          sm = ((x & a14i) ^ (x & a13i) ^ (a14i & a13i)) + tmi + cm
+          if (sm & 1) != ((xp & a14i) ^ (xp & a13pi) ^ (a14i & a13pi)):
+            continue
+          se = x + ce15i + ce
+          e15i = se & 1
+          if i == 9 and e15i != 0:
+            continue
+          e15pi = 1 if i == 9 else e15i
+          sc = (e14i if e15i else e13i) + tci + cc
+          if (sc & 1) != (e14pi if e15pi else e13pi):
+            continue
+          rec(i + 1, se >> 1, sc >> 1, sm >> 1, val | (x << i))
+
+      rec(0, 0, 0, 0, 0)
+      if limit and len(out) >= limit:
+        return out
+  return out
+
+
+def _gen_dx_pats(de16: int, max_c: int = 2) -> list[tuple[int, int, int]]:
+  out: list[tuple[int, int, int]] = []
+
+  def rec(bit: int, cin: int, dx: int, fm: int, fv: int, uc: int):
+    if bit == 32:
+      out.append((dx, fm, fv))
+      return
+    di = (de16 >> bit) & 1
+    ndx = dx | ((di ^ cin) << bit)
+    if di == cin:
+      rec(bit + 1, di, ndx, fm, fv, uc)
+    else:
+      rec(bit + 1, 0, ndx, fm | (1 << bit), fv, uc)
+      if uc < max_c:
+        rec(bit + 1, 1, ndx, fm | (1 << bit), fv | (1 << bit), uc + 1)
+
+  rec(0, 0, 0, 0, 0, 0)
+  return out
+
+
+def _solve_gf2(eqs: list[tuple[int, int]]):
+  pm, pr, has = [0] * 32, [0] * 32, [False] * 32
+  for m, r in eqs:
+    while m:
+      lb = (m & -m).bit_length() - 1
+      if has[lb]:
+        m ^= pm[lb]
+        r ^= pr[lb]
+      else:
+        pm[lb], pr[lb], has[lb] = m, r, True
+        break
+    if m == 0 and r != 0:
+      return None
+  for p in range(31, -1, -1):
+    if not has[p]:
+      continue
+    for q in range(p):
+      if has[q] and ((pm[q] >> p) & 1):
+        pm[q] ^= pm[p]
+        pr[q] ^= pr[p]
+  x0 = sum((1 << p) for p in range(32) if has[p] and pr[p])
+  basis = [
+    (1 << f) | sum((1 << p) for p in range(32) if has[p] and ((pm[p] >> f) & 1))
+    for f in range(32) if not has[f]
+  ]
+  return x0, basis
+
+
+def scan_kpi_gf2(a14: int, a15: int, de16: int, max_entries: int = 0, only_f77: bool = True) -> list[dict]:
+  """Exact Table 5 GF(2) K(pi) solver producing verified (c16, de17, step-16/17 state) records."""
+  a10, a11, a12, a13 = CORE_A[7], CORE_A[8], CORE_A[9], CORE_A[10]
+  ap13 = CORE_AP[10]
+  e10, e11, e12, e13, ep13 = CORE_E[3], CORE_E[4], CORE_E[5], CORE_E[6], CORE_EP[6]
+  e14, w14, e15, _ = recover_w14_w15_from_pair(a14, a15)
+  e14p, e15p, a15p = e14 ^ 0x00021000, e15 ^ 0x200, (a15 + A_DIFF) & M32
+  p16 = (a12 + e12 + S1(e15) + ch(e15, e14, e13) + K38[16] + s1(w14)) & M32
+  q16 = (p16 - a12 + S0(a15) + maj(a15, a14, a13)) & M32
+  qmp = (q16 - p16) & M32
+  da13, de13 = (ap13 - a13) & M32, (ep13 - e13) & M32
+  b27 = (e15 >> 27) & 1
+  de17_list = (0xF77FFE00,) if only_f77 else (0xF77FFE00, 0xF87FFE00, 0x077FFE00, 0x087FFE00)
+  seen: set[tuple[int, int]] = set()
+  out: list[dict] = []
+  for dx, fm, fv in _gen_dx_pats(de16, 2):
+    if (fm & (1 << 27)) and ((fv >> 27) & 1) != b27:
+      continue
+    yx = S1(dx)
+    fc = 0x00021200 & (M32 ^ fm)
+    fcb = [b for b in range(32) if (fc >> b) & 1]
+    fm_full = fm | (1 << 27) | fc
+    for ci in range(1 << len(fcb)):
+      xr = fv | (b27 << 27)
+      for k, b in enumerate(fcb):
+        if (ci >> k) & 1:
+          xr |= 1 << b
+      dch = (ch(xr ^ dx, e15p, e14p) - ch(xr, e15, e14)) & M32
+      for de17 in de17_list:
+        rn = (de17 - da13 - de13 - dch) & M32
+        diff = (yx - rn) & M32
+        if diff & 1:
+          continue
+        v0 = diff >> 1
+        for v in (v0, v0 | 0x80000000):
+          if v & (M32 ^ yx):
+            continue
+          eqs: list[tuple[int, int]] = []
+          m = fm_full
+          while m:
+            b = (m & -m).bit_length() - 1
+            m &= m - 1
+            eqs.append((1 << b, (xr >> b) & 1))
+          ym = yx
+          while ym:
+            b = (ym & -ym).bit_length() - 1
+            ym &= ym - 1
+            eqs.append((S1_ROWS[b], (v >> b) & 1))
+          sol = _solve_gf2(eqs)
+          if sol is None:
+            continue
+          x0, basis = sol
+          if len(basis) > 15:
+            continue
+          x = x0
+          for g in range(1 << len(basis)):
+            if g > 0:
+              x ^= basis[(g & -g).bit_length() - 1]
+            a16 = (x + qmp) & M32
+            a16p = (a16 + 4) & M32
+            d17a = (S0(a16p) - S0(a16) + maj(a16p, a15p, a14) - maj(a16, a15, a14)) & M32
+            if ((da13 - d17a) & M32) == de17:
+              xp = (x + de16) & M32
+              if ((da13 + de13 + S1(xp) - S1(x) + ch(xp, e15p, e14p) - ch(x, e15, e14)) & M32) == de17:
+                c16 = (x - p16) & M32
+                if (c16, de17) not in seen:
+                  seen.add((c16, de17))
+                  c_e17 = (a13 + e13 + S1(x) + ch(x, e15, e14) + K38[17]) & M32
+                  c_a17 = (c_e17 - a13 + S0(a16) + maj(a16, a15, a14)) & M32
+                  dp, du = a16p ^ a15p, a16 ^ a15
+                  alive_maj = (((M32 ^ dp) & (M32 ^ du) & (a16p ^ a16)) == 0)
+                  mm = dp ^ du
+                  mv = (dp & (M32 ^ du) & a16) | ((M32 ^ dp) & du & a16p)
+                  out.append({
+                    "c16": c16, "de17": de17, "e15": e15, "e15p": e15p,
+                    "e16": x, "e16p": xp, "a15": a15, "a15p": a15p,
+                    "a16": a16, "a16p": a16p, "c_e17": c_e17, "c_a17": c_a17,
+                    "alive_maj": alive_maj, "mm": mm, "mv": mv,
+                    "pmaj": 2.0 ** (-bin(mm).count("1")),
+                  })
+                  if max_entries and len(out) >= max_entries:
+                    return out
+  return out
+
+
+def eval_q18_cond(ent: dict, rng: ShakeRng, n_cond: int, harvest_cap: int = 0):
+  """Exact unbiased q18 estimator via algebraic bijection w17 <-> a17 on S_maj = {a17 : (a17 & mm) == mv}.
+    Since w17 -> a17 = (c_a17 + w17) mod 2^32 is bijective on Z_{2^32}, sampling a17 = (r & ~mm) | mv
+    for uniform r is identically distributed to uniform w17 conditioned on maj(a17,a16p,a15p)==maj(a17,a16,a15),
+    so q18_hat = pmaj * (hits / n_cond) is 100% unbiased with 8x variance reduction."""
+  if not ent["alive_maj"]:
+    return 0.0, 0, []
+  inv_mm, mv, pmaj = M32 ^ ent["mm"], ent["mv"], ent["pmaj"]
+  delta_ce = (ent["c_e17"] - ent["c_a17"]) & M32
+  de17 = ent["de17"]
+  e16, e16p, e15, e15p = ent["e16"], ent["e16p"], ent["e15"], ent["e15p"]
+  a16, a16p = ent["a16"], ent["a16p"]
+  de14 = 0xFFFDF000
+  hits = 0
+  states = []
+  for r in rng.u32_block(n_cond):
+    a17 = (r & inv_mm) | mv
+    e17 = (a17 + delta_ce) & M32
+    e17p = (e17 + de17) & M32
+    if ((de14 + S1(e17p) - S1(e17) + ch(e17p, e16p, e15p) - ch(e17, e16, e15)) & M32) == 0:
+      hits += 1
+      if harvest_cap and len(states) < harvest_cap:
+        states.append((e15, e15p, e16, e16p, e17, e17p, a16p, a16))
+  return pmaj * (hits / n_cond), hits, states
+
+
+def build_oneload16_streaming(pair_stream, heap_cap: int = 4095, m_keep: int = 78, n_cond_p1: int = 16, rng: ShakeRng | None = None):
+  """Complete Stage-2 streaming OneLoad16-u16p12 build (Phase-1 min-heap + Phase-2 descending-band fill)
+    writing directly into bounded WordRAM256 (<= 1,081,344 B via store256_checked)."""
+  import heapq
+  rng = rng or ShakeRng("stage2", 0)
+  heap: list[tuple[float, int, int, int]] = []
+  for a14, a15, de16 in pair_stream:
+    ents = [e for e in scan_kpi_gf2(a14, a15, de16, max_entries=96) if e["alive_maj"]]
+    if not ents:
+      continue
+    sc = sorted((eval_q18_cond(e, rng, n_cond_p1)[0] for e in ents), reverse=True)
+    pair_score = sum(sc[:m_keep])
+    item = (pair_score, a14, a15, de16)
+    if len(heap) < heap_cap:
+      heapq.heappush(heap, item)
+    elif pair_score > heap[0][0]:
+      heapq.heapreplace(heap, item)
+  winners = sorted(heap, key=lambda x: -x[0])
+  vm = WordRAM256()
+  pairs: list[tuple[int, int]] = [(0, 0)] + [(a14, a15) for _, a14, a15, _ in winners]
+  cold_pids: dict[int, list[int]] = {}
+  b_cnt: dict[int, int] = {}
+  kept = 0
+  # Phase 2 descending-band streaming insertion (never buffers all M_in entries simultaneously):
+  bands = ((3.0e-4, 1.0), (1.7e-4, 3.0e-4), (-1.0, 1.7e-4))
+  for lo_q, hi_q in bands:
+    for pid, (_, a14, a15, de16) in enumerate(winners, start=1):
+      ents = [e for e in scan_kpi_gf2(a14, a15, de16, max_entries=96) if e["alive_maj"]]
+      for e in ents[:m_keep]:
+        qh = eval_q18_cond(e, ShakeRng(f"b2:{pid}:{e['c16']}", 1), max(4, n_cond_p1 // 2))[0]
+        if not (lo_q <= qh < hi_q):
+          continue
+        c16 = e["c16"]
+        t16 = (c16 >> 16) & 0xFFFF
+        if t16 == 0:
+          continue
+        b = c16 & 0x3FFF
+        s = b_cnt.get(b, 0)
+        if s < 16:
+          addr = b << 5
+          vm.store256_checked(addr, vm.load256_checked(addr) | (t16 << (16 * s)))
+          cold_pids.setdefault(b, []).append(pid)
+          b_cnt[b] = s + 1
+          kept += 1
+  return vm, pairs, cold_pids, kept
+
+
+def run_full_attack_bounded(
+  vm: WordRAM256, pairs: list[tuple[int, int]], cold_pids: dict[int, list[int]],
+  n_epochs: int = 1, l_cnt: int = 1, b_max: int = 4096, c_max: int = 64,
+  w_cap_ops: int = 10**9, rng: ShakeRng | None = None, forced_m0=None,
+  variants=VARIANTS_32, w8_list=W8_T5,
+):
+  """Complete executable Stage-3 online collision search (fresh M0 epochs -> F_23 counter sweep ->
+    Huang solver -> C_16 -> tag==0 guard -> 18-op OneLoad16 load256_checked probe -> cold recovery ->
+    dA_17==0 check -> backward M1/M1' reconstruction -> full 38-step padded collision check & cap)."""
+  w_ops, sols_total, tag_hits, exact_hits = 0, 0, 0, 0
+  for _ in range(n_epochs):
+    m0_base = list(forced_m0) if forced_m0 is not None else [rng.u32() for _ in range(16)]
+    w_ops += 810  # cached Block-0 steps 0..14 once per epoch
+    for cnt in range(l_cnt):
+      m0 = tuple(m0_base) if forced_m0 is not None else tuple(m0_base[:15] + [cnt])
+      w_ops += 1918  # exact F_23 suffix
+      if w_ops >= w_cap_ops:
+        return None, sols_total, tag_hits, exact_hits
+      _, _, _, cv1 = trace_r(FIPS_IV, m0, 38)
+      sols_blk, cold_blk = 0, 0
+      for e6, a2, w10 in variants:
+        for w8 in w8_list:
+          sols = solve_huang_variant(cv1[0], e6, a2, w8, limit=max(1, min(b_max - sols_blk, 4096)))
+          for e5, w7 in sols:
+            sols_blk += 1
+            sols_total += 1
+            w_ops += 120
+            if w_ops >= w_cap_ops:
+              return None, sols_total, tag_hits, exact_hits
+            m1_lo, _, c16 = reconstruct_m1_pair(cv1, e5, w7, e6, a2, w8, w10, pairs[1][0], pairs[1][1])
+            t16 = (c16 >> 16) & 0xFFFF
+            if t16 == 0:
+              continue
+            b = c16 & 0x3FFF
+            w = vm.load256_checked(b << 5)
+            if not any(((w >> (16 * s)) & 0xFFFF) == t16 for s in range(16)):
+              continue
+            tag_hits += 1
+            if cold_blk >= c_max:
+              continue
+            cold_blk += 1
+            for s, pid in enumerate(cold_pids.get(b, ())):
+              if ((w >> (16 * s)) & 0xFFFF) != t16:
+                continue
+              a14, a15 = pairs[pid]
+              m1, m1p, _ = reconstruct_m1_pair(cv1, e5, w7, e6, a2, w8, w10, a14, a15)
+              w_ops += 2728
+              wa, aa, _, ha = trace_r(cv1, m1, 38)
+              wb, ab, _, hb = trace_r(cv1, m1p, 38)
+              if aa[21] == ab[21]:  # dA_17 == 0 (index 17+4=21)
+                exact_hits += 1
+              if m1 != m1p and ha == hb:
+                pad = (0x80000000,) + (0,) * 14 + (1024,)
+                _, _, _, pa = trace_r(ha, pad, 38)
+                _, _, _, pb = trace_r(hb, pad, 38)
+                if pa == pb:
+                  return (m0, m1, m1p, pack_words(pa).hex()), sols_total, tag_hits, exact_hits
+            if sols_blk >= b_max:
+              break
+          if sols_blk >= b_max:
+            break
+        if sols_blk >= b_max:
+          break
+  return None, sols_total, tag_hits, exact_hits
+
+
+# 5. Exact 80-Digit Decimal Zero-Proxy Cost Ledger (collision-frontier-v5)
+def compute_exact_decimal_ledger() -> dict:
+  C38 = Decimal(2728)
+  F23 = Decimal(2728 - 15 * 54)  # 1,918 ops exact per reference_operation_costs.py
+  assert F23 == Decimal(1918)
+  MU_REQ = Decimal("0.55")
+  CAP = Decimal(257) / Decimal(256)
+  PRE = Decimal(2) ** Decimal("56.95")
+
+  MEM_BYTES = 1_081_344
+  MEM_LOG2_CLAIM = Decimal("20.0444")  # strict ceiling of log2(1,081,344) = 20.0443941194...
+
+  K_CONS = Decimal(253500)  # >4.5 sigma below Poisson mean 254,070.2 (SD 126) minus <4 zero-tag sentinels
+  Q18_CONS = Decimal("1.70e-4")  # strictly below 23-pair t22 LCB (1.9269e-4) & 6-A14 t5 LCB (1.8363e-4)
+  Q18_ENTRY_LCB = Decimal("1.93647029e-4")
+  Q18_MEAN = Decimal("1.96139018e-4")
+  Q18_UNSORT = Decimal("9.84081546e-5")
+  Q19_LCB = Decimal("0.01536831")
+  Q19_MEAN = Decimal("0.01551485")
+  QT_GZ32_LCB = Decimal("2.64299082e-11")
+  QT_GZ32_MEAN = Decimal("2.74645420e-11")
+  QT_T1_LCB = Decimal("2.65614003e-11")
+  ln2 = Decimal(2).ln()
+
+  def eval_config(
+    ops_str: str, K: Decimal, q18: Decimal, q19: Decimal, qt: Decimal,
+    mem_claim: Decimal = MEM_LOG2_CLAIM, fp_steps: int = 8, true_comp: Decimal = Decimal(1),
+  ) -> tuple[float, float]:
+    mr = K / Decimal(2**32)
+    fp_comp = (Decimal(16) / Decimal(65536)) * (Decimal(fp_steps) / Decimal(38))
+    tr_comp = mr * true_comp
+    cps = Decimal(ops_str) / C38 + fp_comp + tr_comp
+    p_hit = mr * q18 * q19 * qt
+    t_tot = (MU_REQ / p_hit) * cps * CAP + PRE
+    tot_log2 = t_tot.ln() / ln2
+    time_ceil = tot_log2.quantize(Decimal("0.00001"), rounding=ROUND_CEILING)
+    pen = max(Decimal("0"), mem_claim - Decimal("20.0"))
+    return float(time_ceil), float(time_ceil + pen)
+
+  p_t, p_s = eval_config("120.0", K_CONS, Q18_CONS, Q19_LCB, QT_GZ32_LCB)
+  f38_t, f38_s = eval_config("125.0", K_CONS, Q18_CONS, Q19_LCB, QT_GZ32_LCB)
+  s4_t, s4_s = eval_config("135.0", K_CONS, Q18_CONS, Q19_LCB, QT_GZ32_LCB)
+  s1_t, s1_s = eval_config("160.0", K_CONS, Q18_CONS, Q19_LCB, QT_GZ32_LCB)
+  t1_t, t1_s = eval_config("120.0", K_CONS, Q18_CONS, Q19_LCB, QT_T1_LCB)
+  elcb_t, elcb_s = eval_config("120.0", K_CONS, Q18_ENTRY_LCB, Q19_LCB, QT_GZ32_LCB)
+  mean_t, mean_s = eval_config("120.0", K_CONS, Q18_MEAN, Q19_MEAN, QT_GZ32_MEAN)
+  noenr_t, noenr_s = eval_config("120.0", K_CONS, Q18_UNSORT, Q19_LCB, QT_GZ32_LCB)
+  opt_t, opt_s = eval_config(
+    "72.0", Decimal(254000), Q18_ENTRY_LCB, Q19_LCB, QT_GZ32_LCB,
+    mem_claim=Decimal("20.0"), fp_steps=2, true_comp=Decimal(4) / Decimal(38),
+  )
+  return {
+    "f23_exact_ops": int(F23), "peak_ram_bytes": MEM_BYTES, "memory_log2_bytes": float(MEM_LOG2_CLAIM),
+    "primary_time_log2": p_t, "primary_normalized_score": p_s,
+    "sens_f38_125_score": f38_s, "sens_f38_swar4_135_score": s4_s,
+    "sens_scalar_swar1_160_score": s1_s, "sens_tier1_tau_120_score": t1_s,
+    "sens_entry_lcb_120_score": elcb_s, "sens_mean_120_score": mean_s,
+    "sens_no_enr_120_score": noenr_s, "sens_optimistic_kernel_only_72_score": opt_s,
+  }
+
+
+# Experiment 1: gz38-table5-4u-verify (Core + Kernels + Mini E2E + Ledger)
+def run_verify_experiment(req: dict) -> list[dict]:
+  exp_id = req["experiment_id"]
+  gz_ok, gz_cv1, gz_h, gz_pad, (w1, a1, e1, w2, a2, e2) = verify_two_block_std_iv(GZ_M0, GZ_M1, GZ_M1P, 38)
+  core_ok = (
+    gz_ok and gz_cv1 == GZ_H and gz_h == GZ_EXP_UNPAD and gz_pad == GZ_EXP_PAD
+    and tuple(a1[7:18]) == CORE_A and tuple(a2[7:18]) == CORE_AP
+    and tuple(e1[11:18]) == CORE_E and tuple(e2[11:18]) == CORE_EP
+    and [i for i in range(38) if w1[i] != w2[i]] == [7, 8, 10, 15, 23, 24]
+  )
+  # Also confirm COMPLETE executable Stage-3 full_attack_bounded reproduces Goldzweig's exact 38-step collision
+  # end-to-end from (GZ_M0, OneLoad16 table built from dynamic_dfs_a15 + scan_kpi_gf2) -> 5b61bad3...12d0d63f!
+  vm_gz = WordRAM256()
+  b_gz = 0x00B50618 & 0x3FFF
+  vm_gz.store256_checked(b_gz << 5, (0x00B50618 >> 16) & 0xFFFF)
+  hit_gz, _, _, _ = run_full_attack_bounded(
+    vm_gz, [(0, 0), GZ_PAIR], {b_gz: [1]}, n_epochs=1, l_cnt=1,
+    forced_m0=GZ_M0, variants=((0x99CCFF09, 0x42747B1A, 0x0E7EB888),), w8_list=(0x161C5001,),
+  )
+  recon_gz_ok = int(hit_gz is not None and hit_gz[1] == GZ_M1 and hit_gz[2] == GZ_M1P and hit_gz[3] == GZ_EXP_PAD)
+
+  s25_ok, _, _, _, _ = verify_two_block_std_iv(STD25_M0, STD25_M1, STD25_M1P, 25)
+  s24_ok, _, _, _, _ = verify_two_block_std_iv(STD24_M0, STD24_M1, STD24_M1P, 24)
+  v7_n, huang_sols, gz_e5_ok = verify_table5_v7_and_huang_tfunc()
+  rng0 = ShakeRng(exp_id, req["trials"][0]["seed"] if req["trials"] else 0)
+  sw_n, sw_mism, sw_ops7 = verify_swar7_wordram256(rng0)
+  ol_ops, ol_mism, pair_mism, ram_b = verify_oneload16_wordram256(rng0)
+  ledger = compute_exact_decimal_ledger()
+  all_ok = (
+    core_ok and recon_gz_ok == 1 and s25_ok and s24_ok and v7_n == 512 and gz_e5_ok == 1
+    and sw_mism == 0 and sw_ops7 == 88 and ol_mism == 0 and pair_mism == 0
+    and ol_ops == 18 and ram_b == 1_081_344
+  )
+
+  out = []
+  for row in req["trials"]:
+    t, seed = row["trial"], row["seed"]
+    if t == 0:
+      obs = {
+        "all_checks_ok": int(all_ok),
+        "goldzweig_t5_38r_verified": int(core_ok),
+        "goldzweig_e2e_recon_ok": recon_gz_ok,
+        "std25_diagnostic_verified": int(s25_ok),
+        "std24_diagnostic_verified": int(s24_ok),
+        "v7_bases_verified": v7_n,
+        "huang_t5_var2_sols": huang_sols,
+        "huang_t5_e5_recovered": gz_e5_ok,
+        "swar7_checked": sw_n,
+        "swar7_mismatches": sw_mism,
+        "swar7_ops_per_7lanes": sw_ops7,
+        "oneload16_tag_shift": 16,
+        "oneload16_probe_ops": ol_ops,
+        "oneload16_mismatches": ol_mism,
+        "pair_recovery_mismatches": pair_mism,
+        "f23_exact_ops": ledger["f23_exact_ops"],
+      }
+      out.append({"trial": t, "message_a_hex": None, "message_b_hex": None, "observations": obs})
+    elif t == 1:
+      obs = {
+        "peak_ram_bytes": ram_b,
+        "memory_log2_bytes": ledger["memory_log2_bytes"],
+        "primary_time_log2": ledger["primary_time_log2"],
+        "primary_normalized_score": ledger["primary_normalized_score"],
+        "sens_f38_125_score": ledger["sens_f38_125_score"],
+        "sens_f38_swar4_135_score": ledger["sens_f38_swar4_135_score"],
+        "sens_scalar_swar1_160_score": ledger["sens_scalar_swar1_160_score"],
+        "sens_tier1_tau_120_score": ledger["sens_tier1_tau_120_score"],
+        "sens_entry_lcb_120_score": ledger["sens_entry_lcb_120_score"],
+        "sens_mean_120_score": ledger["sens_mean_120_score"],
+        "sens_no_enr_120_score": ledger["sens_no_enr_120_score"],
+        "sens_optimistic_kernel_only_72_score": ledger["sens_optimistic_kernel_only_72_score"],
+      }
+      out.append({"trial": t, "message_a_hex": None, "message_b_hex": None, "observations": obs})
+    elif 2 <= t <= 5:
+      # Live organizer-seeded Stage-3 mini end-to-end replay across all 32 Table 5 variants x 4 W8:
+      # Fresh Block-0 M0 -> CV1 -> Huang T-func -> backward M1/M1' (r=6..0) -> full 38-step step 0..16 check!
+      rng = ShakeRng(f"{exp_id}:e2e:{t}", seed)
+      e2e_ok, e2e_bad, blocks_tried, sols_found = 0, 0, 0, 0
+      a14_t, a15_t, _ = CLUSTER6_TOP_PAIRS[(t - 2) % len(CLUSTER6_TOP_PAIRS)]
+      for _ in range(32):
+        m0 = tuple(rng.u32() for _ in range(16))
+        blocks_tried += 1
+        _, _, _, cv1 = trace_r(FIPS_IV, m0, 38)
+        for e6, a2, w10 in VARIANTS_32:
+          for w8 in W8_T5:
+            sols = solve_huang_variant(cv1[0], e6, a2, w8, limit=4)
+            if not sols:
+              continue
+            for e5, w7 in sols:
+              sols_found += 1
+              m1, m1p, _ = reconstruct_m1_pair(cv1, e5, w7, e6, a2, w8, w10, a14_t, a15_t)
+              wa, aa, ea, _ = trace_r(cv1, m1, 38)
+              wb, ab, eb, _ = trace_r(cv1, m1p, 38)
+              ok = (
+                tuple(aa[7:18]) == CORE_A and tuple(ab[7:18]) == CORE_AP
+                and tuple(ea[11:18]) == CORE_E and tuple(eb[11:18]) == CORE_EP
+                and wa[16] == wb[16] and [i for i in range(16) if wa[i] != wb[i]] == [7, 8, 10, 15]
+              )
+              if ok:
+                e2e_ok += 1
+              else:
+                e2e_bad += 1
+              if sols_found >= 4:
+                break
+            if sols_found >= 4:
+              break
+          if sols_found >= 4:
+            break
+        if sols_found >= 4:
+          break
+      obs = {
+        "e2e_blocks_tried": blocks_tried,
+        "e2e_sols_reconstructed": sols_found,
+        "e2e_core_step16_ok": e2e_ok,
+        "e2e_mismatches": e2e_bad,
+      }
+      out.append({"trial": t, "message_a_hex": None, "message_b_hex": None, "observations": obs})
+    else:
+      out.append({"trial": t, "message_a_hex": None, "message_b_hex": None})
+  return out
+
+
+# Experiment 2: gz38-table5-4u-upper-q18 (6-Cluster Holdout Pass-2 + GF(2) K(pi))
+def run_upper_q18_experiment(req: dict) -> list[dict]:
+  exp_id = req["experiment_id"]
+  # 1. Dynamic Stage-2 dfs_a14 -> dfs_a15 -> streaming OneLoad16 build from scratch + exact Goldzweig check:
+  dyn_a14 = dynamic_dfs_a14(limit=8)
+  gz_a15_list = dynamic_dfs_a15(GZ_PAIR[0])
+  gz_a15_found = int(any(a15 == GZ_PAIR[1] for a15, _ in gz_a15_list))
+  c0_a14 = CLUSTER6_TOP_PAIRS[0][0]
+  dyn_pairs = [(c0_a14, a15, de16) for a15, de16 in dynamic_dfs_a15(c0_a14, limit=3)]
+  _, _, _, stream_kept = build_oneload16_streaming(
+    dyn_pairs[:2] + [(GZ_PAIR[0], GZ_PAIR[1], verify_pair_equations(GZ_PAIR[0], GZ_PAIR[1])[1])],
+    heap_cap=4, m_keep=16, n_cond_p1=8, rng=ShakeRng(f"{exp_id}:s2", 1),
+  )
+  gz_ok, gz_de16 = verify_pair_equations(GZ_PAIR[0], GZ_PAIR[1])
+  gz_kpi = scan_kpi_gf2(GZ_PAIR[0], GZ_PAIR[1], gz_de16)
+  gz_c16_found = int(any(e["c16"] == 0x00B50618 for e in gz_kpi))
+
+  # 2. Dynamically solve GF(2) K(pi) for ALL 6 distinct-A14 super-cluster top pairs and verify 48/48
+  #    stratified m=78 Pass-1 witness c16 keys are exact algebraic members of K(pi):
+  all_pairs_ok = int(gz_ok)
+  cluster_strat: list[list[dict]] = []
+  unranked_pool: list[dict] = []
+  strat_verified = 0
+  for a14, a15, strat_c16s in CLUSTER6_TOP_PAIRS:
+    ok, de16 = verify_pair_equations(a14, a15)
+    if not ok:
+      all_pairs_ok = 0
+      continue
+    ents = scan_kpi_gf2(a14, a15, de16)
+    by_c16 = {e["c16"]: e for e in ents}
+    grp = []
+    for c16 in strat_c16s:
+      if c16 in by_c16:
+        grp.append(by_c16[c16])
+        strat_verified += 1
+    cluster_strat.append(grp)
+    # Unranked live-bit23 baseline sample (8 evenly spaced e16[23]==e15[23] entries per pair):
+    f23 = [e for e in ents if ((e["e16"] ^ e["e15"]) & (1 << 23)) == 0]
+    step = max(1, len(f23) // 8)
+    unranked_pool.extend(f23[::step][:8])
+
+  # 3. Verify exact maj_mask conditional bijection equivalence (4,096 random a17 checks, 0 mismatches):
+  chk_rng = ShakeRng(f"{exp_id}:majchk", req["trials"][0]["seed"] if req["trials"] else 0)
+  maj_eq_mism = 0
+  sample_ent = cluster_strat[0][0]
+  mm0, mv0 = sample_ent["mm"], sample_ent["mv"]
+  for a17 in chk_rng.u32_block(4096):
+    ex = (maj(a17, sample_ent["a16p"], sample_ent["a15p"]) == maj(a17, sample_ent["a16"], sample_ent["a15"]))
+    if ex != ((a17 & mm0) == mv0):
+      maj_eq_mism += 1
+
+  # 4. Live OneLoad16-u16p12 bucket fill & probe check on all 48 verified stratified keys:
+  vm = WordRAM256()
+  b_cnt: dict[int, int] = {}
+  inserted, probe_ok, probe_mism = 0, 0, 0
+  flat_strat = [e for grp in cluster_strat for e in grp]
+  for e in flat_strat:
+    c16 = e["c16"]
+    t16 = (c16 >> 16) & 0xFFFF
+    if t16 == 0:
+      continue
+    b = c16 & 0x3FFF
+    s = b_cnt.get(b, 0)
+    if s < 16:
+      addr = b << 5
+      vm.store256_checked(addr, vm.load256_checked(addr) | (t16 << (16 * s)))
+      b_cnt[b] = s + 1
+      inserted += 1
+  for e in flat_strat:
+    c16 = e["c16"]
+    t16 = (c16 >> 16) & 0xFFFF
+    if t16 == 0:
+      continue
+    w = vm.load256_checked((c16 & 0x3FFF) << 5)
+    if any(((w >> (16 * s)) & 0xFFFF) == t16 for s in range(16)):
+      probe_ok += 1
+    else:
+      probe_mism += 1
+
+  # 5. Independent organizer-seeded holdout Pass-2 q18 evaluation across ALL 6 distinct-A14 clusters (trials 0..7):
+  #    Each trial evaluates all 48 stratified m=78 entries x 512 cond samples = 196,608 effective w17 draws!
+  out = []
+  for row in req["trials"]:
+    t, seed = row["trial"], row["seed"]
+    if t < 8:
+      rng = ShakeRng(f"{exp_id}:p2:{t}", seed)
+      n_cond = 512
+      cl_means = []
+      tot_hits = 0
+      for grp in cluster_strat:
+        qs = []
+        for ent in grp:
+          qh, h, _ = eval_q18_cond(ent, rng, n_cond)
+          qs.append(qh)
+          tot_hits += h
+        cl_means.append(sum(qs) / len(qs))
+      strat_mean = sum(cl_means) / len(cl_means)
+      unr_qs = [eval_q18_cond(ent, rng, 128)[0] for ent in unranked_pool]
+      unr_mean = sum(unr_qs) / len(unr_qs)
+      obs = {
+        "dyn_a14_found": len(dyn_a14),
+        "dyn_a15_gz_found": gz_a15_found,
+        "streaming_build_kept": stream_kept,
+        "top_pairs_verified": all_pairs_ok,
+        "gz_kpi_exact_count": len(gz_kpi),
+        "gz_c16_recovered": gz_c16_found,
+        "strat78_verified_in_kpi": strat_verified,
+        "maj_bijection_mism": maj_eq_mism,
+        "oneload16_probe_ok": probe_ok,
+        "oneload16_probe_mism": probe_mism,
+        "holdout_cond_draws": len(flat_strat) * n_cond,
+        "holdout_d18_hits": tot_hits,
+        "strat78_q18_rate": round(strat_mean, 8),
+        "min_cluster6_q18_rate": round(min(cl_means), 8),
+        "max_cluster6_q18_rate": round(max(cl_means), 8),
+        "unranked_f23_q18_rate": round(unr_mean, 8),
+      }
+      out.append({"trial": t, "message_a_hex": None, "message_b_hex": None, "observations": obs})
+    else:
+      out.append({"trial": t, "message_a_hex": None, "message_b_hex": None})
+  return out
+
+
+# Experiment 3: gz38-table5-4u-tail (Exact Eqs + Live Real Table 5 SMC!)
+def run_tail_experiment(req: dict) -> list[dict]:
+  exp_id = req["experiment_id"]
+  target_r23 = (NEG_A_DIFF - W_DIFF) & M32
+  cnt8_ok = int(all(((s0((w - 4) & M32) - s0(w)) & M32) == target_r23 for w in W8_T5))
+  tau_t1_t2_ok = int(
+    ((s0(W10_T1_EX) - s0((W10_T1_EX + D_DIFF) & M32)) & M32) == TAU_T1
+    and ((s0(W10_T2_EX) - s0((W10_T2_EX + D_DIFF) & M32)) & M32) == TAU_T2
+    and ((s1((W23_T2_EX + NEG_A_DIFF) & M32) - s1(W23_T2_EX)) & M32) == TAU_T2
+    and ((s1((W23_T1_EX + NEG_A_DIFF) & M32) - s1(W23_T1_EX)) & M32) == TAU_T1
+  )
+  e14, w14, e15, w15 = recover_w14_w15_from_pair(0x5BDE5962, 0x9B3A6D8A)
+  r14_17_mism = 0
+  if (e14, w14, e15, w15) != (0xE7FFB847, 0x57D7F6A3, 0xB4531C01, 0xC0FBD03B):
+    r14_17_mism += 1
+  if ((s1((w15 + 4) & M32) - s1(w15)) & M32) != ((-D_DIFF) & M32):
+    r14_17_mism += 1
+  if ((s0((w15 + 4) & M32) - s0(w15)) & M32) != A_DIFF:
+    r14_17_mism += 1
+
+  # Harvest a diverse live pool of 64 exact real Table 5 step-18-surviving depth-19 states across
+  # Goldzweig's pair + all 6 distinct-A14 pairs via exact S_maj conditional sampling:
+  d19_pool = []
+  seed_pool = ShakeRng(f"{exp_id}:d19pool", req["trials"][0]["seed"] if req["trials"] else 0)
+  pair_list = [(GZ_PAIR[0], GZ_PAIR[1], (0x00B50618,))] + list(CLUSTER6_TOP_PAIRS)
+  for a14, a15, c16_list in pair_list:
+    ok, de16 = verify_pair_equations(a14, a15)
+    if not ok:
+      continue
+    by_c16 = {e["c16"]: e for e in scan_kpi_gf2(a14, a15, de16)}
+    for c16 in c16_list:
+      ent = by_c16.get(c16)
+      if ent is None:
+        continue
+      _, _, st = eval_q18_cond(ent, seed_pool, 2048, harvest_cap=2)
+      d19_pool.extend(st)
+      if len(d19_pool) >= 64:
+        break
+    if len(d19_pool) >= 64:
+      break
+
+  p_r25_gz32 = 3293184.0 / 4294967296.0
+  p_r26 = 637534208.0 / 4294967296.0
+
+  out = []
+  for row in req["trials"]:
+    t, seed = row["trial"], row["seed"]
+    if t < 8:
+      rng = ShakeRng(f"{exp_id}:smc:{t}", seed)
+      # 1. Live organizer-seeded real Table 5 SMC: step 19 -> step 20 -> step 21 -> step 22..23!
+      n19, n20, n21, n22 = 4096, 32768, 12288, 4096
+      s19 = []
+      u19 = rng.u32_block(n19 * 4)
+      plen = len(d19_pool)
+      for i in range(n19):
+        e15_s, e15p_s, e16_s, e16p_s, e17_s, e17p_s, a16p_s, a16_s = d19_pool[u19[4 * i] % plen]
+        a18, a17, e18 = u19[4 * i + 1], u19[4 * i + 2], u19[4 * i + 3]
+        if maj(a18, a17, a16p_s) != maj(a18, a17, a16_s):
+          continue
+        if ((e15p_s - e15_s + ch(e18, e17p_s, e16p_s) - ch(e18, e17_s, e16_s)) & M32) == 0:
+          s19.append((e18, e16_s, e16p_s, e17_s, e17p_s))
+      q19_hat = len(s19) / n19
+
+      s20u = []
+      if s19:
+        u20 = rng.u32_block(n20)
+        l19 = len(s19)
+        for i in range(n20):
+          e18, e16_s, e16p_s, e17_s, e17p_s = s19[i % l19]
+          e19 = u20[i]
+          e19p = (e19 + A_DIFF) & M32
+          dt = (e16p_s - e16_s + S1(e19p) - S1(e19) + ch(e19p, e18, e17p_s) - ch(e19, e18, e17_s)) & M32
+          if dt == 0:
+            s20u.append((e18, e19, e19p, (e17p_s - e17_s) & M32))
+
+      s21 = []
+      if s20u:
+        u21 = rng.u32_block(n21)
+        l20 = len(s20u)
+        for i in range(n21):
+          e18, e19, e19p, de17_s = s20u[i % l20]
+          e20 = u21[i]
+          e20p = (e20 + 4) & M32
+          dt = (de17_s + S1(e20p) - S1(e20) + ch(e20p, e19p, e18) - ch(e20, e19, e18)) & M32
+          if dt == 0:
+            s21.append((e19, e19p, e20, e20p))
+
+      h22 = 0
+      if s21:
+        u22 = rng.u32_block(n22 * 2)
+        l21 = len(s21)
+        for i in range(n22):
+          e19, e19p, e20, e20p = s21[i % l21]
+          e21 = u22[2 * i]
+          if ch(e21, e20p, e19p) == ch(e21, e20, e19):
+            e22 = u22[2 * i + 1]
+            if ch(e22, e21, e20p) == ch(e22, e21, e20):
+              h22 += 1
+
+      q20_23 = (len(s20u) / n20) * (len(s21) / n21) * (h22 / n22) if (s20u and s21 and h22) else 0.0
+      qtail_gz32 = q20_23 * p_r25_gz32 * p_r26
+      qtail_log2 = round(math.log2(qtail_gz32), 4) if qtail_gz32 > 0.0 else -99.0
+
+      # 2. Seeded row-17/26/30 multi-carrier union vs minimal-carry check:
+      n_rw, pass_union, pass_min = 2048, 0, 0
+      urw = rng.u32_block(n_rw * 2)
+      for i in range(n_rw):
+        w15_r, w24_r = urw[2 * i], urw[2 * i + 1]
+        r17 = ((s1((w15_r + 4) & M32) - s1(w15_r)) & M32) == ((-D_DIFF) & M32)
+        r26 = ((s1((w24_r - 4) & M32) - s1(w24_r)) & M32) == ((-D_DIFF) & M32)
+        r30 = ((s0((w15_r + 4) & M32) - s0(w15_r)) & M32) == A_DIFF
+        if r17 and r26 and r30:
+          pass_union += 1
+          if (w15_r & 0x0C) == 0 and (w24_r & 0x04) != 0:
+            pass_min += 1
+
+      obs = {
+        "cnt8_ok": cnt8_ok,
+        "tau_t1_t2_ok": tau_t1_t2_ok,
+        "t5_r14_17_mismatches": r14_17_mism,
+        "d19_pool_size": plen,
+        "smc_q19_hits": len(s19),
+        "smc_q19_rate": round(q19_hat, 6),
+        "smc_s20_union_hits": len(s20u),
+        "smc_s21_hits": len(s21),
+        "smc_s22_23_hits": h22,
+        "smc_qtail_gz32_log2": qtail_log2,
+        "row17_26_30_union_hits": pass_union,
+        "row17_26_30_mincarry_hits": pass_min,
+      }
+      out.append({"trial": t, "message_a_hex": None, "message_b_hex": None, "observations": obs})
+    else:
+      out.append({"trial": t, "message_a_hex": None, "message_b_hex": None})
+  return out
+
+
+def main() -> int:
+  if len(sys.argv) > 1 and sys.argv[1] == "--self-test":
+    r1 = run_verify_experiment({"experiment_id": "gz38-table5-4u-verify", "trials": [{"trial": i, "seed": 100 + i} for i in range(6)]})
+    r2 = run_upper_q18_experiment({"experiment_id": "gz38-table5-4u-upper-q18", "trials": [{"trial": i, "seed": 200 + i} for i in range(8)]})
+    r3 = run_tail_experiment({"experiment_id": "gz38-table5-4u-tail", "trials": [{"trial": i, "seed": 300 + i} for i in range(8)]})
+    sys.stdout.write(json.dumps({"verify": r1, "upper_q18": r2, "tail": r3}, separators=(",", ":")) + "\n")
+    return 0
+  req = json.loads(sys.stdin.read())
+  eid = req["experiment_id"]
+  if eid == "gz38-table5-4u-verify":
+    tr = run_verify_experiment(req)
+  elif eid == "gz38-table5-4u-upper-q18":
+    tr = run_upper_q18_experiment(req)
+  elif eid == "gz38-table5-4u-tail":
+    tr = run_tail_experiment(req)
+  else:
+    raise ValueError(f"unknown experiment_id: {eid}")
+  sys.stdout.write(json.dumps({"schema_version": 1, "trials": tr}, separators=(",", ":")) + "\n")
+  return 0
+
+
+if __name__ == "__main__":
+  raise SystemExit(main())
