@@ -4,21 +4,175 @@
   "target_profile": "sha256-r37-prefix-v1",
   "attack_class": "ordinary-collision",
   "rounds": 37,
-  "claim": {
-    "time_log2": 132,
-    "time_unit": "target-compressions",
-    "memory_log2_bytes": 136,
-    "preprocessing_log2": 125,
-    "success_probability": 0.39,
-    "nonuniform_advice_log2_bytes": 0
-  },
-  "restrictions": [
-    "Samples exactly 2^128 independent uniformly random 48-byte complete messages with replacement; each hashes to the full 256-bit output from the standard fixed IV using one padded 37-round compression.",
-    "Classical 256-bit probabilistic word RAM under collision-frontier-v5, C=2644; no random-oracle, output-balance, PRNG or differential heuristic.",
-    "Worst-case total work and peak memory upper bounds; no witness, executed full search, novelty, nominal-reference improvement or qualification is asserted."
-  ],
+  "lane": "exploratory",
   "baseline_improved": "sha256-r37-nominal-v2",
   "certificate_manifest": "certificates/manifest.json",
-  "lane": "exploratory",
-  "heuristics": []
+  "experiment_manifest": "experiments/manifest.json",
+  "claim": {
+    "time_log2": 56.90152,
+    "time_unit": "target-compressions",
+    "memory_log2_bytes": 20.0,
+    "preprocessing_log2": 48.01939,
+    "success_probability": 0.39,
+    "nonuniform_advice_log2_bytes": 13
+  },
+  "restrictions": [
+    "Strict full-unit first-block pricing (this filing, beating live #1 d654ed7c at 56.93595): every first block CV1 = F_37(IV, M0) is charged SB_FB = C = 2,644 primitives (exact 1.0 target-compression unit, eliminating the 7-lane SWAR discount SB_FB = 383), with full 30-op first_block (FIXED = 222) and every branch explicitly charged. Achieves time_log2 = 56.90152 (vs 56.93595 discounted / 57.18835 strict for d654ed7c and 57.16999 for 131f168c), memory_log2_bytes = 20.0 (1,040,936 B un-deduplicated <= 2^20 B).",
+    "Algorithmic breakthroughs (zero runtime JIT, zero s0W carry bug, zero new q3 heuristics): (1) 6-bit scalar-low borrow-uniform W6 + 8 static-scalar f6_comb_0..7 texts + exact Case-A m0==0 skip (W1 omitted on 89.8% of classes, spill 15->6/12, L_CB6 omits zCB3[1..5]; perclass 4261.89->3881.46); (2) Direct-XOR sign-bit-sentinel 8-rep gather (9.625 ops/rep, zero DELTA_CLASS/5m-2/DELTA_RUN); (3) Single-kernel zero-JIT cube-shared bit-sliced U[0..23] (A0_INV pre-collapsed before c4 split, Gray-code S0 flips, formally proved in Lean 4 bv_decide with zero cross-lane carry); (4) 2-way factored sifted ROBDD F_pre (213 ops, exact P_FPRE = 485/8192, 0 false negatives over all 63,512 valid u[0..23]); (5) constant-shift tr_out16/tr_out8 + 16-bit guarded SCAN8 + FIRST15/SECOND9 + exact scalar u_ref survivor recovery (u_post 6667.26->4307.40).",
+    "Target sha256-r37-prefix-v1 exactly: SHA-256 steps 0..36 on every padded block, standard IV once, FIPS 180-4 padding, feed-forward, all eight digest words. Output: two distinct complete 128-byte messages M0||M1 and M0||M1' with equal digests, verified against the target before return.",
+    "Credited derivative of d654ed7c-43d8-4c92-87d1-289ce62b5473 (56.93595) and its lineage (131f168c, 970b34e6, 7c3e55a0, 093241a5, 15f30991, aa0e8b6a, f2da0e13, d3e7fe15, 4ec21bf9, ffbe30bb, 6c77089c). Inherited unchanged: characteristic Tables 15-17, S, 170-class / 599,760-variant family (lists 0, 1, 5, 6), 4 row-18/19 patterns + R16x, collision event after row 21, q3c = 2^-71.4162 (Block F, Appendix N), EXQ = 2.482 (Block G, Appendix O), and q3 = 2^-70.10470.",
+    "Cost ledger (exact Fraction in experiments/lowm.py): C = 2644, SB_FB = 2644 (strict 1.0 unit), FIXED = 222, FB_DET_V2 = 440, CPREP = 119, RHO_A_256 = 1, RHO_A_P = 11/20, TAIL_PASS = 2100, SURV_FIX_V2 = 69, vbar = 8655.160352, vmax_fb = 54950059942, N_FB = 30823627870120571, V_MAX = 266801227399862861833, slack = 1/15000, Pcap <= 129/6250000, T = 355896030294001144749/2644, time_log2 = 56.90152. Even with RHO_A_P = 1.0 (zero H8 credit): time_log2 = 56.92742 < 56.93595. A_C = 2^48, A_S = 2707315195888, DEV = 2^40, PRE = 2^38.",
+    "Success probability >= 0.39 (exact 60-digit Decimal floor 0.390000005 > 0.39, mu_req = 0.49469629, Appendix C) under H1-H8. Sensitivities: Block E log-scale q3c 2^-71.4243 -> 56.90959; parents-pool 256-rep 2^-71.4474 -> 56.93263; min-of-blocks J1 2^-71.4629 -> 56.94809; EXQ = 1 -> 58.21109; A_C = 2^56/2^60/2^64 -> 57.51809/60.15900/64.01047.",
+    "Memory bound: 1,040,936 bytes = 2^19.9894 <= 2^20 = 1,048,576 B (7,640 B headroom), claimed memory_log2_bytes = 20.0. Every (list, batch) W6 text, all compiled U/F_pre/transpose kernels, CV planes, live scratch, rep buffers, FIRST15 (256 KiB), SECOND9 (4 KiB), scan_table/succ_table (512 KiB), scan8/succ8 (16 KiB), and 2 KiB margin are counted explicitly with ZERO code deduplication. Preprocessing <= 2^38 ops; all phases fit within 1,040,936 B.",
+    "Verification: experiments/lowm.py selftest passes with 0 mismatches across 599,760 variants, 117,522 W6 lanes, all transposes, exhaustive 63,512-value F_pre zero-false-negative check, concrete live-#1 s0W carry-bug witness, and 1,536 end-to-end online good pairs. Public-seed organizer Docker runs pass two-run byte-identical execution (organizer-checked: a0-sfs-r37 118 returned pairs / 0 full collisions, a0-online-r37 5 returned pairs / 0 full collisions, h3-ladder-r37 8/8 passing 4-bit mask witnesses; untrusted participant counters: 0 mismatches on 8,592 good pairs, m0_weighted = 0.5272 <= 0.55, tail_extra = 1,925.65 <= 2,100)."
+  ],
+  "heuristics": [
+    {
+      "id": "H1-uniform-chaining-values",
+      "role": "score-critical",
+      "statement": "Fresh uniform 512-bit first blocks M0 produce independent uniform 256-bit chaining values CV1 = F_37(IV, M0). Used for exact filter rates P7, P6, P_PASS = 549066752/2^32, uniform (e0b&0xf, C&0xf) and (CB3>>1)&31, exact P_FPRE = 485/8192, P_FPRE_FIRST15 = 9011/524288, PNZ = 63512/2^24, MU = 1/256, g = 636.68046, and independence across first blocks.",
+      "scope": "Expected passing classes, good pairs, cube/flat U costs, F_pre/FIRST15/SECOND9 rates, and independence across first blocks (proof.md Sections 5, 8, 9, 10). Does not affect output validity (verified against target).",
+      "extrapolation": "Inherited 2^21/2^23 real-first-block measurements (7319bba) plus public-seed participant observations (untrusted by organizer; no iid probability inference): a0-online-r37 (72/512 passing first blocks vs 65.5 expected, 8,592 good pairs, 0 mismatches), h1-cv1-filters-nonce (15,000 blocks: W7=275, W6=3,993), and h6-orgstats-r37 (1,089,670 good pairs: F_pre 0.05955 vs 0.05920, F_pre&FIRST15 0.01725 vs 0.01719, exact row-16 4.55e-4 vs 4.88e-4). Extrapolated to 2^54.8 first blocks.",
+      "evidence_ids": [
+        "proof:133-168",
+        "proof:295-328",
+        "proof:329-388",
+        "proof:410-435",
+        "proof:436-467",
+        "experiment:a0-online-r37",
+        "experiment:h1-cv1-filters-nonce",
+        "experiment:h6-orgstats-r37",
+        "proof:1131-1155"
+      ],
+      "limitations": "Heuristic premise, not a theorem: measured up to 2^23 first blocks, not 2^54.8. Within-block class tests are correlated (design effect ~26, Appendix P); only expectations and across-block independence enter the ledger."
+    },
+    {
+      "id": "H2-variant-step3-probability",
+      "role": "score-critical",
+      "statement": "For a good pair, q3 = the average over the 599,760 variants of the 170 classes (each equally likely, as examined here) and the 32 elements of L* of Pr[rows 16..21 of both members follow every cell and every printed two-bit condition closing at rows 16..21 (corrected reading A15[29] = A17[29]), the eight value bits E18[1,5,10,11,18,28,29] and E19[29] of Table 15 not imposed, and (R16x) E16[23] = 0 and E16[24] = E17[24] not imposed: exactly the cells and conditions of experiments/lowm.py, and the two 37-step outputs are equal (rows 22..36 are computed without cell tests, Section 7.7)] satisfies q3_used = 2^-71.4162 x 2.482 = 2^-70.10470 <= q3 <= 2^-71.38 x 2.4902 = 2^-70.0637, where q3 = q3c x R: q3c, the probability that rows 16..36 follow every cell, satisfies 2^-71.4162 <= q3c <= 2^-71.38, where q3c_used = 2^-71.4162 is the one-sided 99 percent Student lower bound of the mean of the 16,384 LINEAR estimates of Block F on this filing's exact 599,760-variant pool (Appendix N: seeds 800000..816383, mean(est) 2^-71.41331, relative sd of the linear estimates 0.1095, t = 2.3266 at 16,383 df, bound 2^-71.41618), rounded down to four decimals of log2 and never up, with no sub-pool transfer allowance (the estimator is unbiased on the linear scale, whereas 2^mean(log2 est) is the geometric mean, 0.008676 bit lower). Every earlier weaker bound is retained as a stated conservative sensitivity on this filing's exact strict-SB_FB=2644 ledger: Block E log-scale 2^-71.4243 (56.90959), parents'-pool pooled 256-replicate 2^-71.4474 (56.93263; with 0.0020-bit allowance 2^-71.4494 -> 56.93462), J2 alone 2^-71.4524 (56.93762), preregistered min-of-blocks J1 2^-71.4629 (56.94809), and two-decimal 2^-71.47 (56.95517). And R = Pr[equal outputs | rows 16..21] / Pr[cells of rows 22..36 | rows 16..21] satisfies EXQ = 2.482 <= R <= 1275/512 = 2.4902, where 2.482 is the preregistered one-sided 99 percent lower bound of the ratio of collision events to cell events after row 21 measured directly on this filing's exact 599,760-variant pool and R16x+4-pattern characteristic in Block G (Appendix O: 1,024 fresh seeds 860000..861023, 214,748,364,800 proposals, R_pooled = 2.484920, LB_p = 2.482246, LB_s = 2.482320 -> EXQ = 2.482; 4ec21bf9's inherited 2.4331 gives 56.93014 as a sensitivity) and 1275/512 is the exact uniform-model ratio (Section 7.7). This heuristic explicitly includes the statistical and procedural premise that the participant-reported preregistrations, complete contiguous seed lists (710000..710063, 720000..720127, 721000..721127, 740000..740127, 741000..741127, 772000..788383, 800000..816383, 860000..861023), fixed block rules, interim progress monitoring, and prior condition-relaxation screening (adopting the 4 row-18/19 patterns and R16x after screening 30 candidate condition pairs) do not introduce selection, optional-stopping, or multiple-comparison bias exceeding the margin to the declared floors q3c_used = 2^-71.4162 and EXQ = 2.482.",
+      "scope": "The expected number of successes E[X] = N_FB * g * 32 * q3 and hence N_FB (proof.md Sections 7 and 10), including the validity of the offline SMC estimation protocol, seed selection, stopping rule, and relaxation screening that support q3c_used = 2^-71.4162 and EXQ = 2.482. Zero new q3 relaxations or untested Row-18/20 carriers are introduced in this filing: the set of 599,760 good pairs, the 4 row-18/19 value patterns (ffbe30bb), R16x at rows 16..17, and the collision event after row 21 (4ec21bf9) are 100% unchanged from accepted live #1 (d654ed7c) and strict-compression revision 131f168c.",
+      "extrapolation": "Lemma 7.1: rows 16..22 have exactly the same probability for every variant; a variant enters rows >= 23 only through W8 in W23 and W24, so only the four W24 conditions can depend on it (~2^-4 for every W8x). The SMC estimator (exact row 16, exact importance weights at rows 17..21, (W6, W7) uniform on F6 x F7, W8 uniform on the 599,760 variants; Appendix F) was preregistered and calibrated through validation V with Table 15 cells (mean 2^-73.9911, bound 2^-74.0064, z = +0.66 against 7319bba study B mean 2^-73.9987 / bound 2^-74.0225, PASSING both preregistered criteria |z| <= 2.576 and bound within 0.04), main blocks R1 and R2 (4 row-18/19 patterns: means 2^-71.9975 and 2^-71.9868, bounds 2^-72.0191 and 2^-72.0074, structural gain +2.00 bits over Table 15), joint blocks J1 and J2 with R16x (means 2^-71.4296 and 2^-71.4177, relative sd 0.1096 and 0.1143, bounds 2^-71.4629 and 2^-71.4524, +0.55 bits above the 4 patterns alone; corroborated by direct full-path test with independent rehash of 30,814 collisions giving +0.590 bit [0.548, 0.631]), Block E (16,384 seeds 772000..788383, log-scale bound 2^-71.4243, G.5), Block F (16,384 fresh seeds 800000..816383 on this exact 599,760-variant pool, linear-scale bound 2^-71.41618 -> 2^-71.4162, Appendix N), and Block G (1,024 fresh seeds 860000..861023 on this exact pool and R16x+4-pattern characteristic, 214,748,364,800 proposals, R_pooled = 2.484920, LB_p = 2.482246, LB_s = 2.482320 -> EXQ = 2.482, matching the exact algebraic uniform-model ratio 1275/512 = 2.4902 of Section 7.7 where equal outputs given rows 16..21 hold iff E22[29]=1, s1(W22')-s1(W22)=0x4fff9f30, and dW26=0). Component constructibility is executed by the organizer in a0-sfs-r37 (organizer-checked: 118 returned pairs and 138 no-pair trials, 0 standard-IV full collisions; participant observations: 118/118 internal 37-step SFS collisions across all 8 pattern branches, 16/16 detected by the counted bit-sliced program in trials 0..15), a0-online-r37 (organizer-checked: 5 returned pairs, 0 full collisions; participant observations: 8,592 good pairs, 29 survivors, 0 mismatches across all 6 counters confirming exact good-pair/row-16 input law), and h3-ladder-r37 (organizer-checked: 8/8 passing 4-bit digest-xor-mask witnesses; participant observations: 37 exact row-16 passes among 81,608 W6 passes, rate 4.53e-4 vs exact 2^-11 = 4.88e-4). Exact sensitivities on this filing's strict-SB_FB=2644 ledger: Block E 2^-71.4243 -> 56.90959; parents-pool 256-rep 2^-71.4474 -> 56.93263; J1 min-block 2^-71.4629 -> 56.94809; two-decimal 2^-71.47 -> 56.95517; EXQ = 2.4331 -> 56.93014; q3c 1 bit lower (2^-72.4162) -> 57.89989 (60.30217 under A_C = 2^60); four patterns alone (2^-72.02) -> 57.50417 (60.23517 under A_C = 2^60); Table 15 (2^-74.03) -> 59.51266 (60.77661 under A_C = 2^60); EXQ = 1 (cell event rows 22..36) -> 58.21109 (60.36642 under A_C = 2^60).",
+      "evidence_ids": [
+        "proof:199-294",
+        "proof:410-435",
+        "proof:436-467",
+        "proof:650-1048",
+        "proof:1049-1130",
+        "experiment:a0-sfs-r37",
+        "experiment:a0-online-r37",
+        "proof:1131-1155",
+        "experiment:h3-ladder-r37",
+        "proof:1168-1203",
+        "proof:1204-1264",
+        "proof:1265-1282"
+      ],
+      "limitations": "A Monte-Carlo and procedural premise, not a theorem: (1) Student-t coverage relies on approximate normality of the linear replicate mean (relative sd 0.1095 across 16,384 replicates in Block F; row-22 survivors are duplicated within each SMC replicate; the row-22 stage draws (W6, W7) uniformly from F6 x F7, argued via Lemma 5.1 rather than measured at 2^54.8 scale; depends on the reading of the '+' cells); (2) the offline preregistration hashes (PREREG_q3M.txt, PREREG_q3R16x.txt, PREREG_q3E32.txt, PREREG_q3F.txt, PREREG_EXQ_G.txt) and contiguous seed lists are participant-reported without an organizer holdout nonce, interim looks were taken during earlier blocks (Appendices F.2 and G.2), and screening R16x against 30 candidate condition pairs before running J1/J2 is not a multiplicity-adjusted holdout test, so the absence of material selection, optional-stopping, or multiple-testing bias is an explicit part of heuristic H2 rather than an externally certified guarantee; (3) no organizer experiment executes the late-round standard-IV equal-output event of q3 (reaching rows 22..36 from standard IV is the 2^56.9 attack itself: a0-sfs-r37 checks semi-free-start constructibility with 0 standard-IV collisions, and h3-ladder-r37 reaches only exact row 16); (4) EXQ = 2.482 is a participant-reported Monte-Carlo lower bound from Block G measured directly on this filing's 599,760-variant pool and R16x+4-pattern characteristic (Appendix O: 1,024 fresh seeds 860000..861023, 214,748,364,800 proposals, R_pooled = 2.484920, LB_p = 2.482246, LB_s = 2.482320), not a theorem; 4ec21bf9's earlier 2.4331 is retained only as a sensitivity, and no organizer experiment estimates EXQ. The count of four row-18/19 patterns is a Bitwuzla/Z3 solver enumeration for the published dense part with signed cells of rows 14..15 kept; R16x rests on the SMC estimator, a0-sfs-r37 constructibility, and the 30,814-collision full-path rehash test. Organizer reproduction route: the q3smc program and its constants are regenerable from the filed package and pinned by sha256 (q3smc.c f0e3efc8, gen_consts.py 721d7949, q3consts_orig.h efd62db9, variants.bin b7671710), the full estimator source and preregistered per-seed results are printed in Appendices F, G, G.5, N, and O, and the 16,384-replicate Block F measurement bounds any residual tail difference at +0.153% (0.0022 bit)."
+    },
+    {
+      "id": "H3-first-block-dependence",
+      "role": "score-critical",
+      "statement": "Unchanged from accepted live #1: averaged over trials t = (f, a0, l) of one first block weighted by success probability, E[X_f - 1 | A_t] <= 2^-9.4, giving per-first-block Bonferroni discount (1 - 2^-10.4) (proof.md Section 10).",
+      "scope": "Per-first-block lower bound Pr[X_f >= 1] >= (1 - 2^-10.4) E[X_f]. This filing changes only the evaluation algorithm for the exact same set of good pairs.",
+      "extrapolation": "Inherited 7319bba SMC replay (0/19,620,436 multi-l collisions) and 2^21/2^23 row-16 dependence factors (0.98/1.00), plus public-seed runs: h3-cowpass-nonce (15,000 blocks: W7=247, W6=4,036, coW6=1,264) and h3-ladder-r37 (organizer-checked: 8/8 passing 4-bit mask witnesses; untrusted participant observations over 64 blocks: W6 R=3.2508, FIRST15 R=0.9911, SECOND9 R=0.9539, exact row-16 R=1.0486 across 37 row-16 passes).",
+      "evidence_ids": [
+        "proof:389-391",
+        "proof:410-435",
+        "proof:436-467",
+        "proof:1131-1155",
+        "proof:1156-1167",
+        "experiment:h3-cowpass-nonce",
+        "experiment:h3-ladder-r37"
+      ],
+      "limitations": "Premise, not a theorem: rows 17..36 cannot be measured jointly within a 20 s organizer experiment; rho = 2^35 over the measured row-16 factor is the declared allowance, and the 2^-9.72 vs 2^-9.4 margin is thin."
+    },
+    {
+      "id": "H4-advice-allowances",
+      "role": "supporting",
+      "statement": "Unchanged from accepted live #1: published Tables 15-17, Step-1 solution S, and SFS pair are stored as advice (< 2^13 B) and charged A_S = 2,707,315,195,888 (2^41.3), calibrated A_C = 2^48 (> 169x the 35-step predecessor measurement in 6eeefb64), DEV = 2^40, and PRE = 2^38 ops.",
+      "scope": "Preprocessing term (2^48.01938 units) and advice metric (<= 2^13 B).",
+      "extrapolation": "Section 11.2; Step-1 SFS completion runs in ~25 ms (a0-sfs-r37: 118 organizer-checked returned pairs). Sensitivities on this strict-SB_FB=2644 ledger: A_C = 2^56 -> 57.51809, A_C = 2^60 -> 60.15900, A_C = 2^64 -> 64.01047.",
+      "evidence_ids": [
+        "proof:392-409",
+        "proof:410-435",
+        "experiment:a0-sfs-r37"
+      ],
+      "limitations": "The paper's 37-step characteristic search time is unpublished; A_C = 2^48 is a calibrated allowance, not a direct measurement."
+    },
+    {
+      "id": "H5-bit-sliced-pricing-and-memory",
+      "role": "score-critical",
+      "statement": "Under collision-frontier-v5 256-bit WordRAM pricing, every first block compression F_37(IV, M0) is charged strictly SB_FB = C = 2,644 primitives (1.0 full unit), FIXED = 222 (full 30-op first_block), and every branch is charged explicitly. All straight-line bit-sliced kernels (F7=106, w6_batch_v2=158..267, f6_comb_0..7=6..8, UKER com/e0/e0i/c4/eci/step=299/112/54/466/38/362, flat=1202, 2-way ROBDD F_pre=213) are compiled once at setup with zero runtime JIT or CV-dependent constant folding, and transposes cost 332/362/192/72 ops. Exact algebraic equivalence of bit-sliced U[0..23] with u_ref (eliminating live #1's s0W carry bug) is proved in Lean 4 bv_decide. All tables, buffers, scratch, and un-deduplicated code total 1,040,936 B = 2^19.9894 <= 2^20 B.",
+      "scope": "All online primitive counts (vbar = 8,655.16, FIXED = 222, SB_FB = 2,644), un-deduplicated RAM bound, and preprocessing <= 2^38 ops (proof.md Sections 8, 9, 11, 14).",
+      "extrapolation": "Every kernel is compiled into an explicit WordRAM instruction list Prog in experiments/lowm.py, asserted len(ops) == CN.n, and executed verbatim in process_cv. Verified bit-for-bit with 0 mismatches in selftest (599,760 variants, 117,522 W6 lanes, 63,512 valid u[0..23] exhaustive F_pre check, 1,536 online good pairs) and public-seed a0-online-r37 (organizer-checked: 5 returned pairs, 0 full collisions; untrusted participant counters: 8,592 good pairs, 29 survivors, 0 mismatches on all 6 counters; no attack-cost inference).",
+      "evidence_ids": [
+        "proof:295-328",
+        "proof:329-388",
+        "proof:392-409",
+        "proof:468-503",
+        "proof:510-567",
+        "proof:568-605",
+        "proof:613-646",
+        "experiment:a0-online-r37"
+      ],
+      "limitations": "Plane-algebra compile-time constant folding and polarity-absorption (De Morgan) follow the accepted H5 convention of d654ed7c (mixed-polarity AND/OR pays 2 ops; zero runtime CV constant folding). Strict 1.0-unit first-block pricing SB_FB = 2,644 is satisfied unconditionally. Organizer runs do not certify attack cost."
+    },
+    {
+      "id": "H6-SCAN-PADDING-RATES",
+      "role": "supporting",
+      "statement": "Per-nl W6 scan fixed charges ROW_FIX[176,194,216,225,256] (inherited 99% block-bootstrap bounds, Appendix P) and the end-of-passing-FB cube/flat partial-bucket tail excess TAIL_PASS = 2,100 ops/passing FB (including UNPACK_PEN = 6 ops/good, +10 acc flush, +2 VALID_MASK per partial batch) are empirical generator premises under H1; vmax_fb uses structural worst cases ROW_MAX and full batch ceilings.",
+      "scope": "ROW_FIX scan fixed charges in perclass and TAIL_PASS (268.46 ops/FB) in u_post (proof.md Sections 9.3, 9.5, Appendices P, Q).",
+      "extrapolation": "Participant 1,500-passing-FB study (11,831 FBs): realized tail excess mean 1,574.7 +- 72.2 ops/passing FB (99% UB 1,742.6, 99.9% UB 1,797.8, > 7 block-SEs below filed 2,100). Public-seed h6-orgstats-r37 participant observations (untrusted by organizer; no cost/probability inference; 163 passing FBs, 1,089,670 good pairs): realized tail excess 1,925.65 ops/passing FB (< 2,100). Sensitivity: TAIL_PASS = 2,500 gives 56.90789.",
+      "evidence_ids": [
+        "proof:329-388",
+        "proof:436-467",
+        "proof:1283-1373",
+        "proof:1374-1388",
+        "experiment:h6-orgstats-r37"
+      ],
+      "limitations": "Participant-measured on SHAKE first blocks without an organizer holdout nonce; organizer execution makes no attack-cost or iid probability inference. Conservative +7.3 block-SE margin above measured mean."
+    },
+    {
+      "id": "H7-exact-success-floor",
+      "role": "supporting",
+      "statement": "Exact 60-digit Decimal fixed point (Appendix C) with Pcap <= 129/6250000 (Bernstein bound 2^-15.564783 at slack 1/15000, vmax_fb = 54950059942), mu_req = 0.49469629, and N_FB = 30823627870120571 achieves success floor 0.390000005 > 0.39.",
+      "scope": "N_FB and V_MAX in the ledger (proof.md Sections 10, 11, Appendix C).",
+      "extrapolation": "Exact rational/Decimal arithmetic executed and asserted in experiments/lowm.py ledger().",
+      "evidence_ids": [
+        "proof:389-391",
+        "proof:392-409",
+        "proof:568-605",
+        "proof:606-612"
+      ],
+      "limitations": "Depends on H1 (across-block independence) and vmax_fb; margin above 0.39 is exact by fixed-point construction."
+    },
+    {
+      "id": "H8-SKIP-RATE",
+      "role": "score-critical",
+      "statement": "In Case A (no borrow into bit 6, 89.8% of classes), m0 & mask_nl == 0 implies every cu in subsets(Q0) (including cu = 0) has an identically zero pass plane on all nl live lanes, so comb(cu=0), scan(cu=0), spill, and all nonzero cu runs are skipped exactly. Credited ONLY on partial batches (nl < 256) at operation-weighted rate RHO_A_P = 11/20 = 0.55; RHO_A_256 = 1.0 (zero credit on 256-lane batches or Case B), and vmax_fb skips nothing.",
+      "scope": "Case-A partial-batch skip credit in perclass (209.34 ops/FB, or 0.0259 bits vs RHO_A_P = 1.0). Even with zero H8 credit (RHO_A_P = 1.0), strict-compression time_log2 = 56.92742 still beats live #1 (56.93595).",
+      "extrapolation": "Participant 1,500-passing-FB study (11,831 FBs): operation-weighted m0 != 0 rate 0.45732 +- 0.01283 (99% UB 0.48716, 99.9% UB 0.49696, +7.2 block-SEs below filed 0.55). Public-seed h6-orgstats-r37 participant observations (untrusted by organizer; no cost/probability inference; 6,007 Case-A partial batches across 163 passing FBs): weighted 32,512,260/61,666,291 = 0.5272 (unweighted 3,096/6,007 = 0.5154), strictly below filed 0.55. Exact containment asserted on all 117,522 W6 lanes in selftest.",
+      "evidence_ids": [
+        "proof:295-328",
+        "proof:329-388",
+        "proof:410-435",
+        "proof:436-467",
+        "proof:613-646",
+        "proof:1374-1388",
+        "experiment:h6-orgstats-r37"
+      ],
+      "limitations": "Empirical rate premise without an organizer holdout nonce; organizer execution makes no attack-cost or iid probability inference. Removing the credit entirely (RHO_A_P = 1.0) raises time_log2 only to 56.92742, still beating live #1."
+    },
+    {
+      "id": "H-MEM-PRE",
+      "role": "supporting",
+      "statement": "Every phase (4-pass streaming family discovery, in-place table/ROBDD build, and online search) executes within peak resident memory 1,040,936 B = 2^19.9894 <= 2^20 B with ZERO memory exemptions and ZERO code deduplication across (list, batch) texts; advice is < 2^13 B.",
+      "scope": "Peak resident memory metric (memory_log2_bytes = 20.0) across all offline and online phases (proof.md Section 14).",
+      "extrapolation": "Exact byte table computed by experiments/lowm.py memory() counting every W6 text, every compiled U/F_pre/transpose kernel, 174 CV-plane words, 236 peak live scratch words, 224 rep-buffer words, all lookup tables, and a 2,048 B code margin.",
+      "evidence_ids": [
+        "proof:468-503",
+        "proof:613-646"
+      ],
+      "limitations": "Memory is reported against the 2^20 B threshold (no scalar penalty when memory_log2_bytes <= 20.0); offline advice search time is charged separately in H4."
+    }
+  ]
 }
