@@ -1,29 +1,29 @@
 {
+  "schema_version": 1,
   "experiments": [
     {
-      "event": {
-        "expected_hex": "0000000000000000000000000000000000000000000000000000000000000000",
-        "kind": "digest-xor-mask",
-        "mask_hex": "ff0f000000000000000000000000000000000000000000000000000000000000"
-      },
-      "hypothesis": "The emitted programs reproduce the declared hashes, implement the checked chain and controller paths, and return pairs satisfying the declared projected event.",
       "id": "exact-controller",
       "kind": "python-message-pairs-v1",
-      "program": "experiments/compact.py",
-      "scope": "Regenerate the r6 step and controller, check all hashes and packed-field boundaries, execute scalar equivalence and every controller path including the all-no-DP charged-limit halt, then return 12-bit projected pairs."
+      "program": "experiments/verify_r6.py",
+      "scope": "Re-derive the 24,865-op 11-bit step, 15-OR prefilter, and 1,079-word native8 controller, check all hashes and boundaries, verify scalar evalF and 2-step chaining vs FIPS 202 sha3-256-r6, exercise all 5 slot positions, abort/refusal paths, and remaining=3 limit HALT, then return 12-bit projected 271-byte collision pairs.",
+      "hypothesis": "The emitted programs reproduce all declared hashes and byte counts, implement exact FIPS 202 sha3-256-r6 on the 2-block embedding, and satisfy every checked controller path and projected collision event.",
+      "event": {
+        "kind": "digest-xor-mask",
+        "mask_hex": "ff0f000000000000000000000000000000000000000000000000000000000000",
+        "expected_hex": "0000000000000000000000000000000000000000000000000000000000000000"
+      }
     },
     {
-      "event": {
-        "expected_hex": "0000000000000000000000000000000000000000000000000000000000000000",
-        "kind": "digest-xor-mask",
-        "mask_hex": "ff0f000000000000000000000000000000000000000000000000000000000000"
-      },
-      "hypothesis": "The comparator-F union lower bound is arithmetically at least 0.39 under the stated aggregate H1 premise.",
       "id": "success-certificate",
       "kind": "python-message-pairs-v1",
-      "program": "experiments/compact.py",
-      "scope": "Recompute Appendix A at 200-digit precision, check every outward interval and the adjacent-grid straddle, while rerunning the exact emitters and path checks."
+      "program": "experiments/verify_r6.py",
+      "scope": "Recompute the full 200-digit outward-rounded Appendix A certificate (all 14 preconditions, P_F >= 0.39, and adjacent Tb-2^90 grid point < 0.39) while rerunning all step/controller emitter and VM path checks.",
+      "hypothesis": "The comparator-F union lower bound is arithmetically at least 0.39 under the declared aggregate H1 premise.",
+      "event": {
+        "kind": "digest-xor-mask",
+        "mask_hex": "ff0f000000000000000000000000000000000000000000000000000000000000",
+        "expected_hex": "0000000000000000000000000000000000000000000000000000000000000000"
+      }
     }
-  ],
-  "schema_version": 1
+  ]
 }
