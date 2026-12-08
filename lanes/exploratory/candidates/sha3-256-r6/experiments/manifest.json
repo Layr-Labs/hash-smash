@@ -1,29 +1,29 @@
 {
+  "schema_version": 1,
   "experiments": [
     {
-      "event": {
-        "expected_hex": "0000000000000000000000000000000000000000000000000000000000000000",
-        "kind": "digest-xor-mask",
-        "mask_hex": "ff0f000000000000000000000000000000000000000000000000000000000000"
-      },
-      "hypothesis": "The emitted programs reproduce the declared hashes, implement the checked chain and controller paths, and return pairs satisfying the declared projected event.",
       "id": "exact-controller",
       "kind": "python-message-pairs-v1",
-      "program": "experiments/compact.py",
-      "scope": "Regenerate the r6 step and controller, check all hashes and packed-field boundaries, execute scalar equivalence and every controller path including the all-no-DP charged-limit halt, then return 12-bit projected pairs."
+      "program": "experiments/verify_r6.py",
+      "scope": "Re-derive and truth-table-verify all 1,024 pinned_chi5 and 32 r5_chi4 entries, re-emit the 24865-op 11-bit step, 15-OR prefilter, and 1122-word native8 controller, check byte-exact SHA-256 hashes and field boundaries, verify scalar evalF, output_message materialization, and 1,024/1,024 bit-sliced lanes vs FIPS 202 sha3-256-r6, exercise all 5 slot positions, H1_ABORT, replay refusal, remaining=3 limit HALT, and two direct full-replay success runs (len_a>len_b and len_b>len_a), then return 256/256 distinct 12-bit projected 271-byte collision pairs.",
+      "hypothesis": "The emitted programs match all declared hashes and byte counts, implement exact FIPS 202 sha3-256-r6 on the 2-block embedding, pass all controller/replay checks, and satisfy the 12-bit projected collision event.",
+      "event": {
+        "kind": "digest-xor-mask",
+        "mask_hex": "ff0f000000000000000000000000000000000000000000000000000000000000",
+        "expected_hex": "0000000000000000000000000000000000000000000000000000000000000000"
+      }
     },
     {
-      "event": {
-        "expected_hex": "0000000000000000000000000000000000000000000000000000000000000000",
-        "kind": "digest-xor-mask",
-        "mask_hex": "ff0f000000000000000000000000000000000000000000000000000000000000"
-      },
-      "hypothesis": "The comparator-F union lower bound is arithmetically at least 0.39 under the stated aggregate H1 premise.",
       "id": "success-certificate",
       "kind": "python-message-pairs-v1",
-      "program": "experiments/compact.py",
-      "scope": "Recompute Appendix A at 200-digit precision, check every outward interval and the adjacent-grid straddle, while rerunning the exact emitters and path checks."
+      "program": "experiments/verify_r6.py",
+      "scope": "Recompute the full 200-digit outward-rounded Appendix A certificate (all 14 preconditions, P_F >= 0.39, and preceding Tb-2^90 grid point < 0.39) while rerunning all step/controller emitter, 1,024-lane parity, and full-replay VM checks, returning 256/256 distinct 12-bit projected collision pairs.",
+      "hypothesis": "The comparator-F union lower bound is arithmetically at least 0.39 under the declared aggregate H1 premise.",
+      "event": {
+        "kind": "digest-xor-mask",
+        "mask_hex": "ff0f000000000000000000000000000000000000000000000000000000000000",
+        "expected_hex": "0000000000000000000000000000000000000000000000000000000000000000"
+      }
     }
-  ],
-  "schema_version": 1
+  ]
 }
