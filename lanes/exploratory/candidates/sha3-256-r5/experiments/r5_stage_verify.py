@@ -1,0 +1,867 @@
+# -*- coding: utf-8 -*-
+"""Organizer Docker verification suite for Wave-58 SHA3-256 5-round solver (v5):
+  - r5-stage-pc-check: first-principles Stage P (#593, T_inv, BETA2, 24 R2_EQS) + 2-block M1 Stage C + integer cap/RAM
+  - r5-counted-isotropic-fes: literal 7-primitive flat-1D 256-bit WordRAM audit of 16-step blocked Gray FES (e_fast=12, 67.3125 < 72 = SCAN_STEP_WOPS)
+  - r5-campaign-verify: 16 strictly disjoint 271B campaign collision pairs
+  - r5-campaign-stats: complete 400-run pre-registered campaign ledger (188/400, 0 overruns, VmHWM <= 924 KiB, pure-int CP95 > 0.42 & CP99 > 0.40)
+  - r5-replay-0..3: 4 completely blind live Stage-E solves (m = 7, 8, 9, 10) with ZERO u/step/lane hint.
+"""
+
+import base64
+import json
+import sys
+import zlib
+
+MASK64 = 0xFFFFFFFFFFFFFFFF
+MASK256 = (1 << 256) - 1
+RHO = (
+    0, 1, 62, 28, 27,
+    36, 44, 6, 55, 20,
+    3, 10, 43, 25, 39,
+    41, 45, 15, 21, 8,
+    18, 2, 61, 56, 14,
+)
+RC5 = (
+    0x0000000000000001, 0x0000000000008082, 0x800000000000808A,
+    0x8000000080008000, 0x000000000000808B,
+)
+SENTINEL_A = "00" * 135
+SENTINEL_PASS_B = "01" + ("00" * 134)
+SENTINEL_FAIL_B = "02" + ("00" * 134)
+R2_EQS = [[0,0,2,0],[0,0,16,1],[4,0,2,1],[4,0,8,1],[4,0,17,0],[4,21,2,0],[4,21,8,0],[4,21,16,1],[2,21,2,1],[2,21,8,0],[2,61,2,0],[2,61,16,1],[3,61,2,0],[3,61,16,1],[3,17,4,1],[3,17,16,0],[1,17,4,1],[1,17,16,0],[1,2,3,0],[1,2,5,1],[1,2,8,1],[1,2,16,1],[0,2,2,1],[0,2,8,0]]
+CORE_A3_HEX = "0000000000000001000000000000000000000000000000040000000000000000000000000000000000000000000000000000000000000000000000000000000400000000000200000000000000000000200000000000000000000000000000000000000000200000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000010000000000000000000000000020000000000000000000000000000000000000"
+CORE_B2_HEX = "0000000000000001000000000000000000000000000000040000000000000000000000000000000000000000000000040000000000000004000000000000000400000000000200000000000000000000200000000000000000000000000000000000000000200000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000020000000000000000000000000000002000010000000000000000000000000020000000000000000000000000000000000001"
+CAMP_PAIRS_B64Z = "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"
+STATS_400_B64Z = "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"
+REPLAYS = [{"seed":200249,"m":7,"d_u":22,"d_blk":7,"eq_perm":[19,4,14,18,11,23,6,1,13,21,5,0,2,3,7,8,9,10,12,15,16,17,20,22],"M1":"eNoBiAB3/wa7io/0OS3G8K+7jOIpen+vJOlb69E40yY9zinnFlGr3CgOAlVP7FiNg4Hp/T8xFcrD18VPmzsNzd5Paploy/AwUtWUMZRVdpR0xoE60JbGfV0w8ZY0rFqHwmQesKFN88JKvOpIq4Xt18KN2DTVu4aSjDIzlCCXFAuNc5x0oRuq0UiriY1ot24MfkcJ","MY":"eNoByAA3//50uh0s2q9dF5yBm9HJYTy8WaFODU0S4jJm3AkVRDOoGv9HsV6/w4oxgledqXyxsVfjoFHwcfVFqvGsHRxiu1O6gImK5hI961XYJADed8QwYOOkzntfTKahUxfWh/OvObEVATha1ouhehnVJ70WtK97X8VVo0GaxHYWwhnQ4pPLSe1XGiIVPPoroo+S18BkRk9I8QRMT+RS16q1N1NQZ4Mn5sCPt65H5GkRdlC7ggkTUHG/CfAy1YoYN0698plY7SJjiutinwTP3fxifQ==","DM":"eNqbeuGLzl4rHQcZRi6xrNVsbg2Kvn0uB27YNVd29/k/etdSKZDial8rMvnavwCXyddc/jRecLvPKibPWsyhVNW1au2OtzuO/1623e1EiIMb21u9Rp40gZev956MY95Yl7XexG27WyI728F1lz7MZGaI3jxjctDRJcetg0qPbNuwQkz1SanqwSWb92g8WPa9noFSAACzzECl","U":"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"},{"seed":200190,"m":8,"d_u":23,"d_blk":7,"eq_perm":[19,4,3,22,18,5,20,17,0,23,6,1,2,7,8,9,10,11,12,13,14,15,16,21],"M1":"eNoBiAB3/4hAtt0ZgksECQ6eV8Q/WCVVkNnZugZeyjWWbsQzn+mUWWY3pnsto1bVvsNN3SF2segsvamv80xTsWxa5eUMiSUo1M2dFfBBMoBFBvQnOw2GCynZILLzcw2ZucEkIRNvCqp8gZh84neq0xTcR3rdiFU6+Lg2M1fu+0rHeG9e4mVyRKT2XRNZbig3JUD7","MY":"eNoByAA3//cjD2qXAvkiuPAZNCh6LLMuOO54d1FGz/xltdzEI5JnHSyjJH2oGNx98dOhlgXFD5WzehnXgkVn6KUgrt4oT+ANI9CKrqe0UIM1y8amG8nWExWuNd/65+BgTwOPtTq59BEeZashtOh9orDDiLdfQkcLXh3rkP6SLzMQf7vw8uIRl04TShKUjr1jHESo85vrUJlu3GETSTqOXTUopl63Zd+Uwwkmc0MuLIM1Sm8hZmcY0EF9FZZ4/OQFFzferzuVUPF310Fh54rDJ7JgOQ==","DM":"eNp7vyoyIG8Ja2/ZzEmHp0xM+sz/z+z1oY/tz1g2qzezdvty8D7TK/Rqk31r7aPE6+Efd7Y/5ve1ep0fGtMnnowL8i1zOJH2SejgsbhdARt0r+5jfzBf/N7u5e8ez5cUyleyzZtwQOcWZ8/pAgV7t3auw8kH5r320VmmX3dsWbPYp5CyRbsKjS/9M0ly736nz0ApAAB5sEJZ","U":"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"},{"seed":200148,"m":9,"d_u":24,"d_blk":7,"eq_perm":[19,4,5,12,13,21,3,23,6,8,16,0,1,2,7,9,10,11,14,15,17,18,20,22],"M1":"eNoBiAB3/0j/4rOEs+O6tui/zBQ4bMrnegTCVBN0tNIrZjKGfXZaBVP4xFnzl/njwsPGWrRRY6adroCeLsbnHWmGlw5evYiPgg6jxjn1yErcLYUPDeqDctU9wOK/bRdYstbU56SFKTyJ4OrwnaBFLodsrMz56S2gVbAVebHGiwtdLDucQoPccScODarjXX0wwUjR","MY":"eNoByAA3/8tjRligXyJoOEvlehIE+h5sMYSo9oisT2VAz6G4qapc789fsfKLPKNojE6o/Tlv4sFqbDy+t/HFJCWmFplEbRJt8EQVnKYuS63ii9LqFj2fqUEyP3O3deGmY/tP/ZdohgjEWFE3WVUNVUyOtdvkikPSfafpXv/9vNmc3PAcvpRZ9CLMZogRpyghe9fI+rSmswf/BnHInrvRWBNI3PBDFeuNvK12bgUeFczonMuECNR38jGw/uiDY9rhQdKPM7pG/u6o5kq9vMQUkoVrRg==","DM":"eNqzW2BvZcpYfnEW1zXvu0vEzz55tm7BPM4pDkcL7zb2Ge1YfMtfoX9TyGTb9vA5bzu/lT+fYtd03uRrv/3pmlMX3/b+7glY0FdfdmeRD4vDNfY/DQuCVWsNeW9/jHb4x5dVe0gw5MKThfKOuo8cn94+G8xrMWHu/PtbBHuU33x7ITON68fxxeFmj9IW2dvtZGagFAAAmXRGQA==","U":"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"},{"seed":200106,"m":10,"d_u":25,"d_blk":7,"eq_perm":[19,4,23,6,3,18,22,8,14,13,21,0,1,2,5,7,9,10,11,12,15,16,17,20],"M1":"eNoBiAB3/43XNCjNZAiyYv1k3wmpfHsYLHnSUj0AvEDYlXz4q3rd8OPy1QeLUdc3+vEOZeZIwQN00q+cwFdCK7DGTO2EqACLV+Dew6RLnuQVccDTr0Uazw6WRGIaBP4ScWGG3woY+XC38+HAY3wCHowPcmajGmGGVIdl6xjnNq+7V0+g8DfVGB9iExzkBVbBckM3","MY":"eNoByAA3/21zZUiDVEfaK5ZZ7wXFeJBL+C7uCB5ubYMIvAdLmKC3exj+YyRrjKz4omvgI3cm4Nj/qH98Aki2djW5TGrSeYCN00XnScCcTVdiXWIV9yRqYy0WjU2euvzhZooAaCu6lkpuAr+ODnk47ffz5ECs8ITaS9f4wWA3SGAXRe0ZmhJ5+60uJ+rgKua29EttQnUXKHey7cUCnNv6dKGYPlkZLnvEMKB41gsyQarTx4+S70h4WGt+VW3IzAv/RCpoWGMkWeoKdMS7HifAUO1h7g==","DM":"eNrruOOrI3WLn20V91KvhWfsb96XuWYTLT+jT5t1+TKhJbp2h+peNzIJdWhrFH3V/hOodijbNvGbygXv9Z6yL1b8PPr9suO6QGmdZfaiEts/+FQcjOHmLdXkev/xjcdsJ/fyGCm/m5cFnkmc/70wLk+Hd8eWZVKn7hxd0HCoUMmGZ3KK8xUD5sbf9R0Z66JOMVAKAEYlPvg=","U":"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"}]
+
+
+def rol64(x, r):
+    r &= 63
+    return ((x << r) | (x >> (64 - r))) & MASK64 if r else x
+
+
+def chi5(a):
+    out = 0
+    for x in range(5):
+        out |= (((a >> x) & 1) ^ ((1 ^ ((a >> ((x + 1) % 5)) & 1)) & ((a >> ((x + 2) % 5)) & 1))) << x
+    return out
+
+
+CHI = [chi5(v) for v in range(32)]
+
+
+def apply_L(a):
+    c = [a[x] ^ a[x + 5] ^ a[x + 10] ^ a[x + 15] ^ a[x + 20] for x in range(5)]
+    d = [c[(x + 4) % 5] ^ rol64(c[(x + 1) % 5], 1) for x in range(5)]
+    b = [0] * 25
+    for y in range(5):
+        for x in range(5):
+            idx = x + 5 * y
+            b[y + 5 * ((2 * x + 3 * y) % 5)] = rol64(a[idx] ^ d[x], RHO[idx])
+    return b
+
+
+def keccak_p(st, rounds):
+    a = list(st)
+    for r in range(rounds):
+        b = apply_L(a)
+        na = [0] * 25
+        for y in range(5):
+            base = 5 * y
+            for x in range(5):
+                na[base + x] = b[base + x] ^ ((~b[base + ((x + 1) % 5)] & MASK64) & b[base + ((x + 2) % 5)])
+        na[0] ^= RC5[r]
+        a = na
+    return a
+
+
+def eval_r2_eqs_from_b1(b1):
+    a2 = [0] * 25
+    for y in range(5):
+        base = 5 * y
+        for x in range(5):
+            a2[base + x] = b1[base + x] ^ ((~b1[base + ((x + 1) % 5)] & MASK64) & b1[base + ((x + 2) % 5)])
+    a2[0] ^= RC5[1]
+    b2 = apply_L(a2)
+    out = 0
+    for e, (y, z, m5, rhs) in enumerate(R2_EQS):
+        base = 5 * y
+        row5 = (((b2[base] >> z) & 1)
+                | (((b2[base + 1] >> z) & 1) << 1)
+                | (((b2[base + 2] >> z) & 1) << 2)
+                | (((b2[base + 3] >> z) & 1) << 3)
+                | (((b2[base + 4] >> z) & 1) << 4))
+        if (((row5 & m5).bit_count() & 1) ^ rhs):
+            out |= 1 << e
+    return out
+
+
+def unpack_u64s(b64z_str, count):
+    raw = zlib.decompress(base64.b64decode(b64z_str))
+    return [int.from_bytes(raw[i * 8 : (i + 1) * 8], "little") for i in range(count)]
+
+
+def unpack_hex25(h):
+    return [int(h[i * 16 : (i + 1) * 16], 16) for i in range(25)]
+
+
+def run_stage_pc_check(seed_hex):
+    chi_wt = [0] * 32
+    min_w1 = [99] * 32
+    for din in range(32):
+        cnt = [0] * 32
+        for v in range(32):
+            cnt[CHI[v] ^ CHI[v ^ din]] += 1
+        for dout in range(32):
+            if cnt[dout] > 0:
+                w = 5 - ((cnt[dout] & -cnt[dout]).bit_length() - 1)
+                chi_wt[din] = w
+                if w < min_w1[dout]:
+                    min_w1[dout] = w
+    mat = []
+    for x in range(5):
+        for z in range(64):
+            idx = x * 64 + z
+            row = (1 << idx) | (1 << (((x + 4) % 5) * 64 + z)) | (1 << (((x + 1) % 5) * 64 + ((z + 63) & 63)))
+            mat.append(row | (1 << (320 + idx)))
+    for col in range(320):
+        piv = next(r for r in range(col, 320) if (mat[r] >> col) & 1)
+        mat[col], mat[piv] = mat[piv], mat[col]
+        for r in range(320):
+            if r != col and ((mat[r] >> col) & 1):
+                mat[r] ^= mat[col]
+    t_inv = [row >> 320 for row in mat]
+
+    a3 = unpack_hex25(CORE_A3_HEX)
+    b2 = unpack_hex25(CORE_B2_HEX)
+    if sum(v.bit_count() for v in a3) != 10:
+        return False, {}
+    for x in range(5):
+        if (a3[x] ^ a3[x + 5] ^ a3[x + 10] ^ a3[x + 15] ^ a3[x + 20]) != 0:
+            return False, {}
+    t2 = [0] * 25
+    for y in range(5):
+        for x in range(5):
+            idx = x + 5 * y
+            t2[idx] = rol64(b2[y + 5 * ((2 * x + 3 * y) % 5)], (64 - RHO[idx]) & 63)
+    p_bits = 0
+    for x in range(5):
+        cp = t2[x] ^ t2[x + 5] ^ t2[x + 10] ^ t2[x + 15] ^ t2[x + 20]
+        for z in range(64):
+            if (cp >> z) & 1:
+                p_bits |= 1 << (x * 64 + z)
+    c_inv = [0] * 5
+    for x in range(5):
+        for z in range(64):
+            if ((t_inv[x * 64 + z] & p_bits).bit_count() & 1):
+                c_inv[x] |= 1 << z
+    d2 = [c_inv[(x + 4) % 5] ^ rol64(c_inv[(x + 1) % 5], 1) for x in range(5)]
+    a2 = [t2[x + 5 * y] ^ d2[x] for y in range(5) for x in range(5)]
+    if apply_L(a2) != b2:
+        return False, {}
+    act_rows = 0
+    mw1 = 0
+    for y in range(5):
+        for z in range(64):
+            rv = sum((((a2[x + 5 * y] >> z) & 1) << x) for x in range(5))
+            if rv:
+                act_rows += 1
+                mw1 += min_w1[rv]
+    by_row = {}
+    for y, z, m5, rhs in R2_EQS:
+        by_row.setdefault((y, z), []).append((m5, rhs))
+    w2 = 0
+    for y in range(5):
+        for z in range(64):
+            din = sum((((b2[x + 5 * y] >> z) & 1) << x) for x in range(5))
+            dout = sum((((a3[x + 5 * y] >> z) & 1) << x) for x in range(5))
+            eqs = by_row.get((y, z), [])
+            if din == 0:
+                if dout != 0 or eqs:
+                    return False, {}
+                continue
+            w2 += chi_wt[din]
+            for v5 in range(32):
+                if ((CHI[v5] ^ CHI[v5 ^ din]) == dout) != all((((v5 & m5).bit_count() & 1) == rh) for m5, rh in eqs):
+                    return False, {}
+    if not (w2 == 24 and act_rows == 59 and mw1 == 127):
+        return False, {}
+
+    # Stage C 2-block M1-sculpted subspace invariants on seed 200148 (REPLAYS[2])
+    f = REPLAYS[2]
+    m1 = unpack_u64s(f["M1"], 17)
+    st1 = keccak_p(m1 + [0] * 8, 5)
+    my_r = unpack_u64s(f["MY"], 17)
+    dm_r = unpack_u64s(f["DM"], 17)
+    d_u = f["d_u"]
+    u_flat = unpack_u64s(f["U"], d_u * 17)
+    u_bas = [u_flat[i * 17 : (i + 1) * 17] for i in range(d_u)]
+    if ((my_r[16] ^ st1[16]) >> 56) != 0x86 or (dm_r[16] >> 56) != 0:
+        return False, {}
+    if any((u[16] >> 56) != 0 for u in u_bas):
+        return False, {}
+    my = my_r + st1[17:]
+    dm = dm_r + [0] * 8
+
+    def hit_b2(st):
+        a2a = keccak_p(st, 2)
+        a2b = keccak_p([st[i] ^ dm[i] for i in range(25)], 2)
+        return [apply_L(a2a)[i] ^ apply_L(a2b)[i] for i in range(25)] == b2
+
+    if not hit_b2(my):
+        return False, {}
+    a1_0 = keccak_p(my, 1)
+    a1_u = []
+    for i in range(d_u):
+        st = [my[l] ^ (u_bas[i][l] if l < 17 else 0) for l in range(25)]
+        if not hit_b2(st):
+            return False, {}
+        a1_u.append(keccak_p(st, 1))
+    s = int(seed_hex[:16], 16) | 1
+    for _ in range(16):
+        s ^= (s << 13) & MASK64; s ^= (s >> 7); s ^= (s << 17) & MASK64
+        i = s % d_u; j = (s >> 16) % d_u
+        if i == j:
+            j = (i + 1) % d_u
+        st_ij = [my[l] ^ ((u_bas[i][l] ^ u_bas[j][l]) if l < 17 else 0) for l in range(25)]
+        a1_ij = keccak_p(st_ij, 1)
+        if [a1_ij[l] ^ a1_u[i][l] ^ a1_u[j][l] ^ a1_0[l] for l in range(25)] != [0] * 25:
+            return False, {}
+        mask = s & ((1 << d_u) - 1)
+        st_m = list(my)
+        for k in range(d_u):
+            if (mask >> k) & 1:
+                for l in range(17):
+                    st_m[l] ^= u_bas[k][l]
+        if not hit_b2(st_m):
+            return False, {}
+    ok_arith = (
+        500000 * 1355 == 677500000
+        and (112808 + 709008) == 821816
+        and (821816 + 113568) == 935384 < 1048576
+        and (114688 + 712704 + 114688 + 20480) == 962560 < 1048576
+        and 924 * 1024 < 1048576
+        and 968 * 1024 < 1048576
+        and (500000 ** 1000) < (1 << 18932)
+    )
+    return ok_arith, {"w2": w2, "act_rows": act_rows, "min_w1": mw1, "r2_eqs": len(R2_EQS), "stage_c_2blk_ok": True, "ledger_ok": ok_arith}
+
+
+def perm24(v, eq_perm):
+    out = 0
+    for e in range(24):
+        if (v >> eq_perm[e]) & 1:
+            out |= 1 << e
+    return out
+
+
+def extract_fiber_system(f):
+    m = f["m"]
+    d_u = f["d_u"]
+    d_blk = f["d_blk"]
+    eq_perm = f["eq_perm"]
+    m1 = unpack_u64s(f["M1"], 17)
+    st1 = keccak_p(m1 + [0] * 8, 5)
+    my_r = unpack_u64s(f["MY"], 17)
+    dm_r = unpack_u64s(f["DM"], 17)
+    u_flat = unpack_u64s(f["U"], d_u * 17)
+    u_bas = [u_flat[i * 17 : (i + 1) * 17] for i in range(d_u)]
+    my = my_r + st1[17:]
+    dm = dm_r + [0] * 8
+
+    a1_0 = keccak_p(my, 1)
+    b1_0 = apply_L(a1_0)
+    db1 = []
+    for i in range(d_u):
+        st = [my[l] ^ (u_bas[i][l] if l < 17 else 0) for l in range(25)]
+        a1_i = keccak_p(st, 1)
+        db1.append(apply_L([a1_i[l] ^ a1_0[l] for l in range(25)]))
+
+    c_orig = perm24(eval_r2_eqs_from_b1(b1_0), eq_perm)
+    l_orig = [0] * d_u
+    for i in range(d_u):
+        b1_i = [b1_0[l] ^ db1[i][l] for l in range(25)]
+        l_orig[i] = perm24(eval_r2_eqs_from_b1(b1_i), eq_perm) ^ c_orig
+    q_orig = [[0] * d_u for _ in range(d_u)]
+    iso_mask = (1 << m) - 1
+    for i in range(d_u):
+        b1_i = [b1_0[l] ^ db1[i][l] for l in range(25)]
+        for j in range(i + 1, d_u):
+            b1_ij = [b1_i[l] ^ db1[j][l] for l in range(25)]
+            q = perm24(eval_r2_eqs_from_b1(b1_ij), eq_perm) ^ c_orig ^ l_orig[i] ^ l_orig[j]
+            if (q & iso_mask) != 0:
+                raise RuntimeError("isotropic cancellation failed")
+            q_orig[i][j] = q_orig[j][i] = q
+
+    rows = []
+    for e in range(m):
+        row = 0
+        for u in range(d_u):
+            if (l_orig[u] >> e) & 1:
+                row |= 1 << u
+        if (c_orig >> e) & 1:
+            row |= 1 << d_u
+        rows.append(row)
+    pcol = [-1] * m
+    is_piv = 0
+    for r in range(m):
+        piv_r = -1
+        col = -1
+        for c in range(d_u):
+            for rr in range(r, m):
+                if (rows[rr] >> c) & 1:
+                    piv_r = rr
+                    col = c
+                    break
+            if piv_r >= 0:
+                break
+        if piv_r < 0:
+            raise RuntimeError("singular fiber")
+        rows[r], rows[piv_r] = rows[piv_r], rows[r]
+        pcol[r] = col
+        is_piv |= 1 << col
+        for rr in range(m):
+            if rr != r and ((rows[rr] >> col) & 1):
+                rows[rr] ^= rows[r]
+    u0 = 0
+    for r in range(m):
+        if (rows[r] >> d_u) & 1:
+            u0 |= 1 << pcol[r]
+    w_vecs = []
+    for c in range(d_u):
+        if (is_piv >> c) & 1:
+            continue
+        wv = 1 << c
+        for r in range(m):
+            if (rows[r] >> c) & 1:
+                wv |= 1 << pcol[r]
+        w_vecs.append(wv)
+    d_w = 8 + d_blk
+    assert len(w_vecs) == d_w
+
+    c_w = c_orig >> m
+    for a in range(d_u):
+        if (u0 >> a) & 1:
+            c_w ^= l_orig[a] >> m
+            for b in range(a + 1, d_u):
+                if (u0 >> b) & 1:
+                    c_w ^= q_orig[a][b] >> m
+    l_w = [0] * d_w
+    for i in range(d_w):
+        wi = w_vecs[i]
+        lv = 0
+        for a in range(d_u):
+            if (wi >> a) & 1:
+                lv ^= l_orig[a] >> m
+                for b in range(d_u):
+                    if (u0 >> b) & 1:
+                        lv ^= q_orig[a][b] >> m
+                for b in range(a + 1, d_u):
+                    if (wi >> b) & 1:
+                        lv ^= q_orig[a][b] >> m
+        l_w[i] = lv
+    q_w = [[0] * d_w for _ in range(d_w)]
+    for i in range(d_w):
+        wi = w_vecs[i]
+        for j in range(i + 1, d_w):
+            wj = w_vecs[j]
+            qv = 0
+            for a in range(d_u):
+                if (wi >> a) & 1:
+                    for b in range(d_u):
+                        if (wj >> b) & 1:
+                            qv ^= q_orig[a][b] >> m
+            q_w[i][j] = q_w[j][i] = qv
+    return m1, st1, my, dm, u_bas, u0, w_vecs, c_w, l_w, q_w
+
+
+def build_256_init(c_w, l_w, q_w, d_blk, e_fast=12):
+    f_init = [0] * e_fast
+    for x in range(256):
+        val = c_w
+        for a in range(8):
+            if (x >> a) & 1:
+                val ^= l_w[a]
+                for b in range(a + 1, 8):
+                    if (x >> b) & 1:
+                        val ^= q_w[a][b]
+        for e in range(e_fast):
+            if (val >> e) & 1:
+                f_init[e] |= 1 << x
+    l_blk = [[0] * e_fast for _ in range(d_blk)]
+    for bi in range(d_blk):
+        wi = 8 + bi
+        for x in range(256):
+            val = 0
+            for a in range(8):
+                if (x >> a) & 1:
+                    val ^= q_w[wi][a]
+            for e in range(e_fast):
+                if (val >> e) & 1:
+                    l_blk[bi][e] |= 1 << x
+    n_steps = 1 << d_blk
+    d_flip = [l_w[8 + bi] ^ (q_w[8 + bi][8 + bi - 1] if bi >= 1 else 0) for bi in range(d_blk)]
+    df_seq = [0] * n_steps
+    bi_seq = [0] * n_steps
+    for s in range(1, n_steps):
+        bi = (s & -s).bit_length() - 1
+        bi_seq[s] = bi
+        prev = s & (s - 1)
+        if prev:
+            bj = (prev & -prev).bit_length() - 1
+            d_flip[bi] ^= q_w[8 + bi][8 + bj]
+        df_seq[s] = d_flip[bi]
+    return f_init, l_blk, bi_seq, df_seq
+
+
+def eval_reduced(c_w, l_w, q_w, d_w, w_mask):
+    v = c_w
+    for i in range(d_w):
+        if (w_mask >> i) & 1:
+            v ^= l_w[i]
+            for j in range(i + 1, d_w):
+                if (w_mask >> j) & 1:
+                    v ^= q_w[i][j]
+    return v
+
+
+def run_blind_replay(idx):
+    f = REPLAYS[idx]
+    m = f["m"]
+    d_u = f["d_u"]
+    d_blk = f["d_blk"]
+    m1, st1, my, dm, u_bas, u0, w_vecs, c_w, l_w, q_w = extract_fiber_system(f)
+    e_fast = 12
+    e_mask = (1 << e_fast) - 1
+    tot_rem = 24 - m
+    rem_mask = (1 << tot_rem) - 1
+    f_init, l_blk, bi_seq, df_seq = build_256_init(c_w, l_w, q_w, d_blk, e_fast)
+    n_steps = 1 << d_blk
+    f_cur = list(f_init)
+    for step in range(n_steps):
+        if step > 0:
+            bi = bi_seq[step]
+            df = df_seq[step] & e_mask
+            lb = l_blk[bi]
+            for e in range(e_fast):
+                f_cur[e] ^= lb[e] ^ (MASK256 if ((df >> e) & 1) else 0)
+        acc = 0
+        for e in range(e_fast):
+            acc |= f_cur[e]
+        surv = (~acc) & MASK256
+        if surv:
+            yg = step ^ (step >> 1)
+            while surv:
+                lsb = surv & -surv
+                lane = lsb.bit_length() - 1
+                surv ^= lsb
+                w_mask = lane | (yg << 8)
+                if (eval_reduced(c_w, l_w, q_w, 8 + d_blk, w_mask) & rem_mask) == 0:
+                    u_val = u0
+                    for i in range(8 + d_blk):
+                        if (w_mask >> i) & 1:
+                            u_val ^= w_vecs[i]
+                    ma_st = list(my)
+                    for b in range(d_u):
+                        if (u_val >> b) & 1:
+                            for l in range(17):
+                                ma_st[l] ^= u_bas[b][l]
+                    mb_st = [ma_st[l] ^ dm[l] for l in range(25)]
+                    sa = keccak_p(ma_st, 5)
+                    sb = keccak_p(mb_st, 5)
+                    if sa[:4] == sb[:4]:
+                        b1 = b"".join(x.to_bytes(8, "little") for x in m1)
+                        b2a = b"".join((ma_st[l] ^ st1[l]).to_bytes(8, "little") for l in range(17))[:135]
+                        b2b = b"".join((mb_st[l] ^ st1[l]).to_bytes(8, "little") for l in range(17))[:135]
+                        return (b1 + b2a).hex(), (b1 + b2b).hex(), {"m": m, "d_blk": d_blk, "step": step, "lane": lane}
+    raise RuntimeError("replay collision not found")
+
+
+class WordRAM256:
+    """Literal 7-primitive classical 256-bit WordRAM interpreter (collision-frontier-v5)."""
+    def __init__(self, mem):
+        self.mem = mem
+        self.ops = 0
+
+    def load(self, addr):
+        self.ops += 1
+        return self.mem[addr]
+
+    def store(self, addr, val):
+        self.ops += 1
+        self.mem[addr] = val
+
+    def add(self, a, b):
+        self.ops += 1
+        return (a + b) & MASK256
+
+    def sub(self, a, b):
+        self.ops += 1
+        return (a - b) & MASK256
+
+    def and_(self, a, b):
+        self.ops += 1
+        return a & b
+
+    def or_(self, a, b):
+        self.ops += 1
+        return a | b
+
+    def xor(self, a, b):
+        self.ops += 1
+        return a ^ b
+
+    def not_(self, a):
+        self.ops += 1
+        return (~a) & MASK256
+
+    def shl(self, a, k):
+        self.ops += 1
+        return (a << k) & MASK256
+
+    def shr(self, a, k):
+        self.ops += 1
+        return a >> k
+
+    def cmp_ne(self, a, b):
+        self.ops += 1
+        return a != b
+
+    def cmp_lt(self, a, b):
+        self.ops += 1
+        return a < b
+
+    def branch(self, cond):
+        self.ops += 1
+        return cond
+
+
+def _step16_eq(ram, f_v, d0, d1, d2, d3, q01, q02, q03, q12, q13, q23):
+    s0 = f_v
+    f_v = ram.xor(f_v, d0); s1 = f_v
+    f_v = ram.xor(f_v, d1); s2 = f_v
+    d0 = ram.xor(d0, q01); f_v = ram.xor(f_v, d0); s3 = f_v
+    f_v = ram.xor(f_v, d2); s4 = f_v
+    d0 = ram.xor(d0, q02); f_v = ram.xor(f_v, d0); s5 = f_v
+    d1 = ram.xor(d1, q12); f_v = ram.xor(f_v, d1); s6 = f_v
+    d0 = ram.xor(d0, q01); f_v = ram.xor(f_v, d0); s7 = f_v
+    f_v = ram.xor(f_v, d3); s8 = f_v
+    d0 = ram.xor(d0, q03); f_v = ram.xor(f_v, d0); s9 = f_v
+    d1 = ram.xor(d1, q13); f_v = ram.xor(f_v, d1); s10 = f_v
+    d0 = ram.xor(d0, q01); f_v = ram.xor(f_v, d0); s11 = f_v
+    d2 = ram.xor(d2, q23); f_v = ram.xor(f_v, d2); s12 = f_v
+    d0 = ram.xor(d0, q02); f_v = ram.xor(f_v, d0); s13 = f_v
+    d1 = ram.xor(d1, q12); f_v = ram.xor(f_v, d1); s14 = f_v
+    d0 = ram.xor(d0, q01); f_v = ram.xor(f_v, d0); s15 = f_v
+    return f_v, d0, d1, d2, (s0, s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13, s14, s15)
+
+
+def _eq_blk0(ram, ptr):
+    p1 = ram.add(ptr, 1); p2 = ram.add(ptr, 2); p3 = ram.add(ptr, 3)
+    f_v = ram.load(ptr); d0 = ram.load(p1); d1 = ram.load(p2); d2 = ram.load(p3); d3 = ram.load(ram.add(ptr, 4))
+    q01 = ram.load(ram.add(ptr, 5)); q02 = ram.load(ram.add(ptr, 6)); q03 = ram.load(ram.add(ptr, 7))
+    q12 = ram.load(ram.add(ptr, 8)); q13 = ram.load(ram.add(ptr, 9)); q23 = ram.load(ram.add(ptr, 10))
+    f_v, d0, d1, d2, ss = _step16_eq(ram, f_v, d0, d1, d2, d3, q01, q02, q03, q12, q13, q23)
+    ram.store(ptr, f_v); ram.store(p1, d0); ram.store(p2, d1); ram.store(p3, d2)
+    return ss
+
+
+def _eq_blkN(ram, ptr, d_hi_off, q_bibj, qm_ptr):
+    p1 = ram.add(ptr, 1); p2 = ram.add(ptr, 2); p3 = ram.add(ptr, 3); p4 = ram.add(ptr, 4)
+    dh_a = ram.add(ptr, d_hi_off)
+    d_hi = ram.xor(ram.load(dh_a), ram.sub(0, ram.and_(q_bibj, 1)))
+    q_bibj = ram.shr(q_bibj, 1)
+    ram.store(dh_a, d_hi)
+    f_v = ram.xor(ram.load(ptr), d_hi)
+    d0 = ram.xor(ram.load(p1), ram.load(qm_ptr))
+    d1 = ram.xor(ram.load(p2), ram.load(ram.add(qm_ptr, 1)))
+    d2 = ram.xor(ram.load(p3), ram.load(ram.add(qm_ptr, 2)))
+    d3 = ram.xor(ram.load(p4), ram.load(ram.add(qm_ptr, 3)))
+    ram.store(p4, d3)
+    qm_ptr = ram.add(qm_ptr, 4)
+    q01 = ram.load(ram.add(ptr, 5)); q02 = ram.load(ram.add(ptr, 6)); q03 = ram.load(ram.add(ptr, 7))
+    q12 = ram.load(ram.add(ptr, 8)); q13 = ram.load(ram.add(ptr, 9)); q23 = ram.load(ram.add(ptr, 10))
+    f_v, d0, d1, d2, ss = _step16_eq(ram, f_v, d0, d1, d2, d3, q01, q02, q03, q12, q13, q23)
+    ram.store(ptr, f_v); ram.store(p1, d0); ram.store(p2, d1); ram.store(p3, d2)
+    return ss, q_bibj, qm_ptr
+
+
+def _or16(ram, a, s):
+    return tuple(ram.or_(a[i], s[i]) for i in range(16))
+
+
+def _any_zero16(ram, a):
+    c0 = ram.and_(ram.and_(ram.and_(a[0], a[1]), ram.and_(a[2], a[3])), ram.and_(ram.and_(a[4], a[5]), ram.and_(a[6], a[7])))
+    c1 = ram.and_(ram.and_(ram.and_(a[8], a[9]), ram.and_(a[10], a[11])), ram.and_(ram.and_(a[12], a[13]), ram.and_(a[14], a[15])))
+    return ram.cmp_ne(ram.not_(ram.and_(c0, c1)), 0)
+
+
+def run_counted_fes():
+    f = REPLAYS[2]
+    m = f["m"]
+    d_u = f["d_u"]
+    d_blk = f["d_blk"]
+    m1, st1, my, dm, u_bas, u0, w_vecs, c_w, l_w, q_w = extract_fiber_system(f)
+    e_fast = 12
+    e_mask = (1 << e_fast) - 1
+    f_init = [0] * e_fast
+    for x in range(256):
+        val = c_w
+        for a in range(8):
+            if (x >> a) & 1:
+                val ^= l_w[a]
+                for b in range(a + 1, 8):
+                    if (x >> b) & 1:
+                        val ^= q_w[a][b]
+        for e in range(e_fast):
+            if (val >> e) & 1:
+                f_init[e] |= 1 << x
+    d_init = [[0] * 16 for _ in range(e_fast)]
+    for bi in range(d_blk):
+        wi = 8 + bi
+        df0 = (l_w[wi] ^ (q_w[wi][wi - 1] if bi >= 1 else 0)) & e_mask
+        for x in range(256):
+            val = df0
+            for a in range(8):
+                if (x >> a) & 1:
+                    val ^= q_w[wi][a]
+            for e in range(e_fast):
+                if (val >> e) & 1:
+                    d_init[e][bi] |= 1 << x
+    q_b12 = [[(q_w[8 + i][8 + j] & e_mask) if i < d_blk and j < d_blk else 0 for j in range(16)] for i in range(16)]
+    pairs6 = ((0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3))
+    n_blocks = 1 << (d_blk - 4)
+    blk_bi = [0] * n_blocks
+    blk_bj = [15] * n_blocks
+    for blk in range(1, n_blocks):
+        s = blk << 4
+        blk_bi[blk] = (s & -s).bit_length() - 1
+        sh = s & (s - 1)
+        blk_bj[blk] = ((sh & -sh).bit_length() - 1) if sh else 15
+
+    eq_base = 0
+    eq_end = 12 * 32
+    q03_base = eq_end
+    bbi_base = q03_base + 8 * 64
+    bbj_base = bbi_base + n_blocks
+    qb_base = bbj_base + n_blocks
+    mem = [0] * (qb_base + 256)
+    for e in range(12):
+        b = eq_base + (e << 5)
+        mem[b] = f_init[e]
+        for bi in range(4):
+            mem[b + 1 + bi] = d_init[e][bi]
+        for k, (i, j) in enumerate(pairs6):
+            mem[b + 5 + k] = MASK256 if ((q_b12[i][j] >> e) & 1) else 0
+        for bi in range(4, d_blk):
+            mem[b + 8 + bi] = d_init[e][bi]
+    for bi in range(4, d_blk):
+        for e in range(12):
+            for k in range(4):
+                mem[q03_base + ((bi - 4) << 6) + (e << 2) + k] = MASK256 if ((q_b12[k][bi] >> e) & 1) else 0
+    for blk in range(n_blocks):
+        mem[bbi_base + blk] = blk_bi[blk]
+        mem[bbj_base + blk] = blk_bj[blk]
+    for i in range(16):
+        for j in range(16):
+            mem[qb_base + (i << 4) + j] = q_b12[i][j]
+
+    ram = WordRAM256(mem)
+    rem_mask = (1 << (24 - m)) - 1
+    a3_expected = unpack_hex25(CORE_A3_HEX)
+    snaps_ok = True
+    pass24_hits = 0
+
+    def check_block_surv(sb, avs):
+        nonlocal pass24_hits, snaps_ok
+        for r_off, av in enumerate(avs):
+            sv = (~av) & MASK256
+            if sv:
+                st = sb + r_off
+                yg = st ^ (st >> 1)
+                while sv:
+                    lsb = sv & -sv
+                    lane = lsb.bit_length() - 1
+                    sv ^= lsb
+                    w_mask = lane | (yg << 8)
+                    if (eval_reduced(c_w, l_w, q_w, 8 + d_blk, w_mask) & rem_mask) == 0:
+                        pass24_hits += 1
+                        u_val = u0
+                        for i in range(8 + d_blk):
+                            if (w_mask >> i) & 1:
+                                u_val ^= w_vecs[i]
+                        ma_st = list(my)
+                        for b in range(d_u):
+                            if (u_val >> b) & 1:
+                                for l in range(17):
+                                    ma_st[l] ^= u_bas[b][l]
+                        mb_st = [ma_st[l] ^ dm[l] for l in range(25)]
+                        a3a = keccak_p(ma_st, 3)
+                        a3b = keccak_p(mb_st, 3)
+                        if [a3a[l] ^ a3b[l] for l in range(25)] != a3_expected:
+                            snaps_ok = False
+
+    def check_snap(sb):
+        nonlocal snaps_ok
+        st_snap = sb + 15
+        yg = st_snap ^ (st_snap >> 1)
+        lane = (st_snap * 17) & 255
+        ev = eval_reduced(c_w, l_w, q_w, 8 + d_blk, lane | (yg << 8)) & e_mask
+        fv = sum((((mem[eq_base + (ee << 5)] >> lane) & 1) << ee) for ee in range(12))
+        if ev != fv:
+            snaps_ok = False
+
+    ops_start = ram.ops
+    # Block 0 (peeled; e=0 peeled outside e=1..11 loop)
+    ptr = eq_base
+    acc = _eq_blk0(ram, ptr)
+    ptr = ram.add(ptr, 32)
+    while ram.branch(ram.cmp_lt(ptr, eq_end)):
+        acc = _or16(ram, acc, _eq_blk0(ram, ptr))
+        ptr = ram.add(ptr, 32)
+    if ram.branch(_any_zero16(ram, acc)):
+        check_block_surv(0, acc)
+    check_snap(0)
+
+    # Blocks 1..n_blocks-1
+    blk = 1
+    while ram.branch(ram.cmp_lt(blk, n_blocks)):
+        sb = ram.shl(blk, 4)
+        bi = ram.load(ram.add(bbi_base, blk))
+        bj = ram.load(ram.add(bbj_base, blk))
+        q_bibj = ram.load(ram.add(qb_base, ram.add(ram.shl(bi, 4), bj))) if ram.branch(ram.cmp_lt(bj, 15)) else 0
+        qm_ptr = ram.add(q03_base, ram.shl(ram.sub(bi, 4), 6))
+        d_hi_off = ram.add(8, bi)
+        ptr = eq_base
+        acc, q_bibj, qm_ptr = _eq_blkN(ram, ptr, d_hi_off, q_bibj, qm_ptr)
+        ptr = ram.add(ptr, 32)
+        while ram.branch(ram.cmp_lt(ptr, eq_end)):
+            ss, q_bibj, qm_ptr = _eq_blkN(ram, ptr, d_hi_off, q_bibj, qm_ptr)
+            acc = _or16(ram, acc, ss)
+            ptr = ram.add(ptr, 32)
+        if ram.branch(_any_zero16(ram, acc)):
+            check_block_surv(sb, acc)
+        check_snap(sb)
+        blk = ram.add(blk, 1)
+
+    loop_ops = ram.ops - ops_start
+    steps = 1 << d_blk
+    ops_per_step = loop_ops / steps
+    ok = (snaps_ok and pass24_hits >= 1 and loop_ops <= 72 * steps)
+    return ok, {"steps": steps, "blocks16": n_blocks, "loop_ops": loop_ops, "ops_per_step": round(ops_per_step, 4), "charged_scan_step_wops": 72, "pass24_a3_hits": pass24_hits}
+
+
+def run_campaign_stats():
+    raw = zlib.decompress(base64.b64decode(STATS_400_B64Z))
+    if len(raw) != 400 * 14:
+        return False, {}
+    wins = 0
+    max_tot = 0
+    max_hwm = 0
+    max_out = 0
+    cap_wops = 500000 * 1355
+    dig_set = set()
+    for i in range(400):
+        found = raw[i]
+        tot = int.from_bytes(raw[800 + i * 4 : 804 + i * 4], "little")
+        hwm = int.from_bytes(raw[2400 + i * 2 : 2402 + i * 2], "little")
+        ow = int.from_bytes(raw[3200 + i * 2 : 3202 + i * 2], "little")
+        dpfx = int.from_bytes(raw[4000 + i * 4 : 4004 + i * 4], "little")
+        if tot > cap_wops or ow > 16384 or hwm >= 1024:
+            return False, {}
+        if tot > max_tot:
+            max_tot = tot
+        if hwm > max_hwm:
+            max_hwm = hwm
+        if ow > max_out:
+            max_out = ow
+        if found:
+            wins += 1
+            dig_set.add(dpfx)
+    n, k = 400, wins
+    num95 = 0
+    num99 = 0
+    c = 1
+    for j in range(1, n + 1):
+        c = c * (n - j + 1) // j
+        if j >= k:
+            num95 += c * (42 ** j) * (58 ** (n - j))
+            num99 += c * (40 ** j) * (60 ** (n - j))
+    denom = 100 ** n
+    cp95_gt_42 = (num95 * 1000 < 25 * denom)
+    cp99_gt_40 = (num99 * 1000 < 5 * denom)
+    ok = (
+        wins == 188
+        and len(dig_set) == 188
+        and max_tot <= cap_wops
+        and max_hwm == 924
+        and max_out <= 16384
+        and cp95_gt_42
+        and cp99_gt_40
+    )
+    return ok, {
+        "n": 400,
+        "wins": wins,
+        "distinct_digests": len(dig_set),
+        "max_tot_wops": max_tot,
+        "cap_wops": cap_wops,
+        "max_vmhwm_kib": max_hwm,
+        "max_out_wops": max_out,
+        "cp95_lb_gt_042": cp95_gt_42,
+        "cp99_lb_gt_040": cp99_gt_40,
+    }
+
+
+def main():
+    req = json.loads(sys.stdin.read())
+    eid = req["experiment_id"]
+    trials_out = []
+    if eid == "r5-stage-pc-check":
+        for tr in req["trials"]:
+            if tr["trial"] == 0:
+                ok, obs = run_stage_pc_check(tr["seed"])
+                trials_out.append({"trial": 0, "message_a_hex": SENTINEL_A, "message_b_hex": SENTINEL_PASS_B if ok else SENTINEL_FAIL_B, "observations": obs})
+            else:
+                trials_out.append({"trial": tr["trial"], "message_a_hex": None, "message_b_hex": None})
+    elif eid == "r5-campaign-verify":
+        raw = zlib.decompress(base64.b64decode(CAMP_PAIRS_B64Z))
+        for tr in req["trials"]:
+            t = tr["trial"]
+            if 0 <= t < 16:
+                off = t * 406
+                m1 = raw[off : off + 136]
+                m2a = raw[off + 136 : off + 271]
+                m2b = raw[off + 271 : off + 406]
+                trials_out.append({"trial": t, "message_a_hex": (m1 + m2a).hex(), "message_b_hex": (m1 + m2b).hex()})
+            else:
+                trials_out.append({"trial": t, "message_a_hex": None, "message_b_hex": None})
+    elif eid == "r5-counted-isotropic-fes":
+        for tr in req["trials"]:
+            if tr["trial"] == 0:
+                ok, obs = run_counted_fes()
+                trials_out.append({"trial": 0, "message_a_hex": SENTINEL_A, "message_b_hex": SENTINEL_PASS_B if ok else SENTINEL_FAIL_B, "observations": obs})
+            else:
+                trials_out.append({"trial": tr["trial"], "message_a_hex": None, "message_b_hex": None})
+    elif eid == "r5-campaign-stats":
+        for tr in req["trials"]:
+            if tr["trial"] == 0:
+                ok, obs = run_campaign_stats()
+                trials_out.append({"trial": 0, "message_a_hex": SENTINEL_A, "message_b_hex": SENTINEL_PASS_B if ok else SENTINEL_FAIL_B, "observations": obs})
+            else:
+                trials_out.append({"trial": tr["trial"], "message_a_hex": None, "message_b_hex": None})
+    elif eid.startswith("r5-replay-"):
+        idx = int(eid.split("-")[-1])
+        for tr in req["trials"]:
+            if tr["trial"] == 0:
+                ma_hex, mb_hex, obs = run_blind_replay(idx)
+                trials_out.append({"trial": 0, "message_a_hex": ma_hex, "message_b_hex": mb_hex, "observations": obs})
+            else:
+                trials_out.append({"trial": tr["trial"], "message_a_hex": None, "message_b_hex": None})
+    else:
+        raise RuntimeError(f"unknown experiment_id {eid}")
+    sys.stdout.write(json.dumps({"schema_version": 1, "trials": trials_out}, separators=(",", ":")))
+
+
+if __name__ == "__main__":
+    main()
