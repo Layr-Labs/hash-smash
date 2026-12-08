@@ -1,68 +1,67 @@
 {
+  "schema_version": 3,
+  "lane": "exploratory",
+  "submission_state": "ready",
+  "target_profile": "sha3-256-r6-prefix-v1",
+  "rounds": 6,
   "attack_class": "ordinary-collision",
   "baseline_improved": "sha3-256-r6-nominal-v2",
   "certificate_manifest": "certificates/manifest.json",
-  "claim": {
-    "memory_log2_bytes": 20,
-    "nonuniform_advice_log2_bytes": 0,
-    "preprocessing_log2": 37,
-    "success_probability": 0.39,
-    "time_log2": 124.03079,
-    "time_unit": "target-compressions"
-  },
   "experiment_manifest": "experiments/manifest.json",
+  "claim": {
+    "time_unit": "target-compressions",
+    "time_log2": 123.93526,
+    "memory_log2_bytes": 20,
+    "success_probability": 0.39,
+    "preprocessing_log2": 35,
+    "nonuniform_advice_log2_bytes": 0
+  },
   "heuristics": [
     {
+      "id": "H1-random-function-model",
+      "role": "score-critical",
+      "statement": "H1 is one premise. Let A_g be this bounded attempt on the fixed deterministic walk g. In the real algorithm's probability space, only the fresh uniform word rho is random. Let F be a uniformly random function on 256-bit values, independent of rho, and let P_F = Pr_(rho,F)[A_F succeeds] for the same attempt with each g evaluation replaced by lazy sampling from F. H1 asserts only the aggregate comparison Pr_rho[A_g succeeds] >= P_F. Section 6 and Appendix A prove P_F >= 0.39 arithmetically at 200-digit outward precision. The following clauses are properties of comparator F used by that proof, not additional premises about g: outputs at distinct fresh inputs are uniform and independent; its iterates have the random-mapping first-collision law; a fresh output satisfies the exact distinguished-point predicate (y >> 145) == 0 with probability 2^-111 independently of prior collision bookkeeping; and after any lazy-sampling history, a fresh input maps to any fixed earlier output with probability 2^-256. H1 assigns no per-history conditional probability to deterministic g.",
+      "scope": "Fixed 2-block r6 walk g, U=134000 trails, exact power-of-2 DP threshold DT=1024 (theta=2^-111), LRC=28168210457551438962440738900540000, L=256 lanes, at most 256*Tb evaluations.",
       "evidence_ids": [
         "experiment:success-certificate",
         "experiment:exact-controller",
-        "proof:1-8"
+        "proof:112-257"
       ],
-      "extrapolation": "van Oorschot-Wiener 1999, the common generic-track premise, separation and priced sensitivity in proof Section 6, plus exact-program consistency checks.",
-      "id": "H1-random-function-model",
-      "limitations": "Experiments do not reach birthday scale; circuit, memory and comparator-F arithmetic do not depend on H1.",
-      "role": "score-critical",
-      "scope": "The fixed r6 chain, 93000 trails, exact DP threshold, replay cap, 256 lanes and at most 256*Tb evaluations.",
-      "statement": "H1 is one premise. Let A_g be this bounded attempt on the fixed deterministic walk g. In the real algorithm's probability space, only the fresh uniform word r is random. Let F be a uniformly random function on 256-bit values, independent of r, and let P_F = Pr_(r,F)[A_F succeeds] for the same attempt with each g evaluation replaced by lazy sampling from F. H1 asserts only the aggregate comparison Pr_r[A_g succeeds] >= P_F. Appendix A proves P_F >= 0.39. The following clauses are properties of comparator F used by that proof, not additional premises about g: outputs at distinct fresh inputs are uniform and independent; its iterates have the random-mapping first-collision law; a fresh output satisfies the exact distinguished-point predicate with its stated probability independently of prior collision bookkeeping; and after any lazy-sampling history, a fresh input maps to any fixed earlier output with probability 2^-256. H1 assigns no per-history conditional probability to deterministic g because the history determines r and hence all later g outputs. The aggregate success comparison is the only heuristic step."
+      "extrapolation": "van Oorschot-Wiener (1999, DOI 10.1007/PL00003816), standard generic-track premise, algebraic separation and priced hazard-deficit sensitivity in proof Section 6.4 (alpha=0.99/0.95/0.90), plus exact-program consistency checks.",
+      "limitations": "Experiments do not reach birthday scale and check 12-bit projected collisions rather than full collisions; circuit bit-exactness, memory ledgers, and comparator-F arithmetic do not depend on H1."
     },
     {
-      "evidence_ids": [
-        "experiment:exact-controller",
-        "proof:3-5"
-      ],
-      "extrapolation": "Quantified in proof Section 3.6: treating every register as ordinary addressed memory gives N_RAM <= 4N, time_log2 <= 126.03078049432722768333238447219848535196858074202785068448764872884781934528590480716757425419022710111845841849412729159392602964492863756241406596605809174039714498988013100445183560172825922304073, and unchanged memory.",
       "id": "H_reg",
-      "limitations": "Under the alternative ordinary-memory reading, every emitted non-PERM instruction has at most three register accesses and PERM adds at most 3C state accesses. Thus N_RAM <= 4N, time_log2 rises by at most 2.00000 to 126.03078049432722768333238447219848535196858074202785068448764872884781934528590480716757425419022710111845841849412729159392602964492863756241406596605809174039714498988013100445183560172825922304073, and memory is unchanged.",
       "role": "supporting",
-      "scope": "The register file used by the straight-line program and the search; it affects the time and memory ledgers only, not the success bound.",
-      "statement": "Machine convention: the 256-bit word RAM of collision-frontier-v5 with a declared file of 1940 registers of 256 bits (1929 used by the straight line; the search state begins at register 1929; handler temporaries reuse dead straight-line registers above 255). An operation on register operands costs one word operation, with no load or store; every load and store of the other code is a charged word operation (proof Sections 3.6 and 4). The 62080 bytes of the file are counted as memory. The cost model fixes no register count."
-    },
-    {
+      "statement": "Declared machine convention under collision-frontier-v5 (which fixes no register count): a 256-bit word RAM with 1,940 registers (0..1924 straight-line step, 1925..1939 persistent search state; dead registers >=256 reused by handlers). Register operations cost 1 word-op without load/store; all controller LOAD/STORE are explicitly charged; all 62,080 register-file bytes are counted in online memory.",
+      "scope": "Register file of step and controller; affects time and memory ledgers only, not success probability.",
       "evidence_ids": [
         "experiment:exact-controller",
-        "proof:3-5"
+        "proof:31-111"
       ],
-      "extrapolation": "None statistical: a declared convention. Executed checks parse both encodings in software to validate the program and measured byte counts.",
+      "extrapolation": "Quantified in proof Section 3.6: charging every register access as addressed memory gives N_RAM <= 4N (time_log2 <= 125.93526) with unchanged memory.",
+      "limitations": "Alternative ordinary-memory reading adds at most +2.00000 bits to time_log2 with unchanged memory."
+    },
+    {
       "id": "H_code",
-      "limitations": "A requirement of 32 bytes per straight-line instruction would add code memory; the success argument is unaffected.",
       "role": "supporting",
-      "scope": "The code rows of the memory ledger; it does not affect the success bound.",
-      "statement": "Code-memory charging convention: a declared encoding, since the cost model and the target profile fix none. The straight line and prefilter are stored in the two-address encoding of proof Section 3.6 (95301 bytes measured); the other code is stored in 994 8-byte instruction words followed by 12 literal words of 32 bytes (8336 bytes measured). The encoding determines the code bytes counted in memory."
+      "statement": "Declared code-memory encoding convention under collision-frontier-v5: packed little-endian 11-bit two-address records for the straight-line step (85346 B) and 15-OR prefilter (49 B), and 1122 8-byte native word-RAM instructions plus 10 32-byte literals (9296 B) for the controller.",
+      "scope": "Code rows of the online memory ledger; does not affect the operation count or success bound.",
+      "evidence_ids": [
+        "experiment:exact-controller",
+        "proof:31-111"
+      ],
+      "extrapolation": "Deterministic convention; both freestanding C99 (Appendix B) and Python (experiments/verify_r6.py) encode, hash, decode, and execute all three program streams with identical SHA-256 digests.",
+      "limitations": "A 32-byte-per-instruction encoding would increase code memory without changing the operation ledger or success bound."
     }
   ],
-  "lane": "exploratory",
   "restrictions": [
-    "Two distinct 128-byte one-block messages for sha3-256-r6-prefix-v1 under the injective six-lane embedding of proof Section 2.",
-    "The bit-sliced straight line has 26521 register operations, is stored in 95252 bytes under H_code, and has SHA-256 81138a005577147105f8d3c38576c84dfe5484bc8c0d82237419ff359d988de7.",
-    "The separate prefilter has 15 OR operations, 49 encoded bytes, destination register 1933 and SHA-256 9d37c799e6735d7583803750971187fe83f8ee186f5b3c9b9313b928bd45ce49; the experiment executes the emitted register program.",
-    "The chained-chi table has 1,024 entries, checksum c8fa4bd9170966dc, and both shipped builders verify every selected entry against all 32 concrete row inputs before use.",
-    "The assembled other code has 994 8-byte instruction words, 12 32-byte literals, 8336 bytes and SHA-256 30fbe49b3bc5f420ca18261ddb4c37fc9e5b1ff7873c30a90ba6cc93afb9b77b; the experiment executes it and checks the all-no-DP limit halt.",
-    "Machine conventions H_reg and H_code (role supporting; the cost model and target profile fix neither; proof Section 3.6): H_reg declares 1940 registers of 256 bits, whose 62080 bytes are counted as memory; an operation on register operands costs one word operation, with no load or store, and every load and store of the other code is charged. H_code is a declared encoding: the straight line and prefilter use the measured two-address encoding (95301 bytes), while the other code uses 8-byte words plus its literal pool (8336 bytes); the encoding determines the code bytes counted in memory.",
-    "The table has 18600 words and 93000 positional 51-bit slots; every packed-field boundary is exercised.",
-    "Appendix A and the experiment certify success >= 0.39. Exact N=35326926574241068889123645431971742528944, C=1626, memory=866668 bytes, preprocessing=163967893034496 word operations."
-  ],
-  "rounds": 6,
-  "schema_version": 3,
-  "submission_state": "ready",
-  "target_profile": "sha3-256-r6-prefix-v1"
+    "Two distinct 271-byte two-block messages M_1 || M_2(u) for sha3-256-r6-prefix-v1 under the injective 9-lane CSE embedding of proof Section 2 (seed=4233557967, fw9=93/128, byte 135 = 0x86).",
+    "Straight-line step has 24865 register ops (18466 XOR, 3438 AND, 2514 OR, 447 NOT), peak 1925 regs (0..255->0..255 in-place), 85346 B under H_code, SHA-256 1234b500e6b5350ced2dbd567b658a4aa79de7187ea50c623bd2dfbb91263590.",
+    "15-OR prefilter targets reg 1929, occupies 49 B under H_code, SHA-256 e537a267e0f9d421b0767b90665f655a77ee4eb78e58e4c417313fa9c641ef2e. Stage-2 executes 95 ORs over planes 145..239 for exact DT=1024 (theta=2^-111, zero Stage-3 false positives).",
+    "Native8 controller has 1122 8-byte words + 10 32-byte literals (9296 B), e_scalar=1713, output_mat=3464 ops, SHA-256 8f5404040aab4ab60b6c8fa55cd4b814d1b319e2db6385f5bef1826e910155ab.",
+    "Supporting machine conventions H_reg (1,940 regs = 62,080 B; N_RAM <= 4N) and H_code (total code = 94691 B) declared in proof Section 3.6.",
+    "DP table has S=26800 words (857600 B), U=134000 positional 51-bit slots (50-bit keys); online RAM=1031491 B (17085 B free below 1 MiB); sequential freestanding construction peak <= 748,032 B (prlimit --as=1048576).",
+    "Appendix A certifies P_F >= 0.39 at 200-digit outward precision. Exact N=33063595729658648687846667054837763270460, C=1626, log2(N/C)=123.93526, preprocessing=28594796003328 word-ops (strict v5 primitives, decl log2=35)."
+  ]
 }
