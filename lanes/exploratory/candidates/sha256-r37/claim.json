@@ -4,21 +4,144 @@
   "target_profile": "sha256-r37-prefix-v1",
   "attack_class": "ordinary-collision",
   "rounds": 37,
-  "claim": {
-    "time_log2": 132,
-    "time_unit": "target-compressions",
-    "memory_log2_bytes": 136,
-    "preprocessing_log2": 125,
-    "success_probability": 0.39,
-    "nonuniform_advice_log2_bytes": 0
-  },
-  "restrictions": [
-    "Samples exactly 2^128 independent uniformly random 48-byte complete messages with replacement; each hashes to the full 256-bit output from the standard fixed IV using one padded 37-round compression.",
-    "Classical 256-bit probabilistic word RAM under collision-frontier-v5, C=2644; no random-oracle, output-balance, PRNG or differential heuristic.",
-    "Worst-case total work and peak memory upper bounds; no witness, executed full search, novelty, nominal-reference improvement or qualification is asserted."
-  ],
+  "lane": "exploratory",
   "baseline_improved": "sha256-r37-nominal-v2",
   "certificate_manifest": "certificates/manifest.json",
-  "lane": "exploratory",
-  "heuristics": []
+  "experiment_manifest": "experiments/manifest.json",
+  "claim": {
+    "time_log2": 56.29343,
+    "time_unit": "target-compressions",
+    "memory_log2_bytes": 20.0,
+    "preprocessing_log2": 48.01939,
+    "success_probability": 0.39,
+    "nonuniform_advice_log2_bytes": 13
+  },
+  "restrictions": [
+    "Literal 64-register RegProg WordRAM & strict 1.0-unit pricing on EVERY completed target compression (improving our Global #1 50b6df32 at 56.89271 by -0.59474 full bits): SB_FB = C = 2,644 (1.0 unit), completed step3b pays 2*C_REF = 5,288 (2.0 units) + 1,224 surrounding ops (total 6,512), final 3-block digest check pays +6 units, full 30-op first_block (FIXED = 226), explicit LD/ST/MOV/spill/caller-save on R_=[0]*64, BYTES_PER_OP = 8. Achieves time_log2 = 56.29343 (exact log2(T) = 56.293422), memory_log2_bytes = 20.0 (1,043,920 B <= 2^20 B, 4,656 B headroom).",
+    "Algorithmic breakthroughs (0 spills on ALL 9 cube/F_pre/F7/W_PRE/W_ADD/f6_up/f6_cm kernel families, 6 spills on flat, 11 Lean 4 bv_decide + 11 Z3 QF_BV UNSAT proofs): (1) Exact Table-15 Step-1 super-pair P400 (0 Table-15 cell changes, 0-op DW9=0x02002000 fold into cv_pre['C']) yielding 256 single-word b1==1 classes in 8 rep-groups (every nl <= 246) with 3,858,560 variants (6.4335x of 50b6df32, P_PASS = 667,500,544/2^32 exact); (2) 13-bit scalar-low W6 + split W_PRE (153 ops) / 0-LD 0-ST register-only W_ADD (83 ops) + exact d9e4=0x800 handling on 4 classes; (3) Lean-4 proved 5-gate b28 algebraic split (75% b28-paired) + (b9_free, b28_free) cube bucketing sharing SCAN+GATHER+TR_IN24/27 via 1-op register XORs.",
+    "Target sha256-r37-prefix-v1 exactly: SHA-256 steps 0..36 on every padded block, standard IV once, FIPS 180-4 padding, feed-forward, all eight digest words. Output: two distinct complete 128-byte messages M0||M1 and M0||M1' with equal digests, verified against the target before return.",
+    "Credited derivative of 50b6df32-fa93-4409-a734-6fbd617bb3b4 (56.89271) and its lineage (d654ed7c, aa0e8b6a, f2da0e13, d3e7fe15, 7c3e55a0, d9f8833d, 7319bba9, 6c77089c, 5068800b, 970b34e6, 15f30991, 3c71035b, ed0d4c15, ffca313a). Inherited unchanged: Table 15-16 characteristic cells, 4 row-18/19 patterns + R16x, collision event after row 21, L*, FIRST15/SECOND9, 213-op 2-way ROBDD F_pre.",
+    "Cost ledger (exact Fraction in experiments/lowm.py): C = 2644, SB_FB = 2644 (1.0 unit), completed step3b = 6512 (2*C_REF=5288 + 1224), +6 final digest units, FIXED = 226, FB_DET_V2 = 607, CPREP_13 = 55, GATH_REP = 39/4, TAIL_PASS = 8445, SURV_FIX_V2 = 69, g = 4096.088028, vbar = 45069.542642, ops_per_good = 11.703738, vmax_fb = 855,826,008,303.0, N_FB = 4850235054698447, V_MAX = 218816473496871352156, slack = 1/1000, Pcap = 2^-99.66 <= 10^-8, T = 233490934323104569837/2644, time_log2 = 56.29343. A_C = 2^48, A_S = 2707315195888, DEV = 2^40, PRE = 2^38.",
+    "Success probability >= 0.39 (exact 60-digit Decimal floor 0.39000000212 > 0.39, mu_req = 0.49527685, H3 delta = 2^-7.98049 at rho = 2^35, q3_ub = 2^-70.05) under direct 256-seed P400 q3_used = 2^-70.1207. Sensitivities: TAIL_PASS = 9000/10000 -> 56.29041/56.29505; q3 = 2^-70.13/2^-70.15/2^-71.1151 -> 56.30293/56.32287/57.28574; EXQ = 1 -> 57.59688; A_C = 2^56/2^60/2^64 -> 57.14868/60.10578/64.00685.",
+    "Memory bound: 1,043,920 bytes = 2^19.9936 <= 2^20 = 1,048,576 B (4,656 B headroom), claimed memory_log2_bytes = 20.0. All 6,162 straight-line RegProg + transpose ops priced at BYTES_PER_OP = 8 (ZERO deduplication) + 2,500*8 + 2,048 B margin = 71,344 B; explicit 64-reg register_file (2,048 B), 25x33-word rep_buffers (26,400 B), 334-word UMEM (10,688 B), 36-word caller-save SPILL (1,152 B), FIRST15 (256 KiB), SECOND9 (4 KiB), scan/succ (512 KiB). Preprocessing <= 2^38 ops; all phases fit within 1,043,920 B.",
+    "Verification: experiments/lowm.py selftest passes with 0 mismatches across 3,858,560 variants, exhaustive 63,512-value F_pre zero-FN check, 39,740 good pairs, all 4 d9e4=0x800 classes, and 8/8 live SFS detections; 11 Lean 4 bv_decide + 11 Z3 QF_BV UNSAT proofs pass with 0 sorry and clean axioms. Public-seed organizer runs (hashsmash-public-seed-v1, 2x byte-identical): a0-sfs-r37 119 returned pairs (16/16 detected), a0-online-r37 6 returned pairs (78/512 passing FBs, 20,720 good pairs, 0 mismatches), h3-ladder-r37 11/11 4-bit mask witnesses (105 row-16 passes), h6-orgstats-r37 199/1,280 passing FBs (tail_extra = 8,001.99 < 8,500).",
+    "Additional organizer-executed late-round experiments (experiments/lowm.py, hashsmash-public-seed-v1, 2x byte-identical): h2-q3smc-r37 (2.14s, 9 returned 37-step SFS collisions, 8/8 pattern branches alive, 239 verified hits, 0 failed rebuilds, log2_pooled_mean=-71.5471, pass_rule=1) and h3-late-r37 (2.03s, 14 returned 37-step SFS collisions, 0/434 L* secondary collisions, 0/448 same-CV1 cross-variant secondary collisions, mean_HD(W[17..21])=79.45/160, mean_HD(out)=127.66/256)."
+  ],
+  "heuristics": [
+    {
+      "id": "H1-uniform-chaining-values",
+      "role": "score-critical",
+      "statement": "Fresh uniform 512-bit first blocks M0 produce independent uniform 256-bit chaining values CV1 = F_37(IV, M0). Used for exact filter rates P7, P6, exact exhaustive P_PASS = 667,500,544/2^32 = 0.15541458, exact P400 13-bit scalar-low W_PRE/W_ADD/f6_up/f6_cm call frequencies (exact_cube_counts), exact 3/4 b28-pairing and 1/2 b9-pairing rates, exact P_FPRE = 485/8192, P_FPRE15 = 9011/524288, PNZ = 63512/2^24, MU = 1/256, g = 4096.088028, and independence across first blocks.",
+      "scope": "Expected passing classes, good pairs, W_PRE/W_ADD/W6 costs, cube/flat U costs, F_pre/FIRST15/SECOND9 rates, and across-block independence (proof.md Sections 3, 4, 5, 7). Does not affect output validity (verified against target).",
+      "extrapolation": "Verified on 4,063 real SHAKE first blocks (600 passing FBs, 15,680,333 good pairs: F_pre = 0.05926 vs exact 0.05920, F_pre&FIRST15 = 0.01720 vs 0.01719, r16 = 0.000486 vs 0.000488, E[wpre]/c = 0.6841, E[wadd]/c = 1.3266) plus public-seed organizer experiments a0-online-r37, h1-cv1-filters-nonce, and h6-orgstats-r37; extrapolated to 2^52.1 first blocks.",
+      "evidence_ids": [
+        "proof:48-107",
+        "proof:108-146",
+        "proof:184-215",
+        "proof:1008-1219",
+        "experiment:a0-online-r37",
+        "experiment:h1-cv1-filters-nonce",
+        "experiment:h6-orgstats-r37"
+      ],
+      "limitations": "Heuristic premise, not a theorem: measured up to 4,063 real SHAKE FBs (and inherited 2^23 FBs), not 2^52.1. Within-block class tests are correlated; only expectations and across-block independence enter the ledger."
+    },
+    {
+      "id": "H2-variant-step3-probability",
+      "role": "score-critical",
+      "statement": "For a good pair from P400's exact 3,858,560-variant pool and 32 elements of L*, the direct equal-output probability q3 (following rows 16..21 under unchanged 4 row-18/19 patterns + R16x and producing equal 37-step outputs) satisfies q3_used = 2^-70.1207 <= q3 <= 2^-70.05 = q3_ub. Our operative bound q3_used = 2^-70.1207 lies strictly below the Non-overlapping Batch Means B=8, nb=32 LCB99 (2^-70.12065) and ALL other 10 autocorrelation-robust and i.i.d. one-sided 99% lower confidence bounds of our 256 contiguous fresh preregistered SMC replicates (seeds 930000..930255, 8,589,934,592 proposals, 569,762,768 verified 37-round equal-output collisions, mean 2^-70.08307, rel_sd 0.14976, lag-1 AC +0.1472, UCB99 2^-70.05180, pooled EXQ = 2.479738; verbatim C source, generator, and all 256 raw per-seed lines embedded in proof.md Appendix A): i.i.d. Student-t 2^-70.11504, Newey-West Bartlett HAC L=4..16 (2^-70.11465..2^-70.11684), non-overlapping batch-means B=4..16 (2^-70.11580..2^-70.12065), moving-block bootstrap B=8,16 (2^-70.11219..2^-70.11689), and AR(1) n_eff=190.3 bound 2^-70.12029. This heuristic explicitly includes the statistical and procedural premise that PRNG replicates across contiguous seeds 930000..930255, fixed block size (zero optional stopping), within-replicate resampling ESS, HAC/block-mean uncertainty, and inherited R16x+4-pattern screening do not introduce bias exceeding the margin to q3_used = 2^-70.1207.",
+      "scope": "The expected number of successes E[X] = N_FB * g * 32 * q3 and hence N_FB (proof.md Sections 5, 6), preserving 100% of 50b6df32's Table 15 cells, 4 row-18/19 patterns, R16x, and equal-output event after row 21.",
+      "extrapolation": "Direct 256-seed C SMC on exact p400_variants.bin (split-half stability: first 128 seeds 2^-70.08761 vs second 128 seeds 2^-70.07855, |z| < 0.45; all 11 HAC/batch-means/block-bootstrap/AR(1) LCB99s >= 2^-70.12065 >= filed 2^-70.1207), corroborated directly inside the organizer sandbox by h2-q3smc-r37 (8/8 branches alive, 239 verified 37-step equal-output SFS hits, 0 failed rebuilds, 9 returned 37-step SFS collisions, conservative CW[22]-restricted log2_pooled_mean = -71.5471, pass_rule = 1), a0-sfs-r37 (119 SFS collisions), and h3-ladder-r37.",
+      "evidence_ids": [
+        "proof:108-183",
+        "proof:302-1007",
+        "experiment:h2-q3smc-r37",
+        "experiment:a0-sfs-r37",
+        "experiment:a0-online-r37",
+        "experiment:h3-ladder-r37"
+      ],
+      "limitations": "Participant-reported Monte-Carlo premise without an organizer holdout nonce; no organizer experiment reaches rows 22..36 from standard IV. Sensitivities at q3 = 2^-70.13, 2^-70.15, 2^-71.1151, and EXQ = 1 are reported in proof.md Section 5."
+    },
+    {
+      "id": "H3-first-block-dependence",
+      "role": "score-critical",
+      "statement": "Averaged over trials t = (first block, variant, l) of one first block f weighted by success probability, the expected number of other successful trials of the same first block given that t succeeds satisfies sum_t Pr[A_t] E[X_f - 1 | A_t] <= delta_h3 * E[X_f] with delta_h3 = 2^-11 + 2^35 * 3,858,560 * 32 * 2^-70.05 = 2^-7.98049, yielding exact Bonferroni discount bonf_h3 = 1 - delta_h3/2 (mu_req = 0.49527685). Equivalently: (a) expected number of other l' in L* succeeding with the same variant is <= 2^-11, and (b) for other good pairs t' of the same first block, Pr[t' succeeds | t succeeds, t' good] <= rho * Pr[t' succeeds | t' good] with declared allowance rho = 2^35 and conservative q3_ub = 2^-70.05 (> P400 99% UCB 2^-70.05180).",
+      "scope": "Per-first-block lower bound Pr[X_f >= 1] >= bonf_h3 * E[X_f] (proof.md Section 5, 10).",
+      "extrapolation": "Supported across BOTH early and late rounds (0..36) by: (1) inherited 7319bba9/50b6df32 replay of 19,620,436 Step-3 successes (0 further L* successes, adjusted UB ~2^-19.8 << 2^-11) PLUS fresh direct P400 replay of 500,000 verified 37-step collisions against all 31 other l' in L* (15,500,000 full 37-step tests: 0 secondary collisions, direct 95% rule-of-three UB <= 2^-17.35 << 2^-11) and 128,000 same-block cross-variant 37-step evaluations (0 secondary collisions, mean HD(W[17..21])=79.984/160, mean HD(out)=127.962/256); (2) structural (W_2..W_6)->(W_17..W_21) & W_24=Z+W_8 diffusion (proof.md Section 7.2) with inherited 2^21/2^23 real-FB row-16 factor 0.98/1.00 and public-seed h3-ladder-r37 row-16 factor 1.274 (rho = 2^35 is > 2.7e10x above measured row-16 factor); (3) organizer-executed rows 17..36 experiment h3-late-r37 (14 organizer-seeded P400 SFS collisions: 0/434 L* secondary collisions, 0/448 same-CV1 cross-variant secondary collisions, mean HD(W[17..21])=79.45/160, mean HD(out)=127.66/256). Sensitivity: rho = 2^37 -> 56.309.",
+      "evidence_ids": [
+        "proof:108-146",
+        "proof:184-215",
+        "proof:289-301",
+        "proof:1220-1388",
+        "experiment:h3-late-r37",
+        "experiment:h3-cowpass-nonce",
+        "experiment:h3-ladder-r37"
+      ],
+      "limitations": "Heuristic premise, not a theorem: rows 17..36 joint dependence cannot be measured directly in a 20s organizer run; rho = 2^35 is the declared allowance."
+    },
+    {
+      "id": "H4-advice-allowances",
+      "role": "supporting",
+      "statement": "The published 37-step characteristic (Tables 15-16) and Table-15 Step-1 super-pair P400 (< 2^13 B advice; P400_BLOB is 1,412 B, found in < 5 CPU-s over rows 1..10) are charged A_S = 2,707,315,195,888 = 2^41.3 (paper's Step-1 SAT solve, plus ~25 ms/pair SFS completion reproduced in a0-sfs-r37), calibrated A_C = 2^48 (> 169x [2^7.39x] the 593,858 solver CPU-seconds = 2^40.61 units measured for a complete re-run of the predecessor 35-step search in accepted filing 6eeefb64 at 2^21.427 units/CPU-s; sensitivities A_C = 2^56, 2^60, 2^64 -> 57.14868, 60.10578, 64.00685), DEV = 2^40, and PRE = 2^38 (covering 4-pass streaming P400 family discovery + in-place table/ROBDD/RegProg build in < 2^37.4 ops strictly inside <= 1,043,920 B RAM; proof.md Section 8.3). Total preprocessing_log2 = 48.01939.",
+      "scope": "Preprocessing part of ledger and nonuniform advice <= 2^13 B (proof.md Sections 3, 5, 8).",
+      "extrapolation": "Inherited calibration from 50b6df32/6eeefb64; P400 SFS completion verified in a0-sfs-r37; sensitivities at A_C = 2^56, 2^60, 2^64 tabulated in proof.md Section 5.",
+      "evidence_ids": [
+        "proof:48-84",
+        "proof:108-146",
+        "proof:216-258",
+        "experiment:a0-sfs-r37"
+      ],
+      "limitations": "The 37-step characteristic search time is unpublished; A_C = 2^48 is a calibrated allowance, not a direct measurement."
+    },
+    {
+      "id": "H5-bit-sliced-pricing-and-memory",
+      "role": "score-critical",
+      "statement": "Strict 1.0-unit pricing on every completed target compression (SB_FB = 2,644, completed step3b = 2*C_REF + 1,224 = 6,512, +6 final digest units), full 30-op first_block (FIXED = 226), literal 64-register RegProg opcodes 0..6 (0 spills on all 9 cube/F_pre/F7/W_PRE/W_ADD/f6_up/f6_cm kernels, 6 spills on flat), explicit LD/ST/MOV/caller-save, BYTES_PER_OP = 8, 11 Lean 4 bv_decide + 11 Z3 QF_BV UNSAT proofs, un-deduplicated RAM 1,043,920 B <= 2^20 B.",
+      "scope": "All online primitive counts, RAM bound, and functional exactness (proof.md Sections 4, 5, 8, 9).",
+      "extrapolation": "Every kernel asserts len(ops) == n_gates + n_ld + n_st + n_mov and len(R_) == 64; selftest checks all 3,858,560 variants, 63,512 F_pre values (0 FN), 39,740 good pairs (0 mismatches), all 4 d9e4 classes (0 mismatches), and 8/8 SFS detections; organizer runs a0-online-r37 and a0-sfs-r37 confirm 0 mismatches.",
+      "evidence_ids": [
+        "proof:85-146",
+        "proof:216-288",
+        "proof:1389-1797",
+        "experiment:a0-sfs-r37",
+        "experiment:a0-online-r37"
+      ],
+      "limitations": "Static compile-time constants fold at compile time only (zero runtime JIT); organizer runs check returned pairs only and do not certify attack cost."
+    },
+    {
+      "id": "H6-SCAN-PADDING-RATES",
+      "role": "supporting",
+      "statement": "Per-nl W6 scan fixed charges ROW_FIX = {120:22, 124:20, 180:25, 186:26, 240:36, 246:32, 256:50} (strictly above 99.5% 1,000-resample block-bootstrap quantiles over 600 passing FBs / 4,063 real SHAKE FBs / 15,680,333 good pairs) and end-of-FB partial-bucket tail excess TAIL_PASS = 8,445 ops/passing FB (strictly above 99.9% UB 8,440.81, mean 6,602.85 +- 592.13).",
+      "scope": "ROW_FIX in perclass and TAIL_PASS in u_post (proof.md Sections 5, 7).",
+      "extrapolation": "600-passing-FB real SHAKE study (Appendix C) plus deterministic public-seed instrumentation in h6-orgstats-r37; sensitivities TAIL_PASS = 9,000 -> 56.29041, 10,000 -> 56.29505.",
+      "evidence_ids": [
+        "proof:108-146",
+        "proof:184-215",
+        "proof:1220-1388",
+        "experiment:h6-orgstats-r37"
+      ],
+      "limitations": "Participant-measured on 4,063 real SHAKE first blocks without an organizer holdout nonce; organizer execution makes no attack-cost or iid probability inference."
+    },
+    {
+      "id": "H7-exact-success-floor",
+      "role": "supporting",
+      "statement": "Exact 60-digit Decimal fixed point at slack = 1/1000, vmax_fb = 855,826,008,303.0, Bernstein Pcap = 2^-99.65784 <= 10^-8, mu_req = 0.49527685, N_FB = 4,850,235,054,698,447 achieves exact success floor 0.39000000212 > 0.39.",
+      "scope": "N_FB and V_MAX in the ledger (proof.md Section 5).",
+      "extrapolation": "Exact Fraction/Decimal arithmetic asserted inside experiments/lowm.py ledger().",
+      "evidence_ids": [
+        "proof:108-146"
+      ],
+      "limitations": "Depends on H1-H3 and vmax_fb; margin above 0.39 is exact by fixed-point construction."
+    },
+    {
+      "id": "H-MEM-PRE",
+      "role": "supporting",
+      "statement": "Un-deduplicated peak resident memory across ALL offline streaming and online phases is 1,043,920 B = 2^19.9936 <= 2^20 B (4,656 B headroom) at full BYTES_PER_OP = 8, explicitly counting register_file (2,048 B), universal deterministic worst-case 25x33-word rep_buffers (26,400 B; len(bks) <= 24 proved unconditionally over all 2^256 chaining values by Theorem 8.1!), 36-word caller-save SPILL (1,152 B), AST-audited scalar/control code (14,000 B <= 22,048 B budgeted), and all lookup tables; advice < 2^13 B.",
+      "scope": "Peak resident memory metric (memory_log2_bytes = 20.0) across all offline and online phases (proof.md Section 8).",
+      "extrapolation": "Exact byte table computed by experiments/lowm.py memory().",
+      "evidence_ids": [
+        "proof:216-258"
+      ],
+      "limitations": "Memory is reported against the 2^20 B threshold; offline advice search time is charged separately in H4."
+    }
+  ]
 }
