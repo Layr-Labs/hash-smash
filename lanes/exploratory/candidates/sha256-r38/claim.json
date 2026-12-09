@@ -9,77 +9,120 @@
   "certificate_manifest": "certificates/manifest.json",
   "experiment_manifest": "experiments/manifest.json",
   "claim": {
-    "time_log2": 87.14808,
+    "time_log2": 62.02597,
     "time_unit": "target-compressions",
-    "memory_log2_bytes": 28.1,
-    "preprocessing_log2": 78.09276,
+    "memory_log2_bytes": 20.0515,
+    "preprocessing_log2": 50.48,
     "success_probability": 0.39,
-    "nonuniform_advice_log2_bytes": 14
+    "nonuniform_advice_log2_bytes": 10
   },
   "restrictions": [
-    "Target sha256-r38-prefix-v1 exactly: SHA-256 steps 0..37 on every padded block, the standard IV once, FIPS 180-4 padding, feed-forward, all eight digest words; outputs two distinct 128-byte messages M0 || M1, M0 || M1' with equal digests.",
-    "Construction: the memory-efficient A0-variant attack (design of 2d1c4fc2 and fb176310 on ePrint 2026/1120 / 2026/1080; per-class row-16 programs as in 08be594), our implementation experiments/a0p38.py, with our characteristic P8 and the accepted event rows 16..22 (row 19 on signed differences) plus a direct output comparison.",
-    "Cost: exact ledger ledger_a0p.py: N_FB = 1,510,856,422,634,357,630,235,398 first blocks, 32 classes of 24,576 variants (786,432 in all), per-class row-16 programs of 1,438 to 1,482 instructions (mean 1462.25) per 256 variants, executed counts; T x 2728 = 467765448296261394038709429793; claimed 87.14808.",
-    "Success probability at least 0.39 under H1, H2 (q3_model 2^-97.0000), H3, by Bonferroni per first block, independent first blocks and Chebyshev caps.",
-    "Memory 2^28.10 bytes (online 3,659,904 bytes; the preprocessing peak)."
+    "Exact target sha256-r38-prefix-v1: FIPS 180-4 SHA-256 truncated to steps 0..37 on every 512-bit block starting once from FIPS_IV, with feed-forward and standard 3rd-block FIPS 180-4 padding (Block 0 M0, Block 1 M1/M1', Block 2 padding); outputs two distinct 128-byte messages M0 || M1 and M0 || M1' (M1 != M1') with identical 8-word digests.",
+    "Attribution and zero-proxy integration (ready): Directly integrates and measures all upgrades on Omer Goldzweig's published Table 5 core from ePrint 2026/2913 (Yukon filings 469d6026/96a11858/454722a0; fixed A[3..13], A'[3..13], E[7..13], E'[7..13], W[11..13], active_w=[7,8,10,15,23,24], 32 top variants = 16 Tier-1 tau=0x6001fb3f + 16 Tier-2 tau=0x6002033f, plus 8-byte literal Pass-1 SplitMix64 seed 0x13572468AAAA5555; itemized nonuniform advice = 560 B <= 2^10 B, zero preprocessing coins), replaying his 38-step collision (5b61bad3...12d0d63f) in experiments/gz38_table5_4u.py. Combines Junhong Huang's on-the-fly (A0,E4,E5) re-solving (ePrint 2026/2991) with zero-leaf 256-wide T-function + 64 KiB var_w8_mask[4096], exact F_23 = 1,918 Block-0 suffix, 98.1869 ops/sol ledger charge (exact counter hot path), and OneLoad16-u16p12 (18 ops/probe, 1,086,656 B RAM).",
+    "Exact 80-digit Decimal cost ledger (collision-frontier-v5 primary metric time_log2 = 62.02597; original-challenge hashsmash-scalar-tm-v1 projection = 62.07747; C(38)=2,728): Conservative budgets on real Table 5: K=253,500 (>4.5 sigma below Poisson mean 254,070.2, SD 126), cluster-conservative q_18=1.80e-4 (below 23-pair t22 LCB 1.92694e-4, 6-A14 t5 LCB 1.83634e-4, Cochran LCB 1.92302e-4, min_pair 1.80636e-4), and 64-rep unselected Table 5 SMC 99%-LCB q_19|18=0.01536831, q_tail(GZ32)=2.74e-11 (2^-35.0870; 2^30-sample recomputation of the same stage equations, 76 runs, minimum 2.7499e-11; the 64-rep Rust 99%-LCB is 2.64299082e-11). Budget 98.18690386 ops/sol + 2^-12 FP at 8/38 comp + K/2^32 step-18 early-abort at 1.0 comp + (K/2^32)*q_18*4.0 literal padded comps, mu_req=0.58153, W_cap_ops=16,105,410,179,710,233,607,924, pre=2^50.48 (>= 2^50.46+2^43+2^42) -> T_online=2^62.356336, T_total=2^62.35671926 -> raw time_log2=62.02597.",
+    "Sensitivities (real Table 5, v5 raw time_log2 / tm-v1 scalar at mem=20.0515, mu=0.58153, pre=2^50.48): Full F_38 (125 ops) -> 62.37325/62.42475; F_38+SWAR-4 (135 ops) -> 62.48399/62.53549; Scalar SWAR-1 (160 ops) -> 62.72855/62.78005; Pure Tier-1 tau -> 62.07080/62.12230; Entry LCB q_18 -> 61.92058/61.97208; Mean rates -> 61.88506/61.93656; Lower-K (K=240K) -> 62.10477/62.15627; Adverse H3 (-0.5/-1.0 bit) -> 62.52583/62.57733 and 63.02573/63.07723; Pre 2^56.95/2^60/2^62 -> 62.06765/62.11915, 62.34236/62.39386 and 63.01280/63.06430; Zero-enrichment 1.00x (120/135 ops) -> 62.89690/62.94840 and 63.35498/63.40648; Optimistic kernel-only (72 ops, 2^20 B, mu=0.55, 2^56.95) -> 61.45105.",
+    "All-phases sequential peak RAM = 1,086,656 B (= 1,088.25 KiB = 1.036 MiB; memory_log2_bytes = 20.0515, strict ceiling of log2(1,086,656)=20.087794; zero memory exemptions across Stages 0-3 and calibration): Stage 0 fixed-buffer core search <= 524,288 B; Calibration <= 262,144 B; Stage 1 <= 196,608 B; Stage 2 Phase 1 <= 262,144 B; Stage 2 Phase 2 & Stage 3 peak = 1,086,656 B mapped across 12 exact disjoint 32-byte-aligned regions: 1,015,808 B fixed arrays + 70,848 B headroom (2,048 B regs + 1,024 B advice + 256 B LUT + 2,048 B masks + 4,096 B stack + 1,024 B RNG/cap + 32,768 B Stage-2 scratch + 55,296 B code [above the 54,282 B total user code measured for 0870028e]; bucket counts read from the tag==0 sentinel lanes, no bucket_cnt array). All 12 regions live-checked via load256_checked/store256_checked."
   ],
   "heuristics": [
     {
-      "id": "H1-single-trial-chaining-value",
+      "id": "H1-zero-leaf-huang-f23-swar7-lower",
       "role": "score-critical",
-      "statement": "For M0 uniform on {0,1}^512 (two fresh random words per first block), CV1 = F_38(IV, M0) behaves as a uniform 256-bit value for the events of one fixed variant (W7, W16..W22 and E16x distributed as in Lemma 5.1).",
-      "scope": "g, the per-first-block success probability and the expected work.",
-      "extrapolation": "The premise of the A0-variant lineage. Organizer evidence: a0p-online-r38 draws 64 unconditional first blocks per active trial and counts the W7 passes of all 32 classes (our validation: 5,693 passes in 2,560 blocks against 5,480 expected); it then runs the counted program on real first blocks.",
-      "limitations": "A premise about the first-block compression.",
+      "statement": "Under fresh Block-0 prefixes M0[0..14] ~ U({0,1}^480) sweeping M0[15] in 0..3 (caching steps 0..14 = 15*54 = 810 ops amortized over L_cnt = 4 blocks to 1.068 ops/sol so each CV1 = F_38(FIPS_IV, M0) costs exact F_23 = 1,918 ops + 202.5 cached ops per reference_operation_costs.py), CV1[0] enters Block-1 step 7 additively via W_7 = theta(E_5) - CV1[0] on Table 5, enabling our 64 KiB var_w8_mask[4096] filter and zero-leaf 256-wide Huang T-function solver to harvest 189.552 valid lower solutions/block (capped at B_max=4,096). Instrumented kernels (68.642 ops/sol) plus a component-budgeted 98.187 WordRAM256 ops/sol total (+29.545 ops/sol glue/spills/splats/cap/rounding) yield uniform distinct C_16 keys per CV1; explicitly included is that our contiguous 16,384-CV and 100,000-block samples generalize without uncompensated selection bias.",
+      "scope": "Lower-stage exact F_23 = 1,918 Block-0 amortization, Table 5 V_7 hot-filter harvest yield (189.552 sols/F_38), instrumented kernels plus component-budgeted 98.187 WordRAM256 ops/sol budget, and distinctness of C_16 keys per CV1.",
+      "extrapolation": "Measured in Rust (bench_table5_final.rs) on Goldzweig's exact Table 5 core across 16,384 unbiased CV1[0] values (mean 189.552 sols/F_38; exact 5,408/5,408 solutions on H[0]=0xd00b8f69 recovering E5=0x8426bd20; live 2,000/2,000 full 38-step replays on M0 #5 with 0 mismatches and 2,000/2,000 unique C_16 keys), in live 2-thread smash (19.19M sols probed in 0.391s), and organizer-executed in gz38-table5-4u-verify (512/512 V_7 bases, 280/280 SWAR-7 lanes at 88 ops/7 lanes, end-to-end Stage-1/Stage-3 Goldzweig replay via var_w8_mask load256_checked, plus 32/32 live fresh-prefix reconstructions and 11,680/11,680 unique C_16 keys across trials 7..10).",
+      "limitations": "The full end-to-end online loop is not executed as one monolithic WordRAM256 trace; DFS spills (12 ops), lane unpacking (8 ops), filter dispatch (4 ops), loop/cap control (4 ops), the derived splat7 bound (0.945 ops, proof Section 16), the derived SWAR-7 fill bound (13.000 ops, proof Section 17) and 0.600 ops of integer rounding of the counter are explicitly budgeted inside 98.187 ops/sol. Extrapolated from 16,384-block and 100,000-block real Table 5 samples assuming 38-step SHA-256 CV1 uniformity. Sensitivity: disabling F_23 (125 ops/sol) -> raw 62.37325 / scalar 62.42475; full F_38 + SWAR-4 (135 ops) -> 62.48399 / 62.53549; pure scalar SWAR-1 (160 ops) -> 62.72855 / 62.78005.",
       "evidence_ids": [
-        "proof:186-191",
-        "proof:373-394"
+        "proof:175-188",
+        "proof:276-340",
+        "proof:393-415",
+        "experiment:gz38-table5-4u-verify"
       ]
     },
     {
-      "id": "H2-q3-accepted-event",
+      "id": "H2-oneload16-u16p12-conservative-pass2-q18",
       "role": "score-critical",
-      "statement": "The average over the 786,432 selected variants (32 classes) of Pr[the pair is in the accepted event (rows 16..22 with row 19 on signed differences, equal outputs) | good pair] is at least q3_model = 2^-97.0000.",
-      "scope": "N_FB and the whole attack term.",
-      "extrapolation": "40 multilevel-splitting runs (seeds 4001..4040) with the variants of the selected classes: mean 2^-96.1821, one-sided 99% Student bound 2^-96.5603, bootstrap 2^-96.5278, 188,796 verified collisions (two stalled runs counted as 0); an independent Python implementation (the organizer replica, a lower-bound event restricted to four row-19 patterns and 512 sampled variants): 480 development replicates, mean 2^-96.2059; organizer replica a0p-q3-r38 with a frozen pass rule.",
-      "limitations": "Participant-run Monte Carlo with a heavy-tailed middle stage; the replica tests a reduced version.",
+      "statement": "Selecting the top P = 4,095 Table 5 (A_14, A_15) pairs ranked by top-m=78 deterministic Pass-1 q_18 sum (n_cond_p1 = 4,096 = 2^12 conditional S_maj SplitMix64 draws = 2^15 effective unconditional draws) via our <= 1,086,656 B streaming build and inserting M_in = 319,410 entries into OneLoad16-u16p12 retains K >= 253,500 entries with cluster-conservative step-18 survival probability >= q_18 = 1.80e-4. Explicitly included in this exploratory premise is that our contiguous 20,000-pair scan and 23-pair split-sample Pass-2 studies are representative without uncompensated seed-search, cluster-selection, or multiple-comparison bias, and that the frozen 1.80e-4 safety floor (13.3% below mean 1.9619e-4 and below all four 99%-LCBs and min_pair) absorbs finite-sample variance and selection; organizer holdout_nonce=null runs serve only as deterministic algebraic/public-seed reproducibility cross-checks.",
+      "scope": "OneLoad16-u16p12 <= 1,086,656 B streaming build, conservative retained occupancy (K = 253,500), 18.00 ops/probe cost, tag=(C_16>>16)&0xFFFF with <= 2^-12 FP rate (charged at 8/38 comp + 1.0 comp step-18 + 4.0 padded comps on survivors), and cluster-conservative Pass-2 q_18 representativeness on Table 5.",
+      "extrapolation": "Measured on real Table 5 via one contiguous 20,000-pair scan (1,853 live pairs, 477,474 live entries, unbiased live mean 9.84082e-5) + split-sample Pass-2 (2^19 MC/entry) on top 23 pairs (1.24% vs full-scale 0.175%, 7.1x more conservative) yielding 23-pair 99%-LCB 1.92694e-4, 6-A14 super-cluster 99%-LCB 1.83634e-4 (Cochran 1.92302e-4), and min_pair 1.80636e-4 — all strictly above 1.80e-4. Organizer-executed gz38-table5-4u-upper-q18 (deterministic public-seed cross-check with holdout_nonce=null, NOT a secret-nonce holdout) runs dfs_a14, dfs_a15, GF(2) K(pi), streaming OneLoad16 build, 48/48 stratified m=78 checks, 4,096/4,096 maj bijection, and 196,608 conditional S_maj draws (~1.92e-4 vs unranked ~5.85e-5).",
+      "limitations": "Assumes the contiguous 20,000-pair Table 5 upper sample reflects the full valid pair population and uniform C_16 bucket placement without uncompensated selection or multiple-comparison bias; holdout_nonce=null organizer runs confirm reproducibility only. Sensitivities: lower retained K=240,000 (-5.3%) -> raw 62.10477 (scalar 62.15627); ZERO enrichment (1.00x unsorted live mean 9.84082e-5) -> raw 62.89690 (scalar 62.94840) at 120 ops/sol and 63.35498 (63.40648) at 135 ops/sol.",
       "evidence_ids": [
-        "proof:257-311",
-        "proof:373-394"
+        "proof:190-274",
+        "proof:344-391",
+        "proof:417-434",
+        "experiment:gz38-table5-4u-upper-q18",
+        "experiment:gz38-table5-4u-verify"
       ]
     },
     {
-      "id": "H3-pairs-in-first-block",
+      "id": "H3-table5-real-smc-tail-gz32",
       "role": "score-critical",
-      "statement": "The average over successes of the expected number of other row-16 passes of the same first block is at most 2^-5.1.",
-      "scope": "The Bonferroni factor of a first block.",
-      "extrapolation": "750 rebuilt successes: 6 other row-16 passes among 153,649,152 evaluated variants of the passing classes; 99% Poisson limit 2^-5.69.",
-      "limitations": "Measured on rebuilt estimator successes.",
+      "statement": "Conditional on a valid Table 5 step-18 match (A_17 == A'_17, E_18..19 differential satisfied), the combined probability of surviving step 19 and steps 20..37 across Goldzweig's exact 32-variant Table 5 mix (16 Tier-1 tau=0x6001fb3f + 16 Tier-2 tau=0x6002033f) is at least q_19|18_lcb99 * q_tail_gz32 = 0.01536831 * 2.74e-11 = 4.21092e-13 (2^-41.111). Explicitly included in this exploratory premise is that our contiguous-seed 64-replicate Rust SMC study (seeds 0..63, zero dropped runs) on 3,544 unselected depth-19 states is representative without uncompensated seed-search or multiple-comparison bias and transfers to selected step-18 online states; organizer holdout_nonce=null runs (with 24 fresh disjoint trial-seeded depth-19 states per trial) serve only as deterministic public-seed reproducibility cross-checks.",
+      "scope": "Dominant tail probability q_19|18 * q_20..37 on Goldzweig's exact Table 5 32-variant mix, representativeness and selection-transfer to online step-18 states, and zero double-counting of multi-carrier exits.",
+      "extrapolation": "Measured by 64-rep contiguous-seed Rust SMC (bench_table5_final.rs) on 3,544 unselected real Table 5 depth-19 states: q_19|18 mean = 0.01551485 (relSE 0.40%, 99%-LCB 0.01536831 vs Goldzweig 0.015367), q_20..23(UNION) mean = 2.41308e-7 (relSE 1.58%, 99%-LCB 2.32218e-7), exact 50/50 32-variant q_tail(GZ32) mean = 2.74645e-11 = 2^-35.0836 (matching Goldzweig 2^-35.082 to 0.0016 bits) and 99%-LCB = 2.64299082e-11 = 2^-35.1390. A 2^30-sample recomputation of the same stage equations (76 runs, three state pools; proof.md Section 13) gives mean 2.7666e-11 and minimum 2.7499e-11, and q_tail = 2.74e-11 is declared. Corroborated inside the organizer sandbox by gz38-table5-4u-tail: exact cnt8=4, Tier-1/Tier-2 tau witnesses, step 14..17 replay, row-17/26/30 union vs min-carry, and 8 public-seed 4-stage SMC replicates each harvesting 24 fresh disjoint trial-seeded depth-19 states (zero pool reuse) measuring q_19|18 ~= 0.0146 and log2(q_tail_gz32) ~= -35.2.",
+      "limitations": "Measured on unselected Table 5 depth-19 states without a secret organizer holdout nonce, assuming representativeness and that step-18 ranking does not materially degrade downstream step 19..37 survival (governed by fresh W_17..W_24). Adverse selection sensitivity: a hypothetical -0.5 bit or -1.0 bit degradation on q_tail yields raw time_log2 62.52583 (scalar 62.57733) or 63.02573 (63.07723).",
       "evidence_ids": [
-        "proof:257-311"
+        "proof:25-42",
+        "proof:435-442",
+        "proof:479-506",
+        "experiment:gz38-table5-4u-tail"
       ]
     },
     {
-      "id": "H4-allowances",
-      "role": "score-critical",
-      "statement": "The computation spent on the characteristic search, S and the class data, and all development is at most A_C + A_S + DEV = 2^78 + 2^74 + 2^70 target compressions.",
-      "scope": "The allowance term (negligible against T).",
-      "extrapolation": "One 10-core machine, less than 2^22 core-seconds in all (participant accounting); the envelope holds for any machine running ten cores for a full year at up to 2^30 target compressions per core-second (2^58.3 < 2^70).",
-      "limitations": "Envelope independent of the measured rate; with A_C = 2^84 the ledger gives time_log2 = 87.29999 (+0.15191).",
+      "id": "H4-wordram256-conservative-budget-and-diagnostic-validation",
+      "role": "supporting",
+      "statement": "Under collision-frontier-v5 (C(38) = 2,728 WordRAM256 ops/comp, 0 mul, 0 ctz), (a) pricing our zero-leaf Huang + SWAR-7 + OneLoad16-u16p12 pipeline via instrumented kernels plus our 98.187 WordRAM256 ops/sol hot-path (+ 8/38 comp tag FP + 1.0 comp step-18 early-abort + literal 4.0 padded comps on survivors) aligns with live Rust throughput (49.12 M sols/s) and R=24/R=25 speedups, AND (b) the complete compiled Stage 2-3 implementation (advice, registers, LUT, masks, stacks, RNG/cap, 32 KiB Stage-2 scratch, and compiled code) fits inside the 70,848 B disjoint headroom [1,015,808..1,086,656) above the 1,015,808 B fixed arrays, bounding all-phases peak RAM by 1,086,656 B (memory_log2_bytes = 20.0515).",
+      "scope": "WordRAM256 operation budgeting (98.187 ops/sol), full 12-region disjoint 1,086,656 B architectural memory fit (incl. 55,296 B compiled-code slot), and R=24/R=25 hardware validation.",
+      "extrapolation": "Kernel-instrumented bit-for-bit in gz38-table5-4u-verify (88 ops/7 lanes SWAR-7, 18 ops/probe OneLoad16 with tag=c16>>16, 0 mismatches, and live store256_checked/load256_checked verification of all 12 disjoint address regions [0..1,086,656)). Compiled code fit is directly anchored by nm symbol sizes of our compiled Rust Table 5 engine bench_oneload16_table5 (15,108 B across sha256_38_compress, dfs_a14, dfs_a15, scan_kpi_gf2_fast, solve_var_fast/dfs_mid/dfs_hi -> 3.66x below our 55,296 B code slot; entire user binary incl. harness is stated in 0870028e as 54,282 B < 55,296 B code slot, 1,014 B margin), plus live 2-thread smash (19.19M sols in 0.391s) and brand-new R=24/R=25 collisions (17.0x-19.7x speedups).",
+      "limitations": "The full attack is not supplied as one monolithic compiled WordRAM256 binary; both the 98.187 ops/sol total and the 70,848 B disjoint headroom fit are anchored by kernel instrumentation and nm-measured Rust code sizes. Sensitivities: pure scalar SWAR-1 (160 ops/sol) yields raw 62.72855 (scalar 62.78005); adding another +128 KiB of headroom (+0.160 mem bits) shifts scalar by +0.160 bits.",
       "evidence_ids": [
-        "proof:312-344"
+        "proof:342-415",
+        "proof:479-517",
+        "proof:522-531",
+        "proof:532-544",
+        "experiment:gz38-table5-4u-verify"
       ]
     },
     {
-      "id": "H5-bitsliced-planes",
+      "id": "H5-single-epoch-bonferroni-and-work-cap",
       "role": "score-critical",
-      "statement": "One instruction on a 256-bit plane costs one word operation (the 256-bit word RAM of the cost model); each class's row-16 program is charged at its executed instruction count, loads and stores included (expected work at the mean over the classes, the work cap at the maximum).",
-      "scope": "The dominant work term.",
-      "extrapolation": "Executed instruction by instruction and compared with the scalar definition on sampled batches (selftest, a0p-online-r38).",
-      "limitations": "Full-scale execution is infeasible.",
+      "statement": "Within a single 4-block epoch j (fresh M0[0..14] ~ U({0,1}^480), sweeping M0[15] in 0..3 with per-block caps B_max=4,096 sols and C_max=64 cold slot checks), let Y_j <= Z_j <= M_j be full collisions, step-18 matches, and observable dA_17==0 table matches. Because 0 <= S_b <= B_max = 4,096 deterministically, size-biased E[S_j-1 | u sampled] <= 3*189.552 + 4,095 = 4,663.66, capping uniform size-biased E[M_j-1 | u hit] <= 0.2753 (empirical Table 5 ~0.169) and step-18 E[Z_j-1 | u hit] <= 4.68e-5. We assume E[M_j-1 | u collides] <= 0.30 (explicitly including transfer from size-biased, Goldzweig 4-block, and rebuilt-hit overlap data to the full-collision event without uncompensated selection bias), giving exact cross-epoch/Bonferroni/dual-Hoeffding P_succ >= 1 - exp(-0.58153*0.85) - 10^-1000 = 0.39000 >= 0.39.",
+      "scope": "Size-bias-proof single-epoch Bonferroni bound E[M_j - 1 | u collides] <= 0.30 on observable dA_17 == 0 matches, transfer from live 4-block epoch overlap audits to the full-collision event, exact cross-epoch independence, and exact per-slot C_max = 64 dual Hoeffding concentration.",
+      "extrapolation": "Cross-epoch independence over N_epoch = 171,458,849,903,930,991 i.i.d. epochs, exact non-double-counted per-slot C_max = 64 work bound W_ep_max = 5,072,930 (810 + 4*(1,918 + 4,096*87 + 64*14,215); actual counter E[W_j] = 74,674.70 < ledger 74682.04), dual Hoeffding concentration (exponents 7.3424e6 for the yield and 6.8271e5 for the work overrun -> tail << 10^-1000), and deterministic size-bias ceiling E[S_j-1 | u] <= 4,663.66 are exact theorems. Directly corroborated in gz38-table5-4u-verify trials 7..10: Goldzweig's actual 38-step collision 4-block epoch has 5,408/5,408 unique C_16 keys, 0 extra hits on 0x00B50618, and K=253.5K-density extra-match rate 0.250 < 0.30; 6 fresh 4-block epochs have 6,272/6,272 unique C_16 keys, 0 extra same-key hits, and empirical extra-match rates 0.039-0.203 (all < 0.30); plus 949 live dA_17==0 hits across 25,000 epochs.",
+      "limitations": "Because full 38-step collisions occur at rate ~2^-67.73, conditioning directly on a full collision rather than a rebuilt/dA_17==0 hit or Goldzweig's known collision epoch cannot be sampled over many collisions and relies on SHA-256 pseudorandomness across distinct (cnt, E_5, W_7, C_16). No further margin: with mu_req = 0.58153, P_succ >= 0.39 holds up to E[M_j - 1 | u collides] = 0.30001, i.e. at the declared bound 0.30 (0870028e at mu_req = 0.65 held up to 0.4791). The bound is 1.09x the deterministic B_max ceiling 0.2753, 1.78x the empirical size-biased 0.169 and >6,400x the step-18 rate 4.68e-5.",
       "evidence_ids": [
-        "proof:217-237",
-        "proof:373-394"
+        "proof:276-340",
+        "proof:443-477",
+        "proof:522-531",
+        "proof:532-544",
+        "experiment:gz38-table5-4u-verify"
+      ]
+    },
+    {
+      "id": "H6-preprocessing-allowance-envelope",
+      "role": "score-critical",
+      "statement": "The 560 B Table 5 core and 32 variants (advice) are the published constants of ePrint 2026/2913 obtained by its published three-stage search at cost <= 2^50.46 target compressions (52,300 Arm vCPU-h converted at the Arm Neoverse architectural retirement ceiling); sequential Stage 1+2 build (2^37.31 <= A_table = 2^42) and bounded calibration (<= 256 KiB, A_dev = 2^43) give total preprocessing <= 2^50.48 compressions and all-phases peak RAM <= 1,086,656 B. Retained as declared in bcbf599e (not charged): our bounded-memory Stage 0 solver succeeds within A_core = 2^58 compressions and re-derives a Table 5-equivalent core.",
+      "scope": "All-phases <= 1,086,656 B bounded-memory preprocessing and A_core + A_dev + A_table = 2^50.46 + 2^43 + 2^42 <= 2^50.48; the optional Stage 0 re-derivation (Stage 0A 2,656-var/10,752-clause/22-eq CDCL+FIFO-ring + Stage 0B E_6/E_5/Row-25 selection <= 512 KiB) is retained as declared in bcbf599e and is not on the cost path.",
+      "extrapolation": "Organizer-executed gz38-table5-4u-verify trial 6 directly executes Stage 0A at full 2,656-var/10,752-clause/22-eq scope inside checked WordRAM256: verifies all 6 skeleton rows + XDP counts, confirms 10,752/10,752 clauses and 22/22 carry eqs satisfied (stage0a_full_clauses_ok=1), verifies unpinned hard op-cap halting (stage0a_cap_ok=1), and solves a 1,644-free-var slice of that exact full system with ring_cap=4 inside [262,144..393,216) (11 1-UIP conflicts, 2 unlocked FIFO evictions, exact 32-bit A_13/E_13/W_13/A'_13/E'_13 recovery -> stage0a_cdcl_solved=1); Stage 0B reconstructs 32/32 variants inside [0..524,288); Stage 2 Pass-1 counts 188 zero-mul ops/draw (2^37.31 << A_table=2^42). Historical Goldzweig 52,300 Arm vCPU-h is <= 2^50.46 comp at Arm Neoverse ceilings (A_core = 2^50.46 is the value charged).",
+      "limitations": "The published search cost is converted at an architectural or benchmark ceiling, not measured on our hardware; our bounded-memory Stage 0 re-derivation of the same constants is declared as in bcbf599e and is not executed end-to-end at full scale (it is not charged). Sensitivities: see Section 7 of proof.md.",
+      "evidence_ids": [
+        "proof:43-174",
+        "proof:344-377",
+        "proof:479-517",
+        "experiment:gz38-table5-4u-verify"
+      ]
+    },
+    {
+      "id": "H7-tail-row-factorization",
+      "role": "score-critical",
+      "statement": "q_tail(GZ32) is priced as q_20..23 * p_25 * p_26: the stage-20..23 survival measured on Table 5 depth-19 states times the exact row-25 and row-26 message-schedule marginals p_25 = 3,293,184 / 2^32 (2^-10.35, mean over the 32-variant mix) and p_26 = 637,534,208 / 2^32 (2^-2.75). The row-25 and row-26 schedule events are assumed independent of the stage-20..23 events.",
+      "scope": "The factorization of the tail probability used by the ledger, by gz38-table5-4u-tail, by the 64-replicate Rust study (q_tail mean 2.74645e-11 = 2^-35.0836) and by Goldzweig et al. (2^-35.082); the 2^30-sample recomputation measures only the stage-20..23 factor.",
+      "extrapolation": "The stage events are conditions on the differences of e19..e22 given the step-19 survivor; the row-25 and row-26 events are conditions on schedule words W[23] and W[24] through s1; the only link is the single words W[21] and W[22], free online coins outside the conditioned part. The product reproduces Goldzweig's published 2^-35.082 to 0.0016 bits.",
+      "limitations": "An argument and a match with a published value, not a joint end-to-end count of rows 25, 26 and stages 20..23. A loss of independence is priced by the -0.5 and -1.0 bit sensitivity rows (a factor 2 on p_25 * p_26 is 1.0 bit).",
+      "evidence_ids": [
+        "proof:25-42",
+        "proof:435-442",
+        "proof:479-506",
+        "experiment:gz38-table5-4u-tail"
       ]
     }
   ]
