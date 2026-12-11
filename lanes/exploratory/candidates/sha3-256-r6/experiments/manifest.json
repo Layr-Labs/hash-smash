@@ -1,29 +1,29 @@
 {
+  "schema_version": 1,
   "experiments": [
     {
-      "event": {
-        "expected_hex": "0000000000000000000000000000000000000000000000000000000000000000",
-        "kind": "digest-xor-mask",
-        "mask_hex": "ff0f000000000000000000000000000000000000000000000000000000000000"
-      },
-      "hypothesis": "The emitted programs reproduce the declared hashes, implement the checked chain and controller paths, and return pairs satisfying the declared projected event.",
-      "id": "exact-controller",
+      "id": "exact-witness-and-h2",
       "kind": "python-message-pairs-v1",
-      "program": "experiments/compact.py",
-      "scope": "Regenerate the r6 step and controller, check all hashes and packed-field boundaries, execute scalar equivalence and every controller path including the all-no-DP charged-limit halt, then return 12-bit projected pairs."
+      "program": "experiments/verify_r6.py",
+      "scope": "Derive from scratch in exact Fraction arithmetic the 4-lane chi_5 table, rk_u5=160/160, W_166 (dim=166, 154 exact 5r parities), and 64x64 brute-force H_2=145.853797; verify the exact locked trail DDT weights (w1=139, w2=23, w3=11) and run organizer holdout-seeded (t['seed']) empirical R2 (23 eqs, N=2048) and R3 (11 eqs + live W_166 check, N=2048) uniformity tests for H2; verify the 24r NIST KAT, both live 2-block 271B w1=139 4cp_A4 witnesses (0/154 W_166 parities), the live 271B unified VOW v4 DP collision (trial 0), and the live 271B 23-bit A^(3) collision (trial 1), plus distinct 271B 2-block 8-bit projected collision pairs for trials >= 2.",
+      "hypothesis": "The 6cp_C -> 4cp_A4 W_166 manifold has exact H_2=145.853797, both live 271B 4cp_A4 witnesses pass exact FIPS-202 sha3-256-r6 verification with 0/154 W_166 parity violations, and the 2-block embedding produces distinct projected collision pairs.",
+      "event": {
+        "kind": "digest-xor-mask",
+        "mask_hex": "ff00000000000000000000000000000000000000000000000000000000000000",
+        "expected_hex": "0000000000000000000000000000000000000000000000000000000000000000"
+      }
     },
     {
-      "event": {
-        "expected_hex": "0000000000000000000000000000000000000000000000000000000000000000",
-        "kind": "digest-xor-mask",
-        "mask_hex": "ff0f000000000000000000000000000000000000000000000000000000000000"
-      },
-      "hypothesis": "The comparator-F union lower bound is arithmetically at least 0.39 under the stated aggregate H1 premise.",
       "id": "success-certificate",
       "kind": "python-message-pairs-v1",
-      "program": "experiments/compact.py",
-      "scope": "Recompute Appendix A at 200-digit precision, check every outward interval and the adjacent-grid straddle, while rerunning the exact emitters and path checks."
+      "program": "experiments/verify_r6.py",
+      "scope": "Recompute from scratch the 200-digit outward-rounded L=1 P_F >= 0.39 VOW certificate (all 11 preconditions plus explicit F_budget <= 2^-1000 Hoeffding bound on 1.05x global N_BUDGET and S_CAP=1024x) alongside the first-principles Fraction H_2, NIST KAT, and live 271B witness checks.",
+      "hypothesis": "The comparator-F union lower bound is arithmetically at least 0.39 at 200-digit outward precision under H1 and H2, and log2(N_BUDGET / 1626) <= 113.09804.",
+      "event": {
+        "kind": "digest-xor-mask",
+        "mask_hex": "ff00000000000000000000000000000000000000000000000000000000000000",
+        "expected_hex": "0000000000000000000000000000000000000000000000000000000000000000"
+      }
     }
-  ],
-  "schema_version": 1
+  ]
 }
