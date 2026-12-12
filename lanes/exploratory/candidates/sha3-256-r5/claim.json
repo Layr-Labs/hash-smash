@@ -8,7 +8,7 @@
   "claim": {
     "time_log2": 32.92621,
     "time_unit": "target-compressions",
-    "memory_log2_bytes": 30,
+    "memory_log2_bytes": 28,
     "preprocessing_log2": 32.83252,
     "success_probability": 0.4,
     "nonuniform_advice_log2_bytes": 8
