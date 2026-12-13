@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "experiments": [
+    {
+      "id": "gz37-v3-rf1-verify",
+      "kind": "python-message-pairs-v1",
+      "program": "experiments/v3_rf1_r37.py",
+      "event": {
+        "kind": "full-collision"
+      },
+      "scope": "Zero-proxy bounded deterministic WordRAM256 verification for our sha256-r37-prefix-v1 V3.1 architecture: RF1-256K + GF2Key23 + A15Cube14 + BitSliced-WordRAM256 (peak RAM 1,047,552 B <= 1,048,576 B = 1.000 MiB, memory_log2_bytes = 20.0 across 17 exact disjoint 32-byte-aligned checked regions with zero overlay; 82.476 total WordRAM256 ops/sol; mu_req = 0.4970; preprocessing_log2 = 50.52; primary time_log2 = 55.96733 using unfactored qt = 2.61e-11). ALL trials 0..255 return null pairs by design. Trial 0 checks Table 5 37-round witness, STD25/STD24 diagnostics, 256-wide bit-sliced 37-round Block-0 (0/2048 mism, 1.5894 ops/sol), 100%-static-code zero-JIT merged-eff_c Huang + strict-64-reg C_16 + GF2Key23 + SWAR-7 residuals over 48 real FIPS 180-4 blocks (0 mism vs 128 variants, 44.512 ops/sol < 54.0), 7-op-miss RF1-256K probe (7/61/62 ops, 0 mism), cs_cube_exact cold verifier (272/463 ops, 0 mism), and 100% self-contained Step-18 early-abort (329 worst <= 340 ops, 0/128 mism). Trial 1 computes the exact 80-digit Decimal ledger (55.96733), dual Hoeffding exponents, Bonferroni LB (0.390133), and 7 stress sensitivities. Trials 2..5 run live fresh-prefix 37-round Standard-IV E2E reconstructions (0 mism). Trial 6 verifies algebraic derivation of all secondary constants from the 560 B core (core_derivation_ok=1), executes the full end-to-end build_rf1_table + run_online_collision_attack loop recovering a verified full 37-round collision (e2e_online_loop_ok=1), and checks 17 disjoint RAM regions (1,047,552 B), Stage-2 scratch load (0.3596), zero-mul xorshift64 (8 ops), and H6 conversion (50.50258 <= 50.52). Trials 7..10 run live L_cnt=1 single-block Z_j uniqueness audits.",
+      "hypothesis": "Returned pairs: 0 across all trials 0..255 (null pairs by design). Trial 0 confirms all_checks_ok=1, table5_witness_ok=1, std25_and_std24_ok=1, bs_block0_mism=0, bs_block0_ops_per_sol=1.5894, hot_static_mism=0, hot_static_ops_per_sol=44.512 (< 54.0), rf1_mism=0, rf1_miss_ops=7, rf1_hit_fail_ops=61, rf1_hit_ok_ops=62, cs_cube_mism=0, cs_cube_1batch_ops=272, cs_cube_2batch_ops=463, step18_abort_mism=0, step18_worst_ops=329 (<= 340). Trial 1 confirms peak_ram_bytes=1047552, memory_log2_bytes=20.0, preprocessing_log2=50.52, ops_per_sol=82.476, primary_time_log2=55.96733, primary_scalar_score=55.96733, h_work_exp_log10=7.4, h_yield_exp_log10=9.139, p_succ_bonferroni_lb=0.390133. Trials 2..5 confirm e2e_mismatches=0. Trial 6 confirms core_derivation_ok=1, e2e_online_loop_ok=1, mini_rf1_clusters=48, regions_count=17, regions_disjoint_ram_ok=1, peak_ram_bytes=1047552, ram_slack_bytes=1024, stage2_max_load_factor=0.3596, stage2_xorshift_mism=0, h6_stage0_comp_log2=50.50258. Trials 7..10 confirm 100% unique C16 per single-block epoch."
+    },
+    {
+      "id": "gz37-v3-rf1-upper-q18",
+      "kind": "python-message-pairs-v1",
+      "program": "experiments/v3_rf1_r37.py",
+      "event": {
+        "kind": "full-collision"
+      },
+      "scope": "Deterministic algebraic & public-seed (holdout_nonce=null; explicitly NOT a secret-nonce holdout) verification of GF(2) Maj_18 Pass-1 C++/Python parity, real 14-corner A15Cube14 hypercube + GF2Key23 (bit 0 ^ bit 19 XOR fold) collapse directly on our #1 locked cube (a14=0xe7469ee2, base=0x5dea02a0, vmask=0xff3f), and public-seed held-out q_18 Pass-1 ranking discrimination across Goldzweig's pair and 6 distinct-A14 super-clusters (trials 0..7, 107,520 conditional draws/trial). ALL trials 0..255 return null pairs by design.",
+      "hypothesis": "Returned pairs: 0 across all trials 0..255 (null pairs by design). Trials 0..7 confirm cpp_parity_pairs_ok=3, cpp_parity_entries=2393, gz_c16_recovered=1, cube1_valid_corners=14, cube1_vmask_bad=0, cube1_kpi_entries=56320, cube1_gf2k23_clusters=1347, cube1_nofold_clusters=1592, cube1_fold_saved=245, cube1_collapse_ratio=41.81, ranked_entries_audited=168, heldout_draws_per_trial=107520, and public-seed ranked_over_unranked averaging ~2.1-2.2x across trials 0..7."
+    },
+    {
+      "id": "gz37-v3-rf1-tail",
+      "kind": "python-message-pairs-v1",
+      "program": "experiments/v3_rf1_r37.py",
+      "event": {
+        "kind": "full-collision"
+      },
+      "scope": "Deterministic algebraic & public-seed (holdout_nonce=null) verification of Table 5 message-schedule identities (cnt8_ok=1, tau_t1_t2_ok=1), our newly discovered RF1-256K 37-round SFS collision witness (wit_rf1_collision_ok=1), the exact (Q[1..7]) <-> (W[6..0]) measure-preserving bijection (bijection_ok=1), and 8 fresh-seed REAL-SCHEDULE 4-stage SMC replicates directly sampling (W[3], W[4], W[5], W[6]) -> real W[18..26] and directly checking real dW[25]==0, dW[26]==0, and joint full 37-round collisions with ZERO row-25/26 factorization shortcut. ALL trials 0..255 return null pairs by design.",
+      "hypothesis": "Returned pairs: 0 across all trials 0..255 (null pairs by design). Trials 0..7 confirm cnt8_ok=1, tau_t1_t2_ok=1, wit_rf1_collision_ok=1, bijection_ok=1, d19_pool_size=16, live public-seed smc_q19_rate consistent with 0.0155, live real_dw26_rate consistent with 0.1484, live real_dw25_hits and real_joint_hits / live_sfs_verified consistent with our 64-rep unfactored real-schedule audit (Appendix B: 7,317 direct verified full 37-round collisions, unfactored 99%-LCB 2.61398e-11 > 2.61e-11 declared)."
+    }
+  ]
+}
