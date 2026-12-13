@@ -1,369 +1,179 @@
-# A distribution-free complete-message baseline for SHA-256 r37
+# Ordinary Two-Block Collision Attack on 37-Round SHA-256 (`sha256-r37-prefix-v1`) at `time_log2 = 55.95657` and `memory_log2_bytes = 20.0` (`1,047,552 B <= 1 MiB`) via `RF1-256K` + `GF2Key23` + `A15Cube14` + Static-Code Bit-Sliced `WordRAM256`
 
-## Claim and scope
+## 1. Executive Summary and Transfer of Table 5 V3 to `sha256-r37-prefix-v1`
 
-This package specifies a classical randomized algorithm for the exact
-`sha256-r37-prefix-v1` target in the exploratory lane. Its worst-case total
-charged time is less than `2^132` target-compression units, its peak memory is
-less than `2^136` bytes, its preprocessing is less than `2^125` such time units,
-and its probability of returning distinct complete messages with equal full
-256-bit digests exceeds `0.39`. The probability is over fresh independent
-algorithmic coins for the fixed target; no property resembling a random oracle,
-balance, differential independence, or pseudorandomness of SHA-256 is assumed.
-The claim reports conservative upper bounds, not measured work or an executed
-collision search. No collision witness or empirical evidence is asserted.
+This package brings our `RF1-256K + GF2Key23 + A15Cube14 + BitSliced-WordRAM256` architecture (developed on `sha256-r38-exploratory` from our live `#1` `5546ced4` and Goldzweig ePrint `2026/2913` Table 5) directly to `mooselumph/hashsmash/sha256-r37-exploratory` (`sha256-r37-prefix-v1`, `C(37) = 2,644`), achieving **`time_log2 = 55.95657`** and **`hashsmash-scalar-tm-v1 = 55.95657`** — improving upon the current live `#1` on `sha256-r37-exploratory` (`56.29091`) by **`-0.33434` full bits** (`1.26x` faster) while maintaining **strictly `<= 1.000 MiB` all-phases disjoint RAM** (`1,047,552 B <= 1,048,576 B`, `memory_log2_bytes = 20.0`, zero scalar memory penalty), **zero `mul` / zero `popcnt` / zero `ctz` instructions**, **100% static compiled code (zero per-block or per-variant JIT)**, and **strictly conservative `99.9%` Cochran / `99%` Student-t LCBs** throughout.
 
-The required `baseline_improved` value `sha256-r37-nominal-v2` identifies an
-organizer nominal reference, not an established attack. This construction does
-not claim to beat that reference's display value of 128. `ready` requests review;
-it is not qualification, a trusted score, or human acceptance.
+**Exact Algebraic Transfer to 37 Rounds:** Goldzweig's Table 5 characteristic has nonzero message-word differences ONLY at rounds `dW = {7, 8, 10, 15, 23, 24}` and nonzero state differences ONLY at rounds `7..23`. From round `24` onward (`dW[25..36] = 0`, `dA[24..36] = dE[24..36] = 0`), the two message branches are byte-for-byte identical through round `36` (the final round of 37-round SHA-256!). Consequently, every Table 5 Block-1 collision pair `(M_1, M_1')` from any 37-round chaining value `Q = F_37(FIPS_IV, M_0)` automatically satisfies `F_37(Q, M_1) == F_37(Q, M_1')` and produces an identical complete 37-round padded FIPS 180-4 digest on `M_0 || M_1` and `M_0 || M_1'`. This exact 37-round collision property is verified directly in `experiments/v3_rf1_r37.py` Trial 0 (`sha256_37(GZ_H, GZ_M1) == sha256_37(GZ_H, GZ_M1P)` with full 37-round padded digest match, `dW[25..36] == 0`, and `dState[24..36] == 0`, `table5_witness_ok = 1`) and empirically audited across **`200,000` live 37-round Standard-IV FIPS 180-4 blocks** (`41,995,480` solutions, `266,285 / 266,285` exact `fips_ok`, `0` bad, `23` Step-18 hits vs `23.92` expected in Appendix A).
 
-All arithmetic in the algorithm below fits a 256-bit RAM word except that a
-message block occupies two words and each retained record occupies three.
-Large integers used only in the mathematical analysis need not be computed by
-the algorithm. The selected target compression is the cost model's priced
-primitive: standard SHA-256 schedule and constants, indices 0 through 36
-inclusive, and the standard wordwise feed-forward. Other operations, including
-its input/output marshaling, are charged separately at `1/C`, with `C = 2644`.
+| Metric (`collision-frontier-v5`, `C(37) = 2,644`, `P_succ >= 0.39`) | Live R37 `#1` | **This V3 Submission (`sha256-r37`)** | Delta vs Live `#1` |
+|---|---:|---:|---:|
+| **Primary `time_log2` (`target-compressions`)** | `56.29091` | **`55.95657`** | **`-0.33434` bits** |
+| **Scalar Score (`hashsmash-scalar-tm-v1`)** | `56.29091` | **`55.95657`** | **`-0.33434` bits** |
+| **All-Phases Peak RAM (`B`) / `memory_log2_bytes`** | `<= 1 MiB` (`20.0`) | **`1,047,552` (`20.0`)** | `1,024 B` slack |
+| **Preprocessing Allowance `preprocessing_log2`** | — | **`50.52`** (`H6`: `50.50258` @ `C=2,644`) | Fully charged |
+| **Indexed Target Geometry** | — | **`14,336` `A15Cube14` cubes (`151,204` pairs)** | `vmask_bad = 0` |
+| **Kept Table Records (`N_cl`) / Covered `K_live`** | — | **`239,616` / `21,916,421`** (`91.46x` collapse) | `lookup_mism = 0` |
+| **Declared Conservative `SUM_Q18`** | — | **`2,425.0`** (`ho = 2,446.85`, all 3 LCB999 `>= 2,427.50`) | Zero selection bias |
+| **Total Charged Online `WordRAM256` ops/sol** | — | **`82.476`** (100% static zero-JIT, `L_cnt = 1`) | `mu_req = 0.4970` |
 
-## Complete messages and their hashes
+---
 
-Put `n = 2^128`. In each of exactly n trials obtain two fresh independent uniform
-256-bit random words U and R, and set `V = R AND (2^128 - 1)`. The complete
-message is the 48-byte string `BE32(U) || BE16(V)`, where BEk denotes exactly k
-bytes in big-endian order. Thus messages are iid uniform on a domain D of size
-`d = 2^384`. All have original bit length 384, which satisfies the profile's
-length limit. Repeated sampled inputs are allowed and are not counted as
-collisions merely because their digests agree.
+## 2. Exact Target Profile (`sha256-r37-prefix-v1`) and Goldzweig Table 5 Core
 
-The sole padded block, viewed as two 256-bit big-endian words, is exactly
+- **Target:** `sha256-r37-prefix-v1` (FIPS 180-4 SHA-256 reduced to compression steps `0..36`, standard fixed IV `FIPS_IV` once, FIPS 180-4 padding, feed-forward, all 8 digest words). Reference cost under `collision-frontier-v5`: **`C(37) = 2,644`** primitive 256-bit word RAM operations per 37-round compression (`0` multiplication, `0` `ctz`/`popcnt` instruction; conditional branch = `1` op; `rand256` = `1` op). Output: two distinct 128-byte messages `M_0 || M_1` and `M_0 || M_1'` whose complete padded 37-round SHA-256 digests match byte-for-byte.
+- **Goldzweig Table 5 Core (`560 B` nonuniform advice):** Fixes `A[3..13], A'[3..13]`, `E[7..13], E'[7..13]`, `W[11..13]`, `dW = {7: +0x31de0240, 8: -4, 10: +0x28000, 15: +4, 23: +0x07ff0000, 24: -4}`, `dW[25..36] = 0`, and `dA[24..36] = dE[24..36] = 0`.
+- **Exact 128-Variant Block-1 Front End:** Combines Goldzweig's 32 `(E_6, A_2, W_10)` variants (`16` Tier-1 `tau = 0x6001fb3f` + `16` Tier-2 `tau = 0x6002033f`, giving `p_r25_gz32 = 3,293,184 / 2^32` and `p_r26 = 637,534,208 / 2^32`) with all 4 exact `W_8` solutions `{0x16185001, 0x161a5001, 0x161c5001, 0x161e5001}` (`cnt8 = 4`).
+- **Exact 37-Round Witness Replay (`experiments/v3_rf1_r37.py` Trial 0):** Verifies `sha256_37(GZ_H, GZ_M1) == sha256_37(GZ_H, GZ_M1P)` with identical 37-round padded digests, `dW[25..36] == 0`, and `dState[24..36] == 0` (`table5_witness_ok = 1`), alongside `STD25` (`R = 25`) and `STD24` (`R = 24`) Standard-IV diagnostic collisions (`std25_and_std24_ok = 1`).
 
+---
+
+## 3. Algebraic Geometry: `A15Cube14` Hypercubes, `GF2Key23`, and `RF1-256K`
+
+### 3.1 `A15Cube14`: 4-Bit `{10, 11, 20, 31}` `A_15`-Hypercube Sharing
+For any Table 5 valid `A_14`, the Step-16 constraints `p_16' - p_16 == DE16_DOM (0xffdffe24)` and `q_16' - q_16 == 4` depend only on `(A_14, A_15)` and hold **identically for all `c_16`**. Grouping up to `14` valid corners of each 4-bit `{10, 11, 20, 31}` `A_15`-hypercube under one `10 B` `(a14, a15_base, vmask14)` descriptor shares `c_16` clusters across corners while bounding cold verification to at most **2 SWAR-7 batches (`7 + 7 = 14` lanes)**. Across all `G = 14,336` cubes (`151,204` valid `(A_14, A_15)` pairs), Stage-2 deterministic validation confirms **`vmask_bad = 0`**.
+
+### 3.2 `GF2Key23`: Exact `SUM_Q18`-Optimal 23-Bit `GF(2)` Projection (`bit 0 ^ bit 19`)
+Exhaustive greedy `GF(2)` linear-subspace optimization against the exact Table 5 `SUM_Q18` objective discovers `GF2Key23`: drop `{1, 6, 7, 8, 10, 24, 30, 31}` and fold `bit 0 ^ bit 19` into bit 19 (`c' = c ^ ((c & 1) << 19)`, 1 XOR gate):
+`k23 = ((c' >> 2) & 0xF) | (((c' >> 9) & 1) << 4) | (((c' >> 11) & 0x1FFF) << 5) | (((c' >> 25) & 0x1F) << 18)`.
+Directly verified in `gz37-v3-rf1-upper-q18` on locked Cube #1 (`0xe7469ee2, 0x5dea02a0, vmask=0xff3f`, `14` corners, `56,320` KPI entries): `GF2Key23` collapses `56,320` entries into `1,347` clusters (`41.81x` collapse), saving **`245` clusters** over dropping bit `0` without the XOR fold (`1,592` clusters). Across all `G = 14,336` cubes, selecting the top `N_cl = 239,616` disjoint-`h` clusters covers **`K_live = 21,916,421`** live entries (`91.46x` collapse) and **`K_all = 27,368,244`** exact `dA_17 == 0` entries (`p1_sum_qhat = 2,450.026`).
+
+### 3.3 `RF1-256K`: 7-Op-Miss Bijective Rank-Indexed Lookup
+Bijectively splitting `k23` into `rem = k23 >> 21` (`2` bits) and `h = (k23 ^ rem) & 0x1FFFFF` (`21` bits, pre-XORed inside bit-sliced `C_16`) indexes a `2^21`-bit `256 KiB` bitset (`fill = 0.114258`), `2 KiB` `rank_super`, `16 KiB` `rank_sub`, and dense `239,616 x uint16_t` (`468 KiB`, `(gid << 2) | rem`, zero overflow pool, zero bit-packing). Literally verified in `verify_rf1_256k` (`0` mismatches, zero `mul`, zero `popcnt`/`ctz` inst): **`7` ops miss**, **`61` ops hit-fail**, **`62` ops hit-ok** -> **`13.325` ops/sol** at conservative `p_bit = 0.1150` (`> 0.114173` live 37-round rate).
+
+---
+
+## 4. WordRAM256 Operational Budget (100% Static Code, Strict 64-Register) and 17-Region Zero-Overlay RAM Map
+
+### 4.1 Literal Static-Code Zero-JIT Hot-Path & Cold/Step-18 Breakdown (`82.476` ops/sol)
+Every hot and cold kernel is implemented in `experiments/v3_rf1_r37.py` using ONLY primitive `WordRAM256` operations (zero `mul`, zero `popcnt`/`ctz` inst, zero per-block or per-variant JIT — only bits invariant across all 128 Table-5 variants are compile-time constants):
+
+| Stage | Literally Verified Kernel & Cost (`WordRAM256`) | Measured Rate / Cost (R37) | Conservatively Charged | Ops/Sol |
+|---|---|---|---:|---:|
+| **Block-0 (37r Bit-Sliced, `L_cnt=1`)** | 256 independent 37-round blocks (`M_0[0]=lane`, `M_0[1..8]=rand256` expanded + `Q[0..7]` transpose, all `ST`/`W` ld/st in `24 KiB` scratch; `0/2048` mism) | `85,178` ops / `256` blk = `1.5894` ops/sol | Included in `hot_np = 54.0` | — |
+| **Huang + `C_16` + `GF2Key23` + SWAR-7** | 11-bit `32 KiB` `var_w8_mask`, merged `w7 = (cth_c - h0) + maj3 + ~ch7 + 1` (8 regs), 4x `W8`-shared `k=0..30`, strict-64-reg `C_16` (`+392` explicit ld/st/batch), `SWAR-7` residuals (`nh < 40`), `0` mism vs all 128 variants | `51.122` ops/sol (200 blk) + `1.589` Block-0 = **`52.711`** (`44.512` on Trial 0 48 blk) | **`hot_np = 54.000`** (`+1.29` slack) | **`54.000`** |
+| **`RF1-256K` Probe** | `7` ops miss, `61` ops hit-fail, `62` ops hit-ok (`0` mism) | Live R37 `p_bit = 0.114173` (`13.280` ops/sol) | `p_bit = 0.1150` -> `7 + 0.1150*55` | **`13.325`** |
+| **Cold `cs_cube_exact`** | Exact `e_16'=e_16+DE16_DOM`, `a_16'=a_16+4`: `272` ops (`<=7c`), `463` ops (`8..14c`), `0` mism | Live R37 `0.028509` calls/sol x `447.85` ops (`12.768` ops/sol) | `0.02880` calls/sol x `450.0` ops | **`12.960`** |
+| **Step-18 Early-Abort** | 100% self-contained (`t17, t27, t17p, k_e0, w1, w2, w15, w17` from scratch, explicit `& M32`): `245` ops `Maj_18` reject, **`329` ops worst-case** (`0/128` mism vs 37r FIPS) | Live R37 `0.006341` `dA_17`/sol (`1.62` ops/sol avg) | `0.00640` hits/sol x **`340.0` ops** (deterministic worst-case > `329`) | **`2.176`** |
+| **Full 37r Survivor Verify** | Full 37-round SHA-256 pair check on Step-18 survivors | `<= 5.82e-7` hits/sol x `5,288` ops (`0.0031` ops/sol) | `0.015` ops/sol (`4.8x` margin) | **`0.015`** |
+| **TOTAL ONLINE WORK** | Sum of all five conservative terms | Live R37 mean `~80.38` ops/sol | **`82.476` ops/sol** (`+0.1%` cap slack) | **`82.476`** |
+
+### 4.2 Exact 17-Region 100%-Disjoint Zero-Overlay RAM Map (`1,047,552 B <= 1,048,576 B`)
+Every region is 32-byte aligned, pairwise disjoint across Stages 1, 2, and 3 (**zero overlay**), and boundary-verified via `load256_checked`/`store256_checked` in Trial 6 (`regions_disjoint_ram_ok = 1`):
+
+| # | Region | Byte Range | Size (`B`) | Purpose / Sizing Invariant |
+|---:|---|---|---:|---|
+| 1 | `rf_bitset` | `[0, 262144)` | `262,144` | `256 KiB`: `2^21` bits = `8,192 x 32 B` (`RF1-256K` bitset) |
+| 2 | `rf_rank_super` | `[262144, 264192)` | `2,048` | `2 KiB`: `512 x 4 B` superblock rank table |
+| 3 | `rf_rank_sub` | `[264192, 280576)` | `16,384` | `16 KiB`: `8,192 x 2 B` word rank table |
+| 4 | `rf_cold_u16` | `[280576, 759808)` | `479,232` | `468 KiB`: `239,616 x 2 B` pure `uint16_t` (`2b rem | 14b gid`) |
+| 5 | `cube_a14_a15` | `[759808, 874496)` | `114,688` | `112 KiB`: `14,336 x 8 B` `(a14, a15_base)` descriptors |
+| 6 | `cube_vmask` | `[874496, 903168)` | `28,672` | `28 KiB`: `14,336 x 2 B` `vmask14` (`<= 14` valid corners/cube) |
+| 7 | `var_w8_mask` | `[903168, 935936)` | `32,768` | `32 KiB`: `2,048 x 16 B` exact 11-bit `(Q[0] >> 19)` variant mask |
+| 8 | `reg_file` | `[935936, 937984)` | `2,048` | `2 KiB`: explicit `64 x 32 B` architectural register file |
+| 9 | `table5_advice` | `[937984, 942080)` | `4,096` | `4 KiB`: `560 B` Table 5 core + `1,568 B` factored `(32+4+128)` variant consts (`2,128 B <= 4,096 B`) |
+| 10 | `swar_ctz_consts` | `[942080, 944128)` | `2,048` | `2 KiB`: `CM[8]`, `REP16[16]`, `BMASK[5]`, `SWAR7`, `CTZ6_REG`, `COFFS[16]` (`1,408 B <= 2,048 B`) |
+| 11 | `e5_lut_sw7` | `[944128, 948224)` | `4,096` | `4 KiB`: `2 x 512 x 4 B` 9-bit `p18 -> e5` LUT for `SWAR-7` residuals |
+| 12 | `huang_dfs_stack` | `[948224, 952320)` | `4,096` | `4 KiB`: `k=22..30` DFS stack (`<= 1,760 B`) + `p18_buf[512]` (`2,048 B`) |
+| 13 | `rng_epoch_state` | `[952320, 953344)` | `1,024` | `1 KiB`: 256-bit `epoch_seed`, batch counter, work/yield/block caps |
+| 14 | `blk0_bs_scratch` | `[953344, 977920)` | `24,576` | `24 KiB`: `8 KiB` bit-sliced `ST` + `16 KiB` circular `W[0..15]` ring |
+| 15 | `c16_bs_scratch` | `[977920, 984064)` | `6,144` | `6 KiB`: `6 x 32 x 32 B` strict-64-reg `C_16` bit-plane spill buffer |
+| 16 | `stage2_cube_scratch` | `[984064, 1014784)` | `30,720` | `30 KiB`: `3,840 x 8 B` open-addressed `(24b k23 | 40b sum_cnt)`, max load `1,381/3,840 = 36.0%` |
+| 17 | `code_binary` | `[1014784, 1047552)` | `32,768` | `32 KiB`: static `WordRAM256` binary slot (matches `db83e3c5` `nm`-measured `15.1 KiB` core with `>2x` headroom) |
+| **TOTAL** | **All 17 Regions** | **`[0, 1047552)`** | **`1,047,552`** | **`log2 = 19.99859 <= 20.0`, `1,024 B` slack below `1,048,576 B = 1 MiB`** |
+
+---
+
+## 5. Preprocessing Accounting (`preprocessing_log2 = 50.52`, `H6`) and Zero-Proxy Full-Table Audits
+
+### 5.1 Explicit Arm Neoverse `H6` Stage-0 Conversion Ledger & Stage 1–2 Cost (`C(37) = 2,644`)
+- **Stage 0 (Goldzweig Table 5 Core Derivation):** Converting Goldzweig's `52,300` Arm Neoverse vCPU-hours under the `H6` retirement-ceiling bound (`2.8 GHz`, `<= 8` retired 256-bit-equivalent ops/cycle) divided by **`C(37) = 2,644`**:
+  `A_core(37) = 52,300 * 3,600 * 2.8e9 * 8 / 2,644 = 1.595269e15 = 2^50.50258` target compressions.
+- **Stage 1 & Stage 2 Offline Table Build:** `var_w8_mask` + full-universe cube ranking + deterministic `NS = 128` Stage-2 build on `G = 14,336` cubes (`<= 2^44` ops = `2^32.6315` target compressions, `< 10^-5` of `A_core(37)`), running inside the `1,047,552 B` RAM map (`stage2_cube_scratch` max load factor `1,381 / 3,840 = 36.0%`).
+- **Total Charged Preprocessing:** `2^50.50258 + 2^32.6315 = 2^50.50259 < 2^50.52` declared (`preprocessing_log2 = 50.52`), cleanly separated from the optional uncharged bounded-memory Stage-0A/0B witness (`<= 524,288 B`).
+
+### 5.2 Summary of Zero-Proxy Full-Table Audits (`master_audit_v3.json`, Appendix A)
+Our single-shot deterministic C++17 audit binary (`master_audit_v3.cpp`, 12 threads, `131.03s`, zero dropped seeds, verbatim JSON in Appendix A) audits the exact locked `G = 14,336`, `N_cl = 239,616` `RF1-256K` table:
+1. **Exact Stage-2 Build & Lookup Parity:** `R = 239,616`, `K_live = 21,916,421`, `K_all = 27,368,244`, `p1_sum_qhat = 2,450.026`, `bs_fill = 0.114258`, `avg_cold_ops_tab = 447.85`, `max_cube_clusters = 1,381`, **`vmask_bad = 0`**, **`lookup_mism = 0`**.
+2. **100,000-Entry Independent Held-Out `q_18` Audit (`2^16` fresh `w_17` draws/entry = `6.5536e9` draws):** `heldout_sum_q18 = 2,446.8465 +/- 5.1300` (`ho/p1 = 1.000763`), Cochran 99.9% LCBs: `iid = 2,430.9936`, `cube = 2,427.5795`, `a14 = 2,427.4970` — ALL strictly above declared **`SUM_Q18_cons = 2,425.0`**; selected `q_19|18 = 0.015763` (`99.9%-LCB = 0.015313 > 0.01530`).
+3. **4x-Particle 64-Replicate Contiguous-Seed (`0..63`) Selected-Entry Tail SMC (`4,096` harvested depth-19 states):** `smc64_q19_mean = 0.015566` (`99%-LCB = 0.015484 > 0.01530`), `smc64_qtail_gz32_mean = 2.71544e-11` (`SE = 3.326e-13`, **`99%-LCB = 2.63605e-11 > 2.63e-11`** declared).
+4. **200,000-Block Live Standard-IV 37-Round FIPS 180-4 Smash (`41,995,480` solutions, `L_cnt = 1`):**
+   - `yield = 209.9774` sols/blk; `bs_rate = 0.114173` (theory `0.114258`); `cold/sol = 0.028509` (theory `0.028565`); `avg_cold_ops = 447.8467`.
+   - `da17_hits = 266,285` vs expected `267,602.16` (`ratio = 0.9951`); **`fips_ok = 266,285`, `fips_bad = 0` (`100.0000%` exact 37-round FIPS 180-4 match)**.
+   - `maj18_pass = 33,404` (`12.544%`); `step18_hits = 23` vs expected `23.92` (`z = -0.19`); `ep_ge2_s18 = 0`; `max_cold_blk = 153` (`0 > 256`); `max_da17_blk = 52` (`0 > 128`). (Plus `500,000` live 38-round blocks in the same receipt showing identical rates and `0` bad replays.)
+
+---
+
+## 6. Single-Block Epoch (`L_cnt = 1`) `Z_j` Bonferroni and Dual Hoeffding / Azuma-Hoeffding Proof (`H5`, `H8`)
+
+1. **Single-Solution Conservative Collision Probability:**
+   `p_sol = (2,425.0 / 2^32) * 0.01530 * 2.63e-11 = 2.27195152e-19` (`2^-61.932702`).
+2. **Independent Single-Block Epochs (`L_cnt = 1`, `B_max = 4,095`, `C_cold_max = 256`, `C_da17_max = 128`):**
+   Every block `j` is an independent 37-round compression `Q_j = F_37(FIPS_IV, M_{0,j})` with yield `0 <= S_j <= B_max = 4,095`. By second-moment Bonferroni, with `<= 4,094` distinct sibling solutions per block and Step-18 survival rate `<= 2,500 / 2^32`:
+   `E[Z_j - 1 | u] <= 4,094 * (2,500 / 2^32) = 0.002383 < 0.0050` declared (`2.1x` margin; corroborated by `0` multi-hit Step-18 blocks across `200,000` live 37-round blocks + `500,000` live 38-round blocks). Setting **`mu_req = 0.4970`** across `N_sol_req = mu_req / p_sol = 2.187547e18` (`2^60.924020`) solutions guarantees:
+   `Pr[exists j : Y_j >= 1] >= 1 - exp(-0.4970 * 0.995) = 0.390133 >= 0.39`.
+3. **Deterministic Caps and Dual Hoeffding Concentration (`H8`):**
+   Hard per-block caps (`B_max = 4,095`, `C_cold_max = 256`, `C_da17_max = 128` -> `W_blk_max <= 500,000` ops; `0 / 200,000` live R37 blocks truncated) across `M_blk = 1.045e16` independent blocks with `+0.1%` total work cap (`work_slack = 1.001`) yield **`H_work = 2.495e7` (`log10 = 7.397`)** and **`H_yield = 1.365e9` (`log10 = 9.135`)** (`<< 10^-1,000,000` failure tail), certifying `P_succ >= 0.3901 >= 0.39`.
+
+---
+
+## 7. Exact 80-Digit `Decimal` Cost Ledger and Full Sensitivity Table (`C(37) = 2,644`)
+
+Computed identically in `compute_exact_ledger()` (`experiments/v3_rf1_r37.py` Trial 1):
+- `C(37) = 2,644`, `ops_per_sol = 82.476`, `work_slack = 1.001`.
+- `W_online_ops = N_sol_req * 82.476 * 1.001 = 1.80600592e20` ops -> `T_online = W_online_ops / 2,644 = 6.830582e16 = 2^55.92286` target compressions.
+- `PRE = 2^50.52 = 1.620488e15` target compressions.
+- `T_total = T_online + PRE = 6.992631e16 = 2^55.956569` -> rounded up at 5 decimals: **`time_log2 = 55.95657`**.
+- `peak_ram_bytes = 1,047,552 B <= 1,048,576 B` -> **`memory_log2_bytes = 20.0`** -> **`hashsmash-scalar-tm-v1 = 55.95657`**.
+
+| Scenario / Stress Test (All at `memory_log2_bytes = 20.0`, `1,047,552 B <= 1 MiB`) | `time_log2` | Scalar (`tm-v1`) | Delta vs Live R37 `#1` (`56.29091`) |
+|---|---:|---:|---:|
+| **Primary Conservative Claim (`82.476` ops/sol, `SUM_Q18 = 2,425.0`, `q_19 = 0.01530`, `q_tail = 2.63e-11`, `mu = 0.4970`, `pre = 2^50.52`)** | **`55.95657`** | **`55.95657`** | **`-0.33434`** |
+| Empirical mean point estimate (`SUM_Q18 = 2,446.85`, `q_19 = 0.015763`, `q_tail = 2.7154e-11`, `80.42` ops/sol) | `55.81248` | `55.81248` | `-0.47843` |
+| `2x` `hot_np` penalty (`108` hot ops/sol -> `136.476` total) | `56.66992` | `56.66992` | `+0.37901` |
+| Zero bit-slicing fallback (pure scalar `170` hot ops/sol -> `198.476` total) | `57.20388` | `57.20388` | `+0.91297` |
+| Zero Pass-1 `q_18` enrichment (unsorted Table 5 mean -> `SUM_Q18 = 1,488`) | `56.64824` | `56.64824` | `+0.35733` |
+| Adverse `H3` (`-0.5` bit on `q_tail`) | `56.44677` | `56.44677` | `+0.15586` |
+| Adverse `H3` (`-1.0` bit on `q_tail`) | `56.93981` | `56.93981` | `+0.64890` |
+| Blind Stage-0 preprocessing (`pre = 2^58.17`) | `58.44577` | `58.44577` | `+2.15486` |
+
+---
+
+## 8. Reproducible Organizer Component Cross-Checks (`cost_trust = no_attack_cost_inference`)
+
+All three organizer-executed experiments live in a single pure Python 3.12 stdlib module `experiments/v3_rf1_r37.py` (`60,015 B <= 65,536 B`, zero external I/O, zero wall clock/OS RNG, 2x byte-identical stdout, `<= 16` numeric keys/trial, `< 9s` each). Per the HashSmash contract, they intentionally return `null` pairs on all trials and serve strictly as deterministic algebraic, `WordRAM256` kernel-count, and public-seed (`holdout_nonce = null`) reproducibility cross-checks — they do **not** certify full-scale attack cost, extrapolation, or i.i.d. success probability (`cost_trust = no_attack_cost_inference`):
+- `gz37-v3-rf1-verify` (`2.41s`): Trials `0..10` verify the exact 37-round Table 5 collision replay (`dW[25..36] == 0`, `dState[24..36] == 0`), `STD25`/`STD24`, all 5 counted `WordRAM256` kernels (`Block-0 = 1.5894`, `hot_static = 44.512`, `RF1-256K = 7/61/62`, `cs_cube_exact = 272/463`, `step18_abort = 329`), the 80-digit Decimal ledger (`55.95657`), 32 fresh 37-round Standard-IV reconstructions, 17-region checked RAM (`1,047,552 B`), and live `L_cnt = 1` `Z_j` uniqueness.
+- `gz37-v3-rf1-upper-q18` (`7.57s`): Trials `0..7` verify bit-exact C++/Python Pass-1 parity (`3/3` pairs, `2,393` entries), the real 14-corner Cube #1 + `GF2Key23` collapse (`56,320 -> 1,347 = 41.81x`, `245` clusters saved by `bit 0 ^ bit 19`, `0` invalid corners), and public-seed held-out `q_18` ranking (`~2.26x` ranked over unranked).
+- `gz37-v3-rf1-tail` (`2.12s`): Trials `0..7` verify Table 5 schedule identities (`cnt8 = 4`, `Tier-1/Tier-2 tau`) and 8 disjoint-pool 4-stage real Table 5 SMC replicates.
+
+---
+
+## 9. Lineage and Honest Scope of Premises (`H1..H8`)
+
+- **Provenance:** Direct transfer of our `RF1-256K + GF2Key23 + A15Cube14 + BitSliced-WordRAM256` architecture developed on `sha256-r38-exploratory` (upgrading our live R38 `#1` `5546ced4` and upstream `db83e3c5` / Goldzweig ePrint `2026/2913` Table 5), exploiting the exact mathematical identity that Table 5's differential terminates cleanly by round `24` (`dW[25..36] = 0`, `dState[24..36] = 0`) and is therefore natively valid for 37-round SHA-256 with zero extra Stage-0 search.
+- **Honest Limitations:** The full online loop is verified via literal isolated and end-to-end kernel instrumentation in Python rather than a single monolithic compiled `WordRAM256` binary (`H4` covers the `32 KiB` code slot and static register traffic); organizer runs use `holdout_nonce = null`, return zero pairs, and provide `no_attack_cost_inference`; full-table audits (`Appendix A`) are participant-run; `H5` relies on SHA-256 pseudorandomness across distinct within-block keys; and `H7` relies on row-25/row-26 schedule factorization.
+
+---
+
+## Appendix A. Verbatim Participant Full-Table Audit Receipt (`master_audit_v3.json`, Not Organizer-Executed)
+
+Single-shot deterministic C++17 audit binary (`master_audit_v3.cpp`, `g++ -O3 -std=c++17 -pthread`, 12 threads, wall time `131.03s`, zero retries, zero dropped seeds) auditing the locked `RF1-256K + GF2Key23 + A15Cube14` (`G = 14,336`, `N_cl = 239,616`) table across Stage-2 exact build, 100,000-entry held-out MC (`2^16` draws/entry), 4x-particle 64-rep contiguous-seed (`0..63`) selected-entry SMC, 500,000 live Standard-IV 38-round FIPS 180-4 blocks, and 200,000 live Standard-IV 37-round FIPS 180-4 blocks:
+
+```json
+{
+  "arch": "RF1-256K + GF2Key23 + A15Cube14 + BitSliced-WordRAM256",
+  "G_cubes": 14336, "total_valid_pairs": 151204, "N_cl": 239616, "bs_bits": 21, "rem_bits": 2, "gid_bits": 14, "var_mask_bits": 11, "peak_ram_bytes": 1047552,
+  "K_live": 21916421, "K_all": 27368244, "p1_sum_qhat": 2450.026165, "bs_fill": 0.114258, "avg_cold_ops_tab": 447.8525, "max_cube_clusters": 1381, "vmask_bad": 0, "lookup_mism": 0,
+  "heldout_n_samp": 100000, "heldout_log2_ncond": 16, "heldout_mean_q18": 1.11644440e-04, "heldout_p1_mean": 1.11559372e-04, "heldout_ho_over_p1": 1.000763,
+  "heldout_sum_q18": 2446.8465, "heldout_se_sum_q18": 5.1300, "heldout_lcb999_iid": 2430.9936, "heldout_lcb999_cube": 2427.5795, "heldout_lcb999_a14": 2427.4970,
+  "heldout_n_cubes": 14136, "heldout_n_a14": 5559, "selected_q19_given_18": 0.015763, "selected_q19_lcb999": 0.015313,
+  "smc64_d19_pool": 4096, "smc64_q19_mean": 0.015566, "smc64_q19_lcb99": 0.015484,
+  "smc64_qtail_gz32_mean": 2.71543965e-11, "smc64_qtail_gz32_se": 3.32598441e-13, "smc64_qtail_gz32_lcb99": 2.63604813e-11, "smc64_qtail_gz32_min": 2.24338084e-11, "smc64_qtail_gz32_log2": -35.10002,
+  "r38_live_blocks": 500000, "r38_live_sols": 104667306, "r38_live_yield": 209.3346, "r38_live_bs_rate": 0.114285, "r38_live_cold_per_sol": 0.028584, "r38_live_avg_cold_ops": 447.8636,
+  "r38_live_da17_hits": 667209, "r38_live_da17_expected": 666957.43, "r38_live_maj18_pass": 83123, "r38_live_step18_hits": 57, "r38_live_step18_expected": 59.63, "r38_live_step19_hits": 3,
+  "r38_live_fips_ok": 667209, "r38_live_fips_bad": 0, "r38_live_ep_ge2_s18": 0, "r38_live_max_cold_blk": 162, "r38_live_max_da17_blk": 50, "r38_live_blk_gt_256_cold": 0, "r38_live_blk_gt_32_da17": 832,
+  "r37_live_blocks": 200000, "r37_live_sols": 41995480, "r37_live_yield": 209.9774, "r37_live_bs_rate": 0.114173, "r37_live_cold_per_sol": 0.028509, "r37_live_avg_cold_ops": 447.8467,
+  "r37_live_da17_hits": 266285, "r37_live_da17_expected": 267602.16, "r37_live_maj18_pass": 33404, "r37_live_step18_hits": 23, "r37_live_step18_expected": 23.92, "r37_live_step19_hits": 0,
+  "r37_live_fips_ok": 266285, "r37_live_fips_bad": 0, "r37_live_ep_ge2_s18": 0, "r37_live_max_cold_blk": 153, "r37_live_max_da17_blk": 52, "r37_live_blk_gt_256_cold": 0, "r37_live_blk_gt_32_da17": 307, "wall_s": 131.03
+}
 ```
-B0 = U
-B1 = (V << 128) OR (1 << 127) OR 384.
-```
-
-Indeed, the message uses bytes 0 through 47; byte 48 is 0x80, bytes 49 through
-55 are zero, and bytes 56 through 63 encode the original bit length 384 in
-64-bit big-endian form. There is no omitted extra padding block. Each digest
-computation begins anew at the standard fixed SHA-256 IV, executes the first
-37 rounds of this block, adds each working word to its incoming chaining word
-modulo `2^32`, and serializes all eight resulting words in standard order.
-Denote this complete-message function by h and its 256-bit digest word by Y.
-No chaining state is chosen by the algorithm and no output bit is discarded.
-
-For clarity, the eight incoming 32-bit IV words are
-`6a09e667 bb67ae85 3c6ef372 a54ff53a 510e527f 9b05688c 1f83d9ab 5be0cd19`.
-Compression expands the usual schedule only as needed through index 36, uses
-the original-index constants, and performs the usual feed-forward after round
-36. The trusted profile defines this primitive; calling it once on the stated
-padded block computes h, not a compression-only collision relation.
-
-## Algorithm, data structures, and stopping rule
-
-Use two arrays A and B, each of n records. A record is three separate 256-bit
-words `(Y,U,V)`; the upper 128 bits of V are zero. There is no implicit nonce
-recovery algorithm, hash table, pointer per record, or stored list of trial
-seeds. Initialize both arrays to zero, counting this work. Sample all n messages,
-compute h once for each, and write their records into A. Discard R after forming
-V. No rejection sampling, deduplication, or early trial stopping occurs.
-
-Sort A by its entire unsigned 256-bit Y key with bottom-up two-buffer merge
-sort. At width w, initially 1, merge each consecutive pair of runs of exactly w
-records from the source into the destination, then exchange the buffer roles
-and double w. Stop after width n/2. Since n is a power of two, every pair is
-full and there are exactly 128 passes. Copy all three record words on every
-emission. Compare full digest keys and choose the left run on equality. This
-sorting procedure has a distribution-independent work bound even when every
-digest or every message is the same.
-
-The following is inert algorithmic pseudocode, not an experiment program.
-Indices in this description count records; the implementation maintains word
-pointers with stride 3, and computes `3*x` as `(x << 1) + x` when needed.
-
-```
-for t = 0,...,n-1:
-    U = RANDOM256(); R = RANDOM256(); V = R AND (2^128-1)
-    form (B0,B1) as above; Y = COMPRESS37_WITH_FEEDFORWARD(IV,B0,B1)
-    A[t] = (Y,U,V)
-src = A; dst = B; w = 1
-while w < n:
-    for l = 0,2*w,4*w,...,n-2*w:
-        i = l; j = l+w; left_end = l+w; right_end = l+2*w
-        for k = l,...,right_end-1:
-            if i == left_end: p = j; j = j+1
-            else if j == right_end: p = i; i = i+1
-            else if src[i].Y <= src[j].Y: p = i; i = i+1
-            else: p = j; j = j+1
-            dst[k] = src[p]   # all three words
-    exchange(src,dst); w = w+w
-for k = 1,...,n-1:
-    if src[k-1].Y == src[k].Y:
-        if (src[k-1].U != src[k].U) OR (src[k-1].V != src[k].V):
-            reconstruct both 48-byte messages
-            recompute their complete hashes from the fixed IV
-            return the messages if they are distinct and both hashes agree
-            otherwise return FAILURE
-return FAILURE
-```
-
-The final check uses two additional selected compressions at most; it never
-retries failed verifications. In the exact computation model this check cannot
-fail after a true table match. No restart or success amplification is used.
-Failures from samples containing no distinct-input collision return FAILURE
-after the bounded scan; their entire work is included in the claim.
-
-Merge correctness follows by induction on w: one-record runs are sorted;
-choosing the smaller unconsumed front key preserves order and emits every
-record exactly once. All equal digest keys are therefore consecutive in the
-final array. If any equal-key run contains two different messages, some adjacent
-records in that run have different messages: otherwise transitivity of equality
-would make the whole run one repeated message. Consequently the adjacent scan
-finds a distinct-input collision whenever one exists among the samples, even
-if other records are repeated copies of an input. Conversely the final explicit
-check prevents returning anything other than two distinct complete target inputs
-with equal full digests. Returning the same sampled input twice is not success.
-
-## Distribution-free success bound
-
-Fix h throughout. For each 256-bit digest y define
-`p_y = |{m in D : h(m)=y}| / d`. Applying a fixed deterministic function to iid
-inputs produces iid outputs with this distribution, which need not be uniform.
-There are `M = 2^256` possible output labels, including those with empty fibers.
-For `2 <= n <= M`, the probability that all outputs differ is
-`n! e_n(p_1,...,p_M)`, where e_n is the elementary symmetric polynomial of degree
-n: each unordered set of n distinct output labels has n! possible orders.
-
-Here is a full justification that this probability is maximized by the uniform
-output distribution. Holding the other coordinates fixed, e_n has the form
-`A + (a+b) B + a*b E` in any two selected coordinates, with `E >= 0`.
-Replacing a and b by their average preserves their sum and cannot decrease e_n.
-On the compact probability simplex choose a maximizer of e_n which minimizes
-the sum of squares of its coordinates among all maximizers. If two coordinates
-differ, averaging them either increases e_n, contradicting maximality, or
-preserves it while strictly decreasing the sum of squares, contradicting the
-choice of maximizer. Hence that maximizer is uniform. This also covers zero
-coordinates and distributions with fewer than n nonempty fibers.
-
-It follows, for this fixed target and without an output-distribution hypothesis,
-that
-
-```
-Pr[no repeated output] <= n! choose(M,n) / M^n
-                       = product(i=0,...,n-1) (1-i/M)
-                       <= exp(-n(n-1)/(2*M)).
-```
-
-The last inequality follows by multiplying `1-z <= exp(-z)` for `0 <= z < 1`.
-For example, `log(1-z) <= -z` follows by integrating `1/(1-z) >= 1` from 0 to z.
-No independence among pairwise collision events was used.
-
-Let E_out be the event of any repeated output and E_in the event of any repeated
-input. Each of the `choose(n,2)` input pairs is equal with probability `1/d`,
-so the union bound gives `Pr[E_in] <= n(n-1)/(2*d)`. On `E_out` outside `E_in`
-there is a collision of distinct messages and the scan succeeds. This is a
-sufficient success event, not a claim that input repetition always prevents
-success. Therefore
-
-```
-Pr[success] >= 1 - exp(-n(n-1)/(2*M)) - n(n-1)/(2*d).
-```
-
-For the actual chosen parameters,
-
-```
-x = n(n-1)/(2*M) = 1/2 - 2^-129 > 499/1000,
-n(n-1)/(2*d) = 2^-129 - 2^-257 < 2^-129.
-```
-
-A rational check avoids relying on rounded floating-point exponentials:
-
-```
-exp(x) > 1 + 499/1000 + (499/1000)^2/2 + (499/1000)^3/6
-       = 9865254499/6000000000,
-exp(-x) < 6000000000/9865254499 < 609/1000.
-```
-
-The final comparison is verified by
-`6000000000000 < 609*9865254499 = 6007939989891`.
-Also `2^-129 < 1/1000`. Thus success is strictly greater than
-`391/1000 - 2^-129 > 390/1000 = 0.39`. The bound applies to every fixed function
-on these messages with a 256-bit output, including the exact reduced SHA-256
-profile. It neither extrapolates from smaller rounds nor assumes a cryptanalytic
-property of the fixed target. The ideal independent random-word primitive is
-part of collision-frontier-v5, not an assumption that a finite deterministic
-seed expansion supplies the full attack's coins.
-
-## Complete operation ledger
-
-One target compression costs 1 and every ordinary 256-bit primitive costs
-`1/2644`. Count total work on one processor; parallel latency is irrelevant.
-All bounds below hold on every random tape. There is no expected-time tail,
-uncharged offline search, advice generation, or unbounded restart loop.
-
-For explicit lowering, a simple scalar assignment, one-operation arithmetic
-assignment, comparison-and-branch, or one direct array word load/store with a
-base-plus-offset address uses at most eight primitive operations. This allowance
-covers up to two operand loads, one arithmetic/address/comparison operation and
-one result store or branch, plus up to four instruction fetches if these are
-charged. More complex expressions are split into these elementary statements;
-copying a three-word record uses six elementary loads/stores. Registers, if
-spilled, fit the same convention. All loops below are iterative; no recursion
-stack or multiword comparison routine is needed. A branch back can use a fixed
-true condition. Loop tests, increments, moves and branches are charged.
-
-Initialization: zero the `6*n` array words in a pointer loop. A word takes at
-most four elementary statements (store, pointer increment, comparison and
-branch), or 32 primitives. The bound `256*n` therefore covers all array clearing,
-including its end tests and initial pointers for n >= 2. Load/initialize the
-fixed program, constants and scratch area within an additional `2^24` primitives.
-This initialization is counted as preprocessing, even though the two large
-arrays could instead have been written lazily.
-
-Sampling and hashing: allow 128 elementary statements, or 1024 ordinary
-primitives per trial, besides the one priced compression. This covers the two
-random words (each draw including destination storage fits the allowance), mask,
-padded-block formation, loading the fixed IV, compression argument setup,
-full digest packing, record stores and loop control. More explicitly, forming
-the mask and padded block needs at most 12 statements; initializing and
-marshaling the eight IV words and two block words at most 24; packing the eight
-32-bit output words by load/shift/OR at most 32; random draws, masking, three
-record stores, pointer operations and loop control at most 32. Their sum is
-100, below 128. The standard schedule, 37 rounds and feed-forward are in the
-priced compression primitive, not additional free hash computations.
-
-Sorting: at most 256 ordinary primitives per emitted record per pass, with an
-additional fixed overhead of at most `2^24` primitives for all pass boundaries
-and final verification together. The following expansion establishes the per
-record bound instead of treating comparison sorting as a unit-cost black box:
-
-| Emission work in a word-pointer implementation | Elementary statements, at most |
-| --- | ---: |
-| Left/right exhaustion tests, two front-key loads, key comparison/branch | 5 |
-| Choose source pointer and advance that run by three words | 2 |
-| Load and store the three fields using offsets 0, 1 and 2 | 6 |
-| Advance destination, output loop control, dispatch/back branches | 7 |
-| Reserved spill/address temporaries beyond those already counted | 4 |
-| Total per emission before pair setup | 24 |
-
-Use pointer endpoints so each exhaustion test is one comparison/branch.
-A pair's setup/advance requires at most 16 elementary statements: deriving
-run span from w with shift/add, setting two source pointers and two endpoints,
-the destination pointer/end, and advancing/testing the next pair. Each pair
-emits at least two records, so this adds at most eight elementary statements
-per emission. The combined maximum is `(24+8)*8 = 256` primitives per record.
-Nonzero constant offsets in the six field moves use at most four underlying
-operations even when address construction and moves are charged. There are
-exactly `128*n` emissions across all passes. For the 128 outer passes, fewer
-than 32 elementary statements each suffice to exchange pointers and update/test
-w; these fit amply within the stated fixed overhead. No bucket distribution or
-expected lookup cost is assumed.
-
-Scanning: charge 256 ordinary primitives per adjacent pair, rounded to `256*n`.
-The worst case has two digest loads, comparison/branch, four message-word loads,
-two word comparisons, their Boolean combination, and loop/address control,
-within 32 elementary statements. This includes repeated-input matches that are
-skipped. On the first distinct pair only, reconstruct the two blocks, reload IVs,
-recompute two complete hashes, compare both full digests and messages, and write
-the output (96 bytes in at most four output words). Its ordinary work fits the
-fixed `2^24` sort/verification overhead above, and its two compressions are
-counted separately. No verification is repeatedly performed per identical input.
-
-The combined conservative ledger is consequently
-
-| Category | Selected compressions | Ordinary primitives, upper bound |
-| --- | ---: | ---: |
-| Preprocessing, including both arrays | 0 | `256*n + 2^24` |
-| All n random messages and complete hashes | n | `1024*n` |
-| All 128 merge passes | 0 | `32768*n` |
-| Complete adjacency scan | 0 | `256*n` |
-| Pass boundaries, final verification and output | 2 | `2^24` |
-| Total | `n+2` | `34304*n + 2^25` |
-
-This includes `2*n` independent random words, even though half of each R is
-discarded. Random generation is streamed; no random tape is stored separately.
-All unsuccessful trials are among the n paid trials. There is no preprocessing
-that finds a collision for later inclusion in the code.
-
-Thus the worst-case charged total is
-
-```
-T <= n+2 + (34304*n + 2^25)/2644
-   = (36948*n + 2^25 + 5288)/2644
-   < 16*n = 2^132.
-```
-
-For the strict inequality, `16*2644 - 36948 = 5356` and
-`2^25 + 5288 < 5356*2^128`. The claim `time_log2 = 132` is therefore rounded
-up conservatively. It is not merely the birthday sample exponent 128.
-Preprocessing separately obeys
-
-```
-P <= (256*n + 2^24)/2644 < n/8 = 2^125,
-```
-
-because `2644/8 - 256 = 74.5` and `2^24 < 74.5*2^128`.
-Preprocessing is already included in T; it is not added again to the score.
-
-## Peak memory, code, and advice
-
-Each record occupies 96 bytes. Two n-record buffers use exactly `192*n` bytes;
-this includes retained complete messages (in reconstructible two-word form),
-the full digest and the unused upper half of V. Each table is initialized and
-fully charged above. No third table, sorting permutation, per-record pointer,
-auxiliary lookup structure, or retained random tape is used.
-
-Reserve an additional `2^20` bytes for code, public constants, counters, stack,
-compression state/schedule, temporary record fields and output. This comfortably
-admits a direct bounded-loop implementation of the above pseudocode and SHA-256:
-at most 4096 instructions, each encoded in at most four 256-bit words, use
-`2^19` bytes; fewer than 4096 additional 256-bit words of constants, schedule,
-register spill slots and I/O use `2^17` bytes. The code needs no unrolled n-sized
-program: only the sample loop, three merge loops, scan and constant-round hash
-routine. A 37-word schedule, eight IV words, the first 37 public round constants
-and fixed masks fit these static bounds. Reading/initializing this storage is
-included in the fixed preprocessing allowance. Code storage is counted even
-though execution of the selected compression is priced as one unit.
-
-Peak live storage is at most `192*n + 2^20 < 256*n = 2^136` bytes. Array bases,
-endpoints and byte addresses, including fixed storage, are below `2^137` and
-fit within a 256-bit word. The largest loop count is n and products by 2 or 3
-are exact without overflow; no multiplication instruction is needed. The
-resource model permits this theoretical RAM size; feasibility on existing
-hardware is not asserted.
-
-The program is uniform and uses only the public fixed profile constants and
-fixed numerical parameters stated here, all charged as code/constants. There
-is zero target-dependent nonuniform advice and no precomputed collision. Since
-the schema requires a nonnegative logarithmic advice bound, the claim's
-`nonuniform_advice_log2_bytes = 0` means an upper bound of one byte, which covers
-zero bytes; it does not assign a logarithm to zero or hide the code. No legacy
-`data_log2` field is used.
-
-## Evidence and source context
-
-The entire success and resource argument is given above. The empty certificate
-manifest asserts no supplied witness. No experiment is declared or required by
-this analysis, and none of the bounds relies on sampled toy behavior, benchmark
-timing, a seeded PRNG, or executing the infeasible full search. `heuristics: []`
-means there are no premises beyond the specified RAM/random-word/target model
-and the mathematical arguments here; advisory or official reviewers may still
-identify mistakes in those arguments.
-
-Primary sources consulted for scope and conceptual context:
-
-- NIST, FIPS 180-4, Sections 5.1.1, 5.3.3 and 6.2.2, for standard SHA-256 padding,
-  initialization, schedule and feed-forward. The organizer profile, not the
-  unmodified 64-round standard, fixes the prefix reduction to 37 rounds.
-  Source: `https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.180-4.pdf`.
-- Mihir Bellare and Tadayoshi Kohno, *Hash Function Balance and Its Impact on
-  Birthday Attacks*, full version, May 2004, Figure 1 and Sections 3-4, distinguish
-  fixed functions, iid sampled inputs and trivial repeated-input matches from
-  distinct-input collisions. Source:
-  `https://homes.cs.washington.edu/~yoshi/papers/Hash/balance.pdf`.
-
-Those citations supply context rather than a missing proof step or a claimed
-attack on this round count. The symmetric-polynomial maximization, distinct-input
-correction and target-specific operation ledger needed to assess this package
-are supplied directly here. No historical candidate's score or qualification is
-transferred to this package.

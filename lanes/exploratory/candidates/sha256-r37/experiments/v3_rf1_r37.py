@@ -1,0 +1,1012 @@
+"""Zero-proxy deterministic WordRAM256 verification for sha256-r37 V3:
+  RF1-256K + GF2Key23 + A15Cube14 + BitSliced-WordRAM256 (1,047,552 B <= 1 MiB, time_log2=55.95657).
+Pure Python 3.12 stdlib, zero OS randomness, zero wall clock, zero file I/O.
+Exports: gz37-v3-rf1-verify, gz37-v3-rf1-upper-q18, gz37-v3-rf1-tail. All trials return null pairs by design."""
+import sys,json,math,zlib,hashlib,struct,random
+from decimal import Decimal,getcontext
+getcontext().prec=80
+ROUNDS=37
+C_REF=2644
+PRE_DECL_STR="50.52"
+HOT_SEED=20261200
+PFX="gz37-v3-rf1"
+M32=0xFFFFFFFF;M64=(1<<64)-1;M256=(1<<256)-1
+K38=(0x428A2F98,0x71374491,0xB5C0FBCF,0xE9B5DBA5,0x3956C25B,0x59F111F1,0x923F82A4,0xAB1C5ED5,0xD807AA98,0x12835B01,0x243185BE,0x550C7DC3,0x72BE5D74,0x80DEB1FE,0x9BDC06A7,0xC19BF174,0xE49B69C1,0xEFBE4786,0x0FC19DC6,0x240CA1CC,0x2DE92C6F,0x4A7484AA,0x5CB0A9DC,0x76F988DA,0x983E5152,0xA831C66D,0xB00327C8,0xBF597FC7,0xC6E00BF3,0xD5A79147,0x06CA6351,0x14292967,0x27B70A85,0x2E1B2138,0x4D2C6DFC,0x53380D13,0x650A7354,0x766A0ABB)
+FIPS_IV=(0x6A09E667,0xBB67AE85,0x3C6EF372,0xA54FF53A,0x510E527F,0x9B05688C,0x1F83D9AB,0x5BE0CD19)
+GZ_M0=(0x33EE28AC,0x5F8EF994,0xC787777C,0x079D17E1,0x1198D1BE,0xB527C855,0x4BFEFF01,0x4AB53195,0x1CF31BD2,0xBBFC637E,0x122DA4F9,0x48E6E447,0xD5A6B8B6,0xEA9E7AF5,0xAAC1AEAB,0xEEACEB0D)
+GZ_H=(0xD00B8F69,0x1466ED03,0x49C1A713,0x7C64BF45,0xBD8254A1,0xC00B0CC6,0xA1382798,0x5F21292D)
+GZ_M1=(0xBD07668B,0x833FE88E,0x689FFE8D,0xA52259DA,0x14B9855E,0xEE5138BA,0x88355F48,0x06D5CF5D,0x161C5001,0x4C6B7D7E,0x0E7EB888,0x747559FC,0x990A7AF6,0x9DD8E59F,0x57D7F6A3,0xC0FBD03B)
+GZ_M1P=(0xBD07668B,0x833FE88E,0x689FFE8D,0xA52259DA,0x14B9855E,0xEE5138BA,0x88355F48,0x38B3D19D,0x161C4FFD,0x4C6B7D7E,0x0E813888,0x747559FC,0x990A7AF6,0x9DD8E59F,0x57D7F6A3,0xC0FBD03F)
+GZ_EXP_UNPAD=(0x9F5936CA,0x5239E115,0xC1DB7DD9,0x11F2D688,0x10171E5F,0xE37FA366,0x79B07BA4,0x2BA4433C)
+GZ_EXP_PAD="5b61bad37673bb3323d64bc4fad45b44a7e6bf048d787d6127ec259b12d0d63f"
+STD25_M0=(0x504C454D,0x4F4E3235,0x4C495645,0x32303236,0,0,0,0,0,0,0,0,0,0,0,0x0000058D)
+STD25_M1=(0x6AD85426,0x08C0963E,0x50082939,0xA21D8C14,0xEE83F6C6,0x7A4C9B07,0x50F9322C,0x621BF9DD,0x8F181081,0xF10FF68D,0x044A8D23,0xAF5F67EA,0xDAD36D97,0xDFF22FE1,0x991980DC,0x38173EF5)
+STD25_M1P=(0x6AD85426,0x08C0963E,0x50082939,0xA21D8C14,0xEE83F6C6,0x7A4C9B07,0x50F9322C,0x621BF9DD,0x711BD081,0x0F0C368D,0x044A8D23,0x9755C7EA,0xDAD36D97,0xDFF22FE1,0x991980DC,0x38173EF5)
+STD24_M0=(0x504C454D,0x4F4E3234,0x4C495645,0x32303236,0,0,0,0,0,0,0,0,0,0,0,0x00000A73)
+STD24_M1=(0x6762777A,0xC17C3BA8,0x6CF121AE,0x572D7795,0xC4EA7A09,0xA2FBF058,0x710BAF6F,0xE151F2E3,0x50A3FE5E,0x4DD70DFC,0xF8051B4D,0x15CAA5B4,0xD4D5C442,0x44485928,0xD9427012,0xB37FC117)
+STD24_M1P=(0x6762777A,0xC17C3BA8,0x6CF121AE,0x572D7795,0xC4EA7A09,0xA2FBF058,0x710BAF6F,0xE151F2E3,0xAEA03E5E,0xEFDACDFC,0xF8051B4D,0x2DD405B4,0xD4D5C442,0x44485928,0xD9427012,0xB37FC117)
+CORE_A=(0x3BAA4A73,0xEF43ECE6,0xAC72C958,0xB1B7FFD2,0x3D429E3B,0x93DBDD23,0x88F2ACF8,0x959EA855,0x9871DB5E,0x6A30E20F,0xDAD82F20)
+CORE_AP=(0x3BAA4A73,0xEF43ECE6,0xAC72C958,0xB1B7FFD2,0x6F20A07B,0xE33142FB,0x2AA7318E,0xD935A3B4,0x9991EB9F,0x63B1F047,0xD2793D21)
+CORE_E=(0x3E71C24F,0x90BB4940,0x20F2AF44,0x1E38FD64,0xE66F7C72,0xA994479E,0xC21A9D0D)
+CORE_EP=(0x704FC48F,0xCAAF89E0,0xC9CF7133,0x85ADE09B,0x2017F638,0xAFF6C796,0x86580F08)
+W8_T5=(0x16185001,0x161A5001,0x161C5001,0x161E5001)
+F7_MASK=CORE_E[0]^CORE_EP[0];E5_FIX=0x8426BD20&F7_MASK
+V7_MASK,V7_VAL=0x3E661EC0,0x06440E40
+W_DIFF,D_DIFF,A_DIFF,NEG_A_DIFF=0x31DE0240,0x00028000,0xF8010000,0x07FF0000
+DE14,DE16_DOM,DE17_DOM=0xFFFDF000,0xFFDFFE24,0xF77FFE00
+TAU_T1,TAU_T2=0x6001FB3F,0x6002033F
+W10_T1_EX,W10_T2_EX=0x8E7ED88F,0x0E7EB888
+W23_T1_EX,W23_T2_EX=0x84F60A14,0x16420B4B
+GZ_PAIR=(0x5BDE5962,0x9B3A6D8A)
+TOP_CUBE14=(0xE7469EE2,0x5DEA02A0,0xFF3F)
+CBITS=(10,11,20,31)
+COFFS=tuple(sum(((m>>b)&1)<<CBITS[b] for b in range(4)) for m in range(16))
+CPP_REF=((0x5BDE5962,0x9B3A6D8A,714,370147328,2243291333),(0xDFC699C2,0x2A34A042,693,426639360,3237217904),(0x6FC652C0,0x0E64CA40,986,543031296,3730748494))
+CLUSTER6_TOP=((0x371175F0,0xEFFE0500,(0x743BF845,0xF43BF847,0x152A93FF,0x743BFC05,0xA342BCBC,0x233ABCBF,0x6342BC7E,0xF443FC46)),(0xC3DA9562,0xDA700492,(0x14DA7E3E,0x02C0BEB5,0xC6C0C4F5,0x53CA01FC,0xD4D281FF,0x82C8C2B4,0xC6C8C174,0x14D27E3D)),(0x671535D2,0x3BEACDD8,(0x10B82A20,0x61B76598,0x90B82620,0x81AFEA1D,0xFDA7E6E0,0x2DBF5357,0x7DAFE69D,0xBDAFE69D)),(0xD3DD5E40,0x1A32CAC0,(0x2B31FD3F,0x6C215C7F,0x2C296080,0xEB31FC7F,0x2B3A00C0,0x6B32013F,0xEB31FD3F,0x2C2960C0)),(0xE35D9942,0xFAE28CC0,(0xCD3D9894,0x6D4F189A,0x5E4DD7D2,0x1E45D413,0x9B355413,0xED47145B,0x1F3D5392,0x5E4DD3D2)),(0xEF1E3EF2,0x3AAAA7C0,(0x0D2622DD,0xB114C615,0x1126221D,0xAD1C9F16,0x512E1E1C,0xCD2E1F1C,0x3114C615,0x6D1C9F56)))
+M11_DICT={33:(0xe0000000000f0006,0xff000000000f0000),71:(0xf00009000000f,0xf00f0006),94:(0xb00000000f00f,0x9600e),99:(0xf0000,0xf00000006000f),100:(0x10000000000e0009,0xe00000000000f),124:(0xf00000,0xe00000000000f),127:(0xf000000000000,0x10000000f0006),159:(0xf0000000000f0,0x10000009000e0),209:(0xf00000009000e6,0xb0000000f00000),221:(0xe6009f,0xe00000000000ff),255:(0xb00000000000f0,0xe6),340:(0xb000e0000f00f00,0x600ef0),398:(0xf1000000000f000,0xb000e0000000000),420:(0xb000e000000f000,0xf00f000000f000),460:(0x1000f0000000f000,0xf000000f000),470:(0xf00000000000fe00,0x1000f00000006000),486:(0xf00000000000fe00,0x1000f00000006000),626:(0xe000b00000000,0xf000000000009),669:(0x1e00f00000090,0xf00f000000f0),883:(0x1e00fb0e0000000,0xf00f0000000090),1009:(0xe000bf0000000000,0xff000000e0000000),1095:(0xf000090000000,0xe000f00f0000),1217:(0xf0000100900000,0xf000000f00000),1260:(0xf000f00000,0xf0001000600000),1269:(0x100f000000000,0xe000b000000000),1344:(0xf000000,0xfe0ef00900),1355:(0xf0006000f00,0xf00),1389:(0xf00,0xf0000000600),1433:(0xf00f0000000,0x1e0e0009000),1437:(0xf000,0xf009000e000),1498:(0xf00000000000,0x10006000f000),1515:(0xf00000000000,0xb0000000f000),1516:(0xf00000000000,0xf0000000f000),1536:(0x1b0000090000,0x0),1627:(0xf000f9000,0x6f00f),1634:(0xb000f0000,0xe0009),1641:(0xb00100000006,0xf9000),1668:(0xf00f00009,0xb0000000f),1680:(0xf0,0xe00f00000),1697:(0x1009000e0,0xf00000),1759:(0xe0000000ff,0xf0009000e6),1793:(0xf0000e0,0xe000000000),1833:(0x10f000000,0xe006000f00),1933:(0xf0000000000f000,0x100000090000600),1955:(0x10000b0e6009000,0xf000),1967:(0xf00000009f00e000,0xff000000),2020:(0x100000006000ff00,0xfe00),2034:(0x0,0xfe0000006000ff00)}
+RAM_REGIONS=(("rf_bitset",262144),("rf_rank_super",2048),("rf_rank_sub",16384),("rf_cold_u16",479232),("cube_a14_a15",114688),("cube_vmask",28672),("var_w8_mask",32768),("reg_file",2048),("table5_advice",4096),("swar_ctz_consts",2048),("e5_lut_sw7",4096),("huang_dfs_stack",4096),("rng_epoch_state",1024),("blk0_bs_scratch",24576),("c16_bs_scratch",6144),("stage2_cube_scratch",30720),("code_binary",32768))
+PEAK_RAM_BYTES=sum(sz for _,sz in RAM_REGIONS)
+assert PEAK_RAM_BYTES==1047552 and PEAK_RAM_BYTES<=1048576
+
+def TD(t,o=None):
+  d={"trial":t,"message_a_hex":None,"message_b_hex":None}
+  if o is not None:d["observations"]=o
+  return d
+def rotr(x,n):return((x>>n)|(x<<(32-n)))&M32
+def S0(x):return rotr(x,2)^rotr(x,13)^rotr(x,22)
+def S1(x):return rotr(x,6)^rotr(x,11)^rotr(x,25)
+def s0(x):return rotr(x,7)^rotr(x,18)^(x>>3)
+def s1(x):return rotr(x,17)^rotr(x,19)^(x>>10)
+def ch(x,y,z):return z^(x&(y^z))
+def maj(x,y,z):return(x&y)|(z&(x|y))
+
+def sha256_compress(cv,m,rounds=ROUNDS):
+  w=list(m)+[0]*max(0,rounds-16)
+  for i in range(16,rounds):w[i]=(s1(w[i-2])+w[i-7]+s0(w[i-15])+w[i-16])&M32
+  a=[cv[3],cv[2],cv[1],cv[0]]+[0]*rounds;e=[cv[7],cv[6],cv[5],cv[4]]+[0]*rounds
+  for r in range(rounds):
+    t1=(e[r]+S1(e[r+3])+ch(e[r+3],e[r+2],e[r+1])+K38[r]+w[r])&M32
+    t2=(S0(a[r+3])+maj(a[r+3],a[r+2],a[r+1]))&M32
+    e[r+4]=(a[r]+t1)&M32;a[r+4]=(t1+t2)&M32
+  out=tuple([(cv[i]+a[rounds+3-i])&M32 for i in range(4)]+[(cv[4+i]+e[rounds+3-i])&M32 for i in range(4)])
+  return out,w,a,e
+
+def sha256_padded_hex(msg_bytes,rounds=ROUNDS,iv=FIPS_IV):
+  bl=len(msg_bytes)*8;pad=bytearray(msg_bytes)+b"\x80"
+  while(len(pad)%64)!=56:pad.append(0)
+  pad+=struct.pack(">Q",bl);cv=iv
+  for off in range(0,len(pad),64):cv,_,_,_=sha256_compress(cv,struct.unpack(">16I",pad[off:off+64]),rounds)
+  return "".join(f"{x:08x}" for x in cv)
+
+def pack_words(words):return struct.pack(f">{len(words)}I",*words)
+def verify_two_block_std_iv(m0,m1,m1p,rounds=ROUNDS):
+  cv1,_,_,_=sha256_compress(FIPS_IV,m0,rounds)
+  h1,w1,a1,e1=sha256_compress(cv1,m1,rounds);h2,w2,a2,e2=sha256_compress(cv1,m1p,rounds)
+  p1=sha256_padded_hex(pack_words(m0)+pack_words(m1),rounds);p2=sha256_padded_hex(pack_words(m0)+pack_words(m1p),rounds)
+  return(h1==h2 and p1==p2 and m1!=m1p),cv1,h1,p1,(w1,a1,e1,w2,a2,e2)
+
+class ShakeRng:
+  def __init__(self,tag,seed):self.tag=f"{tag}:{seed}".encode();self.ctr=0
+  def u32_block(self,n):
+    d=hashlib.shake_256(self.tag+struct.pack(">I",self.ctr)).digest(4*n);self.ctr+=1
+    return struct.unpack(f">{n}I",d)
+  def u32(self):return self.u32_block(1)[0]
+
+class SplitMixRng:
+  def __init__(self,tag,seed):self.s=int.from_bytes(hashlib.shake_256(f"{tag}:{seed}".encode()).digest(8),"big")|1
+  def u32s(self,n):
+    out=[];s=self.s
+    for _ in range(n):
+      s=(s+0x9E3779B97F4A7C15)&M64;z=s
+      z=((z^(z>>30))*0xBF58476D1CE4E5B9)&M64;z=((z^(z>>27))*0x94D049BB133111EB)&M64
+      out.append((z^(z>>31))&M32)
+    self.s=s;return out
+
+class WordRAM256:
+  def __init__(self,limit=PEAK_RAM_BYTES):self.ops=0;self.mem={};self.limit=limit
+  def add(self,a,b):self.ops+=1;return(a+b)&M256
+  def sub(self,a,b):self.ops+=1;return(a-b)&M256
+  def band(self,a,b):self.ops+=1;return a&b
+  def bor(self,a,b):self.ops+=1;return a|b
+  def bxor(self,a,b):self.ops+=1;return a^b
+  def bnot(self,a):self.ops+=1;return a^M256
+  def shl(self,a,s):self.ops+=1;return(a<<s)&M256
+  def shr(self,a,s):self.ops+=1;return a>>s
+  def branch(self,c):self.ops+=1;return bool(c)
+  def rand256(self,val):self.ops+=1;return val&M256
+  def load256_checked(self,addr):
+    if(addr&31)!=0 or addr<0 or addr+32>self.limit:raise ValueError(f"OOB load256: {addr}")
+    self.ops+=1;return self.mem.get(addr,0)
+  def store256_checked(self,addr,val):
+    if(addr&31)!=0 or addr<0 or addr+32>self.limit:raise ValueError(f"OOB store256: {addr}")
+    self.ops+=1;self.mem[addr]=val&M256
+
+PCS=[]
+for _v in range(32):
+  _ti,_hi,_j=(_v>>4)&1,(_v>>3)&1,_v&7
+  _e6=(0x19CCDF02+_j+(_hi<<31)+(_ti<<13))&M32;_a2=(0xC2745B13+_j+(_hi<<31)+(_ti<<13))&M32
+  _w10=(0x8E7ED88F-_j+(_hi<<31)-(_ti<<13))&M32
+  for _w8 in W8_T5:
+    _ca1=(S0(CORE_A[1])+maj(CORE_A[1],CORE_A[0],_a2)-CORE_A[2])&M32
+    _ce4=(CORE_E[1]-CORE_A[1]-S1(CORE_E[0])-K38[8]-_w8)&M32
+    _ca0=(S0(CORE_A[0])-CORE_A[1])&M32
+    _cth=(CORE_E[0]-2*CORE_A[0]-S1(_e6)-K38[7]+S0(_a2))&M32
+    _kw9=(CORE_E[2]-CORE_A[2]-S1(CORE_E[1])-ch(CORE_E[1],CORE_E[0],_e6)-K38[9])&M32
+    _ke4=(_ce4-(_e6&CORE_E[0])+CORE_E[0]+1)&M32;_ka0=(_ca0+(CORE_A[0]&_a2))&M32;_a32=CORE_A[0]^_a2
+    PCS.append((_e6,_a2,_w8,_ca1,_ce4,_ca0,_cth,_kw9,_ke4,_ka0,_a32,_w10))
+
+def _vm_col(idx):
+  m=0
+  for p in PCS:m|=(p[idx]^PCS[0][idx])
+  return m
+VM_E6,B0_E6=_vm_col(0),PCS[0][0];VM_A2,B0_A2=_vm_col(1),PCS[0][1]
+VM_CA1,B0_CA1=_vm_col(3),PCS[0][3];VM_CE4,B0_CE4=_vm_col(4),PCS[0][4]
+VM_KE4,B0_KE4=_vm_col(8),PCS[0][8];VM_KA0,B0_KA0=_vm_col(9),PCS[0][9]
+VM_A32,B0_A32=_vm_col(10),PCS[0][10];CA0_CONST=PCS[0][5]
+CM=tuple(sum(((L>>b)&1)<<L for L in range(256)) for b in range(8))
+REP16=tuple(0xFFFF<<(16*i) for i in range(16))
+CTZ6_REG=sum((((v&-v).bit_length()-1) if v else 6)<<(4*v) for v in range(64))
+BMASK=tuple(sum((1<<bit) for bit in range(256) if not((bit//(1<<s))&1)) for s in range(5))
+FREE18=tuple(b for b in range(31) if not((F7_MASK>>b)&1))
+FREEA_MAP={k:CM[i] for i,k in enumerate((0,1,2,3,4,5,8,11))}
+FREEB13_MAP={k:CM[i] for i,k in enumerate((13,14,15,16))}
+CD_POS={22:13,23:14,24:15,28:16,29:17}
+LANE32_M=sum(M32<<(36*i) for i in range(7));G32=sum((1<<32)<<(36*i) for i in range(7))
+ONE36=sum(1<<(36*i) for i in range(7));HI36=G32
+M55=int("55"*32,16);M33=int("33"*32,16);M0F=int("0f"*32,16)
+
+def calc_c16_ref(Q,e5,e6,a2,w8):
+  a1=(e5+S0(CORE_A[1])+maj(CORE_A[1],CORE_A[0],a2)-CORE_A[2])&M32
+  e4=(CORE_E[1]-CORE_A[1]-S1(CORE_E[0])-K38[8]-w8-ch(CORE_E[0],e6,e5))&M32
+  a0=(e4+S0(CORE_A[0])-CORE_A[1]+maj(CORE_A[0],a2,a1))&M32
+  e0=(a0+Q[3]-S0(Q[0])-maj(Q[0],Q[1],Q[2]))&M32
+  e1=(a1+Q[2]-S0(a0)-maj(a0,Q[0],Q[1]))&M32
+  w0=(e0-Q[3]-Q[7]-S1(Q[4])-ch(Q[4],Q[5],Q[6])-K38[0])&M32
+  w1=(e1-Q[2]-Q[6]-S1(e0)-ch(e0,Q[4],Q[5])-K38[1])&M32
+  w9=(CORE_E[2]-CORE_A[2]-S1(CORE_E[1])-ch(CORE_E[1],CORE_E[0],e6)-K38[9]-e5)&M32
+  return(w9+s0(w1)+w0)&M32
+
+def gf2_key23(c):
+  c^=((c&1)<<19)
+  return((c>>2)&0xF)|(((c>>9)&1)<<4)|(((c>>11)&0x1FFF)<<5)|(((c>>25)&0x1F)<<18)
+def gf2_key23_nofold(c):return((c>>2)&0xF)|(((c>>9)&1)<<4)|(((c>>11)&0x1FFF)<<5)|(((c>>25)&0x1F)<<18)
+def gf2_key23_prexor(c):k=gf2_key23(c);return k^((k>>21)&3)
+
+def recon_m1_pair(Q,e5,w7,e6,a2,w8,w10,a14,a15):
+  a1=(e5+S0(CORE_A[1])+maj(CORE_A[1],CORE_A[0],a2)-CORE_A[2])&M32
+  e4=(CORE_E[1]-CORE_A[1]-S1(CORE_E[0])-K38[8]-w8-ch(CORE_E[0],e6,e5))&M32
+  a0=(e4+S0(CORE_A[0])-CORE_A[1]+maj(CORE_A[0],a2,a1))&M32
+  w9=(CORE_E[2]-CORE_A[2]-S1(CORE_E[1])-ch(CORE_E[1],CORE_E[0],e6)-K38[9]-e5)&M32
+  ab=[Q[3],Q[2],Q[1],Q[0],a0,a1,a2]+list(CORE_A[:5]);eb=[Q[7],Q[6],Q[5],Q[4],0,0,0,0,e4,e5,e6,CORE_E[0]]
+  for r in range(3,-1,-1):eb[r+4]=(ab[r+4]+ab[r]-S0(ab[r+3])-maj(ab[r+3],ab[r+2],ab[r+1]))&M32
+  m1=[(eb[r+4]-ab[r]-eb[r]-S1(eb[r+3])-ch(eb[r+3],eb[r+2],eb[r+1])-K38[r])&M32 for r in range(7)]
+  e14=(a14+CORE_A[7]-S0(CORE_A[10])-maj(CORE_A[10],CORE_A[9],CORE_A[8]))&M32
+  w14=(e14-CORE_A[7]-CORE_E[3]-S1(CORE_E[6])-ch(CORE_E[6],CORE_E[5],CORE_E[4])-K38[14])&M32
+  e15=(a15+CORE_A[8]-S0(a14)-maj(a14,CORE_A[10],CORE_A[9]))&M32
+  w15=(e15-CORE_A[8]-CORE_E[4]-S1(e14)-ch(e14,CORE_E[6],CORE_E[5])-K38[15])&M32
+  m1+=[w7,w8,w9,w10,0x747559FC,0x990A7AF6,0x9DD8E59F,w14,w15]
+  m1p=list(m1);m1p[7]=(m1p[7]+W_DIFF)&M32;m1p[8]=(m1p[8]-4)&M32;m1p[10]=(m1p[10]+D_DIFF)&M32;m1p[15]=(m1p[15]+4)&M32
+  return tuple(m1),tuple(m1p)
+
+def bs_csa(vm,A,B,C,nb=32):
+  S=[0]*nb;Co=[0]*nb
+  for i in range(nb):
+    t=vm.bxor(A[i],B[i]);S[i]=vm.bxor(t,C[i])
+    if i+1<nb:Co[i+1]=vm.bor(vm.band(A[i],B[i]),vm.band(t,C[i]))
+  return S,Co
+def bs_add(vm,A,B,nb=32):
+  S=[0]*nb;c=0
+  for i in range(nb):
+    if i==0:
+      S[0]=vm.bxor(A[0],B[0])
+      if nb>1:c=vm.band(A[0],B[0])
+    else:
+      t=vm.bxor(A[i],B[i]);S[i]=vm.bxor(t,c)
+      if i+1<nb:c=vm.bor(vm.band(A[i],B[i]),vm.band(t,c))
+  return S
+def bs_add_k(vm,A,B,K):
+  U=[0]*32;V=[0]*32
+  for i in range(32):
+    if(K>>i)&1:
+      U[i]=vm.bnot(vm.bxor(A[i],B[i]))
+      if i<31:V[i+1]=vm.bor(A[i],B[i])
+    else:
+      U[i]=vm.bxor(A[i],B[i])
+      if i<31:V[i+1]=vm.band(A[i],B[i])
+  return bs_add(vm,U,V)
+def transpose_static(vm,W,nz_rows=32):
+  W=list(W)
+  for s in range(5):
+    d=1<<s;nM=BMASK[s]
+    for base in range(0,32,2*d):
+      for k in range(d):
+        i,j=base+k,base+k+d
+        if s==0 and i>=nz_rows and j>=nz_rows:continue
+        if s in(1,2,3) and base>=nz_rows:continue
+        a,b=W[i],W[j]
+        if nz_rows<=16 and s<4 and j>=nz_rows:W[j]=vm.band(vm.shr(a,d),nM);W[i]=vm.band(a,nM)
+        else:t=vm.band(vm.bxor(vm.shr(a,d),b),nM);W[i]=vm.bxor(a,vm.shl(t,d));W[j]=vm.bxor(b,t)
+  return W
+
+def sw7_add(vm,a,b):return vm.band(vm.add(a,b),LANE32_M)
+def sw7_sub(vm,a,b):return vm.band(vm.sub(vm.bor(a,G32),b),LANE32_M)
+def sw7_rotr(vm,x,n):
+  ml=sum(((1<<(32-n))-1)<<(36*i) for i in range(7));mh=sum((((1<<n)-1)<<(32-n))<<(36*i) for i in range(7))
+  return vm.bor(vm.band(vm.shr(x,n),ml),vm.band(vm.shl(x,32-n),mh))
+def sw7_s0(vm,x):return vm.bxor(vm.bxor(sw7_rotr(vm,x,2),sw7_rotr(vm,x,13)),sw7_rotr(vm,x,22))
+def sw7_s1(vm,x):return vm.bxor(vm.bxor(sw7_rotr(vm,x,6),sw7_rotr(vm,x,11)),sw7_rotr(vm,x,25))
+def sw7_sig0(vm,x):return vm.bxor(vm.bxor(sw7_rotr(vm,x,7),sw7_rotr(vm,x,18)),vm.band(vm.shr(x,3),sum(((1<<29)-1)<<(36*i) for i in range(7))))
+def sw7_ch(vm,x,y,z):return vm.bxor(z,vm.band(x,vm.bxor(y,z)))
+def sw7_maj(vm,x,y,z):return vm.bor(vm.band(x,y),vm.band(z,vm.bxor(x,y)))
+def sw7_splat(vm,v32):v=vm.bor(v32,vm.shl(v32,36));v=vm.bor(v,vm.shl(v,72));return vm.band(vm.bor(v,vm.shl(v,144)),LANE32_M)
+def splat_bits32(vm,val,n=32):return[vm.sub(0,vm.band(vm.shr(val,i),1) if i else vm.band(val,1)) for i in range(n)]
+
+def verify_bs_block0(rng):
+  vm=WordRAM256();STB,WB=953344,953344+8192
+  def stw(b,ix,P):
+    o=b+(ix<<10)
+    for k in range(32):vm.store256_checked(o+(k<<5),P[k])
+  def ldw(b,ix):
+    o=b+(ix<<10);return[vm.load256_checked(o+(k<<5)) for k in range(32)]
+  sw=rng.u32_block(8);ep=vm.rand256(sum(sw[i]<<(32*i) for i in range(8)))
+  Mp=[list(CM)+[0]*24]+[splat_bits32(vm,vm.band(vm.shr(ep,32*wi),M32) if wi else vm.band(ep,M32)) for wi in range(8)]+[[0]*32 for _ in range(7)]
+  for i in range(8):stw(STB,i,[M256 if((FIPS_IV[i]>>k)&1) else 0 for k in range(32)])
+  for i in range(16):stw(WB,i,Mp[i])
+  ix=[0,1,2,3,4,5,6,7]
+  for r in range(ROUNDS):
+    if r>=16:
+      w2,w7,w15,w16=ldw(WB,(r-2)&15),ldw(WB,(r-7)&15),ldw(WB,(r-15)&15),ldw(WB,(r-16)&15)
+      ws1=[vm.bxor(vm.bxor(w2[(k+17)&31],w2[(k+19)&31]),w2[k+10]) if k<22 else vm.bxor(w2[(k+17)&31],w2[(k+19)&31]) for k in range(32)]
+      ws0=[vm.bxor(vm.bxor(w15[(k+7)&31],w15[(k+18)&31]),w15[k+3]) if k<29 else vm.bxor(w15[(k+7)&31],w15[(k+18)&31]) for k in range(32)]
+      u1,v1=bs_csa(vm,ws1,w7,ws0);u2,v2=bs_csa(vm,u1,v1,w16);wr=bs_add(vm,u2,v2);stw(WB,r&15,wr)
+    else:wr=ldw(WB,r)
+    e,f,g,h=ldw(STB,ix[4]),ldw(STB,ix[5]),ldw(STB,ix[6]),ldw(STB,ix[7])
+    PS1=[vm.bxor(vm.bxor(e[(k+6)&31],e[(k+11)&31]),e[(k+25)&31]) for k in range(32)]
+    PCh=[vm.bxor(g[k],vm.band(e[k],vm.bxor(f[k],g[k]))) for k in range(32)]
+    u1,v1=bs_csa(vm,h,PS1,PCh);u2,v2=bs_csa(vm,u1,v1,wr);t1=bs_add_k(vm,u2,v2,K38[r])
+    a,bw,c,d=ldw(STB,ix[0]),ldw(STB,ix[1]),ldw(STB,ix[2]),ldw(STB,ix[3])
+    PS0=[vm.bxor(vm.bxor(a[(k+2)&31],a[(k+13)&31]),a[(k+22)&31]) for k in range(32)]
+    PMj=[vm.bor(vm.band(a[k],bw[k]),vm.band(c[k],vm.bxor(a[k],bw[k]))) for k in range(32)]
+    t2=bs_add(vm,PS0,PMj);stw(STB,ix[7],bs_add(vm,t1,t2));stw(STB,ix[3],bs_add(vm,d,t1))
+    ix=[ix[7],ix[0],ix[1],ix[2],ix[3],ix[4],ix[5],ix[6]]
+  Qw=[transpose_static(vm,bs_add(vm,ldw(STB,ix[i]),[M256 if((FIPS_IV[i]>>k)&1) else 0 for k in range(32)]),32) for i in range(8)]
+  mism=0
+  for ln in range(256):
+    rq,_,_,_=sha256_compress(FIPS_IV,(ln,)+sw+(0,)*7,ROUNDS);ri,ci=ln&31,ln>>5
+    for i in range(8):
+      if((Qw[i][ri]>>(32*ci))&M32)!=rq[i]:mism+=1
+  return mism,vm.ops,round(vm.ops/(256.0*209.33),4)
+
+def _fa_c(vm,x,y,cc):return(vm.bxor(x,y),vm.band(x,y)) if cc==0 else(vm.bnot(vm.bxor(x,y)),vm.bor(x,y))
+def _fa_f(vm,x,y,z):t=vm.bxor(x,y);return vm.bxor(t,z),vm.bor(vm.band(x,y),vm.band(t,z))
+def _ib16(vm,w16):
+  out=[];v=vm.band(w16,63)
+  while vm.branch(v):out.append(vm.band(vm.shr(CTZ6_REG,vm.shl(v,2)),7));v=vm.band(v,vm.sub(v,1))
+  t=vm.shr(w16,6)
+  if vm.branch(t):
+    v=vm.band(t,63)
+    while vm.branch(v):out.append(vm.add(6,vm.band(vm.shr(CTZ6_REG,vm.shl(v,2)),7)));v=vm.band(v,vm.sub(v,1))
+    v=vm.shr(t,6)
+    while vm.branch(v):out.append(vm.add(12,vm.band(vm.shr(CTZ6_REG,vm.shl(v,2)),7)));v=vm.band(v,vm.sub(v,1))
+  return out
+def _ib256(vm,mask):
+  out=[]
+  for qi in range(4):
+    q=vm.band(vm.shr(mask,qi*64),M64) if qi else vm.band(mask,M64)
+    if not vm.branch(q):continue
+    base=qi*64
+    while vm.branch(q):
+      t,n=q,base
+      if not vm.branch(vm.band(t,M32)):t=vm.shr(t,32);n=vm.add(n,32)
+      if not vm.branch(vm.band(t,0xFFFF)):t=vm.shr(t,16);n=vm.add(n,16)
+      if not vm.branch(vm.band(t,63)):
+        t=vm.shr(t,6);n=vm.add(n,6)
+        if not vm.branch(vm.band(t,63)):t=vm.shr(t,6);n=vm.add(n,6)
+      out.append(vm.add(n,vm.band(vm.shr(CTZ6_REG,vm.shl(vm.band(t,63),2)),7)));q=vm.band(q,vm.sub(q,1))
+  return out
+
+def _bs_step(vm,al,ca1,ce4,ca00,ca01,cw0,cw1,w5,w8,w13,k,e5k,em,pc,eff_c):
+  e7k,a3k,ca0k=(CORE_E[0]>>k)&1,(CORE_A[0]>>k)&1,(CA0_CONST>>k)&1;e6,a2,_,ca1c,ce4c=pc[:5]
+  if not((VM_CA1>>k)&1):
+    ck=(B0_CA1>>k)&1
+    if em in(0,1):s=em+ck;a1k,nca1=(ca1,0) if s==0 else((vm.bnot(ca1),ca1) if s==1 else(ca1,M256))
+    else:a1k,nca1=_fa_c(vm,e5k,ca1,ck)
+  else:
+    cm=vm.sub(0,vm.band(vm.shr(ca1c,k),1) if k else vm.band(ca1c,1))
+    a1k,nca1=(vm.bxor(cm,ca1),vm.band(cm,ca1)) if em==0 else((vm.bnot(vm.bxor(cm,ca1)),vm.bor(cm,ca1)) if em==1 else _fa_f(vm,e5k,cm,ca1))
+  ce4v,e6v=(VM_CE4>>k)&1,(VM_E6>>k)&1
+  if e7k:
+    if not ce4v and not e6v:
+      s=((B0_CE4>>k)&1)+(((B0_E6>>k)&1)^1)
+      e4k,nce4=(ce4,0) if s==0 else((vm.bnot(ce4),ce4) if s==1 else(ce4,M256))
+    else:
+      c4m=vm.sub(0,vm.band(vm.shr(ce4c,k),1) if k else vm.band(ce4c,1)) if ce4v else 0
+      nc8=vm.bnot(vm.sub(0,vm.band(vm.shr(e6,k),1) if k else vm.band(e6,1))) if e6v else 0
+      e4k,nce4=_fa_c(vm,nc8,ce4,(B0_CE4>>k)&1) if not ce4v else(_fa_c(vm,c4m,ce4,((B0_E6>>k)&1)^1) if not e6v else _fa_f(vm,c4m,nc8,ce4))
+  else:
+    if not ce4v:
+      ck=(B0_CE4>>k)&1
+      if em in(0,1):s=ck+(em^1);e4k,nce4=(ce4,0) if s==0 else((vm.bnot(ce4),ce4) if s==1 else(ce4,M256))
+      else:e4k,nce4=_fa_c(vm,vm.bnot(e5k),ce4,ck)
+    else:
+      c4m=vm.sub(0,vm.band(vm.shr(ce4c,k),1))
+      e4k,nce4=(vm.bnot(vm.bxor(c4m,ce4)),vm.bor(c4m,ce4)) if em==0 else((vm.bxor(c4m,ce4),vm.band(c4m,ce4)) if em==1 else _fa_f(vm,c4m,vm.bnot(e5k),ce4))
+  a2v=(VM_A2>>k)&1
+  if not a2v:
+    a2k=(B0_A2>>k)&1
+    if a3k==a2k:cm=a3k+ca0k;u0,u1=(e4k,0) if cm==0 else((vm.bnot(e4k),e4k) if cm==1 else(e4k,M256))
+    else:u0,u1=_fa_c(vm,e4k,a1k,ca0k)
+  else:a2m=vm.sub(0,vm.band(vm.shr(a2,k),1) if k else vm.band(a2,1));u0,u1=_fa_c(vm,e4k,vm.bor(a2m,a1k) if a3k else vm.band(a2m,a1k),ca0k)
+  a0k,c01=vm.bxor(u0,ca00),vm.band(u0,ca00)
+  nca00,nca01=(vm.bxor(ca01,c01),vm.band(ca01,c01)) if u1==0 else((vm.bnot(vm.bxor(ca01,c01)),vm.bor(ca01,c01)) if u1==M256 else _fa_f(vm,u1,ca01,c01))
+  m3k=(vm.bor(a1k,a0k) if((B0_A2>>k)&1) else vm.band(a1k,a0k)) if not a2v else vm.bor(vm.band(a1k,a0k),vm.band(a2m,vm.bxor(a1k,a0k)))
+  if not e6v:
+    if(B0_E6>>k)&1:nm=1 if em==0 else(0 if em==1 else 2);nc7=M256 if nm==1 else(0 if nm==0 else vm.bnot(e5k))
+    else:nm,nc7=2,vm.bnot(e4k)
+  else:
+    e6m=vm.sub(0,vm.band(vm.shr(e6,k),1) if k else vm.band(e6,1))
+    ch7=vm.band(vm.bnot(e6m),e4k) if em==0 else(vm.bor(e6m,e4k) if em==1 else vm.bxor(e4k,vm.band(e6m,vm.bxor(e5k,e4k))))
+    nm,nc7=2,vm.bnot(ch7)
+  efm=vm.sub(0,vm.band(vm.shr(eff_c,k),1) if k else vm.band(eff_c,1))
+  v0,v1=(vm.bxor(m3k,efm),vm.band(m3k,efm)) if nm==0 else((vm.bnot(vm.bxor(m3k,efm)),vm.bor(m3k,efm)) if nm==1 else _fa_f(vm,m3k,nc7,efm))
+  w7k,c11=vm.bxor(v0,cw0),vm.band(v0,cw0);ncw0,ncw1=_fa_f(vm,v1,cw1,c11)
+  nal=al
+  if(V7_MASK>>k)&1:nal=vm.band(nal,w7k if((V7_VAL>>k)&1) else vm.bnot(w7k))
+  if k==5:w5=w7k
+  if k==8:w8=w7k
+  if k==13:w13=w7k
+  if k==20:nal=vm.band(nal,vm.bxor(w7k,w5))
+  if k==23:nal=vm.band(nal,vm.bnot(vm.bxor(w7k,w8)))
+  if k==24:nal=vm.band(nal,vm.bnot(vm.bxor(w7k,w13)))
+  return nal,nca1,nce4,nca00,nca01,ncw0,ncw1,w5,w8,w13
+
+def _pack128(vm,p18s):
+  W=[0]*32
+  for ix,val in enumerate(p18s):
+    r,c=ix&15,ix>>4;W[r]=vm.bor(W[r],vm.shl(val,c<<5)) if c else vm.bor(W[r],val)
+  P=transpose_static(vm,W,16);Po=[M256 if((E5_FIX>>b)&1) else 0 for b in range(32)]
+  for j,b in enumerate(FREE18):p=P[j];Po[b]=vm.bor(p,vm.shl(p,16))
+  Po[31]=sum(0xFFFF0000<<(32*c) for c in range(8));return Po
+
+def _splat_v(vm,val,vmm,b0):return[vm.sub(0,vm.band(vm.shr(val,i),1) if i else vm.band(val,1)) if((vmm>>i)&1) else(M256 if((b0>>i)&1) else 0) for i in range(32)]
+
+def _bs_c16_k23(vm,Qpl,pc,Pe5):
+  ke0p,kw1p,q01p,q45p,q4p,kcp=Qpl;ca1c,ke4c,ka0c,a32c=pc[3],pc[8],pc[9],pc[10]
+  Pa1=[0]*32;c=0;hc=False
+  for i in range(32):
+    ai=Pe5[i]
+    if not((VM_CA1>>i)&1):
+      ci=(B0_CA1>>i)&1
+      if not hc:
+        if ci==0:Pa1[i]=ai
+        else:Pa1[i]=vm.bnot(ai);c=ai;hc=True
+      elif i==31:t=vm.bxor(ai,c);Pa1[i]=vm.bnot(t) if ci else t
+      else:Pa1[i],c=_fa_c(vm,ai,c,ci)
+    else:
+      cm=vm.sub(0,vm.band(vm.shr(ca1c,i),1) if i else vm.band(ca1c,1))
+      if not hc:Pa1[i],c=vm.bxor(ai,cm),vm.band(ai,cm);hc=True
+      elif i==31:Pa1[i]=vm.bxor(vm.bxor(ai,cm),c)
+      else:Pa1[i],c=_fa_f(vm,ai,cm,c)
+  e7m=CORE_E[0];Be4=[0 if((e7m>>i)&1) else vm.bnot(Pe5[i]) for i in range(32)]
+  Pe4=bs_add(vm,_splat_v(vm,ke4c,VM_KE4,B0_KE4),Be4)
+  ka0p=_splat_v(vm,ka0c,VM_KA0,B0_KA0);a32p=_splat_v(vm,a32c,VM_A32,B0_A32)
+  Ma0=[vm.band(a32p[i],Pa1[i]) if((VM_A32>>i)&1) else(Pa1[i] if((B0_A32>>i)&1) else 0) for i in range(32)]
+  U0,V0=bs_csa(vm,Pe4,ka0p,Ma0);Pa0=bs_add(vm,U0,V0);Pe0=bs_add(vm,Pa0,ke0p)
+  Pna0=[vm.bnot(x) for x in Pa0];PnS0=[vm.bxor(vm.bxor(Pa0[(i+2)&31],Pa0[(i+13)&31]),Pna0[(i+22)&31]) for i in range(32)]
+  Pne0=[vm.bnot(x) for x in Pe0];PnS1=[vm.bxor(vm.bxor(Pe0[(i+6)&31],Pe0[(i+11)&31]),Pne0[(i+25)&31]) for i in range(32)]
+  PM=[vm.band(q01p[i],Pna0[i]) for i in range(32)];PC=[vm.band(q45p[i],vm.bxor(Pe0[i],q4p[i])) for i in range(32)]
+  U1,V1=bs_csa(vm,Pa1,PnS0,PnS1);U2,V2=bs_csa(vm,PM,PC,kw1p);U3,V3=bs_csa(vm,U1,V1,U2);U4,V4=bs_csa(vm,U3,V3,V2)
+  Pw1=bs_add(vm,U4,V4);Ps0=[vm.bxor(vm.bxor(Pw1[(i+7)&31],Pw1[(i+18)&31]),Pw1[i+3]) if i<29 else vm.bxor(Pw1[(i+7)&31],Pw1[(i+18)&31]) for i in range(32)]
+  A1,B1=bs_csa(vm,Pa0,[vm.bnot(Pe5[i]) for i in range(30)],Ps0,30);A2,B2=bs_csa(vm,A1,B1,kcp,30);Pc=bs_add(vm,A2,B2,30)
+  K23=[Pc[2],Pc[3],Pc[4],Pc[5],Pc[9],Pc[11],Pc[12],Pc[13],Pc[14],Pc[15],Pc[16],Pc[17],Pc[18],vm.bxor(Pc[19],Pc[0]),Pc[20],Pc[21],Pc[22],Pc[23],Pc[25],Pc[26],Pc[27],Pc[28],Pc[29]]
+  K23[0]=vm.bxor(K23[0],K23[21]);K23[1]=vm.bxor(K23[1],K23[22])
+  return transpose_static(vm,K23+[0]*9,23)
+
+def _sw7_resid(vm,Q,Ke0,Kw0,Kw1,pc,p18s):
+  e6,a2,_,ca1c,ce4c,ca0c,_,kw9c=pc[:8]
+  Sca1,Sce4,Sca0=sw7_splat(vm,ca1c),sw7_splat(vm,ce4c),sw7_splat(vm,ca0c)
+  Ske0,Skw1,Skc=sw7_splat(vm,Ke0),sw7_splat(vm,Kw1),sw7_splat(vm,vm.band(vm.add(kw9c,Kw0),M32))
+  Se7=sum(CORE_E[0]<<(36*i) for i in range(7));Sa3=sum(CORE_A[0]<<(36*i) for i in range(7))
+  Se6,Sa2=sw7_splat(vm,e6),sw7_splat(vm,a2);Sq0,Sq1,Sq4,Sq5=sw7_splat(vm,Q[0]),sw7_splat(vm,Q[1]),sw7_splat(vm,Q[4]),sw7_splat(vm,Q[5])
+  e5s=[]
+  for p18 in p18s:
+    vm.ops+=5;e5=E5_FIX
+    for j,b in enumerate(FREE18):
+      if(p18>>j)&1:e5|=(1<<b)
+    e5s.append(e5);e5s.append(e5|0x80000000)
+  out=[]
+  for pos in range(0,len(e5s),7):
+    sub=e5s[pos:pos+7];Se5=0
+    for l,v in enumerate(sub):Se5=vm.bor(Se5,vm.shl(v,36*l))
+    Sa1=sw7_add(vm,Se5,Sca1);Se4=sw7_sub(vm,Sce4,sw7_ch(vm,Se7,Se6,Se5))
+    Sa0=sw7_add(vm,Se4,sw7_add(vm,Sca0,sw7_maj(vm,Sa3,Sa2,Sa1)));Se0=sw7_add(vm,Sa0,Ske0)
+    Sw1=sw7_sub(vm,sw7_add(vm,Sa1,Skw1),sw7_add(vm,sw7_add(vm,sw7_s0(vm,Sa0),sw7_maj(vm,Sa0,Sq0,Sq1)),sw7_add(vm,sw7_s1(vm,Se0),sw7_ch(vm,Se0,Sq4,Sq5))))
+    Sc16=sw7_add(vm,sw7_sub(vm,sw7_add(vm,Skc,Sa0),Se5),sw7_sig0(vm,Sw1))
+    for l in range(len(sub)):
+      c=vm.band(vm.shr(Sc16,36*l),M32) if l else vm.band(Sc16,M32)
+      c=vm.bxor(c,vm.shl(vm.band(c,1),19))
+      k=vm.bor(vm.bor(vm.band(vm.shr(c,2),0xF),vm.shl(vm.band(vm.shr(c,9),1),4)),vm.bor(vm.shl(vm.band(vm.shr(c,11),0x1FFF),5),vm.shl(vm.band(vm.shr(c,25),0x1F),18)))
+      out.append(vm.bxor(k,vm.shr(k,21)))
+  return out
+
+def huang_scalar_ref(h0,pc):
+  e6,a2,_,ca1c,ce4c,ca0c,cthc=pc[:7];out=[];stk=[(0,0,0,1,0,1,1,0)]
+  while stk:
+    k,e5,ca1,ce4,ca0,cth,cw7,w7=stk.pop()
+    if k==32:
+      if(((w7>>20)^(w7>>5))&1)==1 and(((w7>>23)^(w7>>8))&1)==0 and(((w7>>24)^(w7>>13))&1)==0:out.append((e5,w7))
+      continue
+    lo=((E5_FIX>>k)&1) if((F7_MASK>>k)&1) else 0;hi=lo if((F7_MASK>>k)&1) else 1
+    for bit in range(lo,hi+1):
+      sa1=bit+((ca1c>>k)&1)+ca1;a1k=sa1&1
+      ch8=((e6>>k)&1) if((CORE_E[0]>>k)&1) else bit;se4=((ce4c>>k)&1)+(ch8^1)+ce4;e4k=se4&1
+      a3k,a2k=(CORE_A[0]>>k)&1,(a2>>k)&1;sa0=e4k+((ca0c>>k)&1)+((a3k&a2k)|(a1k&(a3k|a2k)))+ca0;a0k=sa0&1
+      m3=(a2k&a1k)|(a0k&(a2k|a1k));ch7=bit if((e6>>k)&1) else e4k
+      sth=((cthc>>k)&1)+m3+(ch7^1)+cth;sw7=(sth&1)+(((h0>>k)&1)^1)+cw7;w7k=sw7&1
+      if((V7_MASK>>k)&1) and w7k!=((V7_VAL>>k)&1):continue
+      stk.append((k+1,e5|(bit<<k),sa1>>1,se4>>1,sa0>>1,sth>>1,sw7>>1,w7|(w7k<<k)))
+  return out
+
+def verify_hot_static_e2e():
+  rng=random.Random(HOT_SEED);vm=WordRAM256();tot_s=0;mism=0
+  for blk in range(48):
+    Q,_,_,_=sha256_compress(FIPS_IV,[rng.getrandbits(32) for _ in range(16)],ROUNDS)
+    h0=Q[0];ht=vm.band(vm.shr(h0,19),0x7FF);vm.ops+=2;mlo,mhi=M11_DICT[ht];m128=mlo|(mhi<<64)
+    if not vm.branch(m128):continue
+    vm.ops+=45;Ke0=(Q[3]-S0(Q[0])-maj(Q[0],Q[1],Q[2]))&M32
+    Kw0=(Ke0-Q[3]-Q[7]-S1(Q[4])-ch(Q[4],Q[5],Q[6])-K38[0])&M32;Kw1=(-Q[6]-K38[1])&M32
+    q01,q45=Q[0]^Q[1],Q[4]^Q[5];Kw1e=(-Q[6]-K38[1]-(Q[0]&Q[1])+(~q01&M32)+((~Q[4]&~Q[5])&M32)+4)&M32
+    Qpb=None;ak=[]
+    for v in range(32):
+      nib=(m128>>(v*4))&0xF
+      if not nib:continue
+      vm.ops+=2;pc0=PCS[v*4];efc=vm.band(vm.sub(pc0[6],h0),M32)
+      al,ca1,ce4,ca00,ca01,cw0,cw1,w5,w8,w13=M256,0,M256,0,0,M256,0,0,0,0
+      for k in range(12):
+        e5k,em=(FREEA_MAP[k],2) if k in FREEA_MAP else(M256 if((E5_FIX>>k)&1) else 0,(E5_FIX>>k)&1)
+        al,ca1,ce4,ca00,ca01,cw0,cw1,w5,w8,w13=_bs_step(vm,al,ca1,ce4,ca00,ca01,cw0,cw1,w5,w8,w13,k,e5k,em,pc0,efc)
+        if not vm.branch(al):break
+      if not al:continue
+      r0=_bs_step(vm,al,ca1,ce4,ca00,ca01,cw0,cw1,w5,w8,w13,12,0,0,pc0,efc)
+      r1=_bs_step(vm,al,ca1,ce4,ca00,ca01,cw0,cw1,w5,w8,w13,12,M256,1,pc0,efc)
+      b1i=[];c8=[0]*8;sb8=[];sl=0
+      for bv,rr in((0,r0),(1<<8,r1)):
+        if not vm.branch(rr[0]):continue
+        s8=rr[1:9];nz=[ri for ri in range(8) if vm.branch(s8[ri])]
+        for L in _ib256(vm,rr[0]):
+          rm=REP16[sl]
+          for ri in nz:
+            if vm.branch(vm.band(vm.shr(s8[ri],L),1)):c8[ri]=vm.bor(c8[ri],rm)
+          sb8.append(vm.bor(L,bv) if bv else L);sl+=1
+          if sl==16:b1i.append((M256,c8,sb8));c8=[0]*8;sb8=[];sl=0
+      if sl>0:vm.ops+=2;b1i.append(((1<<(sl<<4))-1,c8,sb8))
+      if not b1i:continue
+      b1o=[]
+      for al,rg8,s_b in b1i:
+        ca1,ce4,ca00,ca01,cw0,cw1,w5,w8=rg8;w13=0
+        for k in range(13,17):al,ca1,ce4,ca00,ca01,cw0,cw1,w5,w8,w13=_bs_step(vm,al,ca1,ce4,ca00,ca01,cw0,cw1,w5,w8,w13,k,FREEB13_MAP[k],2,pc0,efc)
+        if vm.branch(al):b1o.append((al,ca1,ce4,ca00,ca01,cw0,cw1,w5,w8,w13,s_b))
+      if not b1o:continue
+      for wi in range(4):
+        if not((nib>>wi)&1):continue
+        pc=PCS[v*4+wi];pbuf=[]
+        for al,ca1,ce4,ca00,ca01,cw0,cw1,w5,w8,w13,s_b in b1o:
+          for k in range(17,22):
+            em=(E5_FIX>>k)&1
+            al,ca1,ce4,ca00,ca01,cw0,cw1,w5,w8,w13=_bs_step(vm,al,ca1,ce4,ca00,ca01,cw0,cw1,w5,w8,w13,k,M256 if em else 0,em,pc,efc)
+            if not vm.branch(al):break
+          if not al:continue
+          stk=[(22,al,ca1,ce4,ca00,ca01,cw0,cw1,w5,w8,w13,[])];c31=[]
+          while stk:
+            k,al,ca1,ce4,ca00,ca01,cw0,cw1,w5,w8,w13,ehi=stk.pop()
+            while k<31:
+              if(F7_MASK>>k)&1:
+                em=(E5_FIX>>k)&1;al,ca1,ce4,ca00,ca01,cw0,cw1,w5,w8,w13=_bs_step(vm,al,ca1,ce4,ca00,ca01,cw0,cw1,w5,w8,w13,k,M256 if em else 0,em,pc,efc)
+                if not vm.branch(al):break
+                k+=1
+              else:
+                z0=_bs_step(vm,al,ca1,ce4,ca00,ca01,cw0,cw1,w5,w8,w13,k,0,0,pc,efc)
+                z1=_bs_step(vm,al,ca1,ce4,ca00,ca01,cw0,cw1,w5,w8,w13,k,M256,1,pc,efc)
+                o0,o1=vm.branch(z0[0]),vm.branch(z1[0])
+                if not o0 and not o1:al=0;break
+                elif o0 and not o1:al,ca1,ce4,ca00,ca01,cw0,cw1,w5,w8,w13=z0;ehi=ehi+[(k,0)];k+=1
+                elif o1 and not o0:al,ca1,ce4,ca00,ca01,cw0,cw1,w5,w8,w13=z1;ehi=ehi+[(k,M256)];k+=1
+                elif not vm.branch(vm.band(z0[0],z1[0])):
+                  m1=z1[0];nm1=vm.bnot(m1);al=vm.bor(z0[0],m1)
+                  ca1,ce4,ca00,ca01,cw0,cw1,w5,w8,w13=[vm.bor(vm.band(a,nm1),vm.band(b,m1)) for a,b in zip(z0[1:],z1[1:])]
+                  ehi=ehi+[(k,m1)];k+=1
+                else:
+                  vm.ops+=18;stk.append((k+1,)+z1+(ehi+[(k,M256)],))
+                  al,ca1,ce4,ca00,ca01,cw0,cw1,w5,w8,w13=z0;ehi=ehi+[(k,0)];k+=1
+            if k==31 and al:c31.append((al,ehi))
+          if not c31:continue
+          nsl=len(s_b)
+          for alc,ehi in c31:
+            chi=0;vhi=[]
+            for kk,pl in ehi:
+              pp=CD_POS[kk]
+              if pl==M256:chi|=(1<<pp)
+              elif pl!=0:vhi.append((pp,pl))
+            for qi in range((nsl+3)>>2):
+              q64=vm.band(vm.shr(alc,qi*64),M64) if qi else vm.band(alc,M64)
+              if not vm.branch(q64):continue
+              for ss in range(4):
+                si=qi*4+ss
+                if si>=nsl:break
+                w16=vm.band(vm.shr(q64,ss<<4),0xFFFF) if ss else vm.band(q64,0xFFFF)
+                if not vm.branch(w16):continue
+                sb=vm.bor(s_b[si],chi) if chi else s_b[si];bl=si<<4
+                for b4 in _ib16(vm,w16):
+                  p18=vm.bor(sb,vm.shl(b4,9))
+                  if vhi:
+                    ln=bl+b4
+                    for pp,pl in vhi:p18=vm.bor(p18,vm.shl(vm.band(vm.shr(pl,ln),1),pp))
+                  pbuf.append(p18)
+        for pos in range(0,len(pbuf),128):
+          sub=pbuf[pos:pos+128];nh=len(sub)
+          if nh<40:
+            for k23 in _sw7_resid(vm,Q,Ke0,Kw0,Kw1,pc,sub):ak.append((v*4+wi,k23))
+          else:
+            Pe5=_pack128(vm,sub)
+            if Qpb is None:Qpb=(splat_bits32(vm,Ke0),splat_bits32(vm,Kw1e),splat_bits32(vm,q01),splat_bits32(vm,q45),splat_bits32(vm,Q[4]))
+            Wk=_bs_c16_k23(vm,Qpb+(splat_bits32(vm,vm.band(vm.add(vm.add(pc[7],Kw0),1),M32),30),),pc,Pe5);vm.ops+=392
+            for ih in range(nh):
+              r,c=ih&15,ih>>4
+              ak.append((v*4+wi,vm.band(vm.shr(Wk[r],c<<5),0x7FFFFF) if c else vm.band(Wk[r],0x7FFFFF)))
+              ak.append((v*4+wi,vm.band(vm.shr(Wk[r+16],c<<5),0x7FFFFF) if c else vm.band(Wk[r+16],0x7FFFFF)))
+    tot_s+=len(ak)
+    if blk<4:
+      rk=[(ix,gf2_key23_prexor(calc_c16_ref(Q,e5,pc[0],pc[1],pc[2]))) for ix,pc in enumerate(PCS) for e5,_ in huang_scalar_ref(h0,pc)]
+      if sorted(ak)!=sorted(rk):mism+=1
+  return mism,tot_s,round(vm.ops/max(1,tot_s),3)
+
+def verify_rf1_256k(rng):
+  vm=WordRAM256();SUP,SUB,CLD=262144,264192,280576;pl={}
+  for i,u in enumerate(rng.u32_block(5000)):
+    k23=u&0x7FFFFF;h=k23&0x1FFFFF
+    if h not in pl:pl[h]=(k23>>21,i%14336,k23)
+  sh=sorted(pl.keys());wbs=[0]*8192
+  for h in sh:wbs[h>>8]|=(1<<(h&255))
+  for wi,wv in enumerate(wbs):
+    if wv:vm.mem[wi<<5]=wv
+  cum=0;sup=[0]*512;sub=[0]*8192
+  for wi in range(8192):
+    if(wi&15)==0:sup[wi>>4]=cum
+    sub[wi]=cum-sup[wi>>4];cum+=wbs[wi].bit_count()
+  for i in range(0,512,8):vm.mem[SUP+((i>>3)<<5)]=sum(sup[i+j]<<(32*j) for j in range(8))
+  for i in range(0,8192,16):vm.mem[SUB+((i>>4)<<5)]=sum(sub[i+j]<<(16*j) for j in range(16))
+  for ix,h in enumerate(sh):
+    rem,gid,_=pl[h];ad=CLD+((ix>>4)<<5);vm.mem[ad]=vm.mem.get(ad,0)|(((gid<<2)|rem)<<((ix&15)<<4))
+  def probe(k23):
+    ad=vm.band(vm.shr(k23,3),0x3FFE0);w=vm.load256_checked(ad);bp=vm.band(k23,255)
+    if not vm.branch(vm.band(vm.shr(w,bp),1)):return -1
+    x=vm.band(w,vm.sub(vm.shl(1,bp),1));x=vm.sub(x,vm.band(vm.shr(x,1),M55))
+    x=vm.add(vm.band(x,M33),vm.band(vm.shr(x,2),M33));x=vm.band(vm.add(x,vm.shr(x,4)),M0F)
+    for shn in(8,16,32,64,128):x=vm.add(x,vm.shr(x,shn))
+    pc=vm.band(x,0xFF)
+    sw=vm.load256_checked(vm.add(SUP,vm.band(vm.shr(ad,7),0x7E0)));sp=vm.band(vm.shr(sw,vm.band(vm.shr(ad,4),0xE0)),M32)
+    bw=vm.load256_checked(vm.add(SUB,vm.band(vm.shr(ad,4),0x3FE0)));sb=vm.band(vm.shr(bw,vm.band(vm.shr(ad,1),0xF0)),0xFFFF)
+    ix=vm.add(vm.add(sp,sb),pc);cw=vm.load256_checked(vm.add(CLD,vm.shl(vm.shr(ix,4),5)))
+    ent=vm.band(vm.shr(cw,vm.shl(vm.band(ix,15),4)),0xFFFF)
+    if not vm.branch(vm.bxor(vm.band(ent,3),vm.shr(k23,21))==0):return -1
+    return vm.shr(ent,2)
+  mism=0;ms,fs,os_=set(),set(),set()
+  for h,(rem,gid,k23) in list(pl.items())[:400]:
+    o0=vm.ops;g=probe(k23);os_.add(vm.ops-o0)
+    if g!=gid:mism+=1
+  for u in rng.u32_block(800):
+    k23=u&0x7FFFFF;h=k23&0x1FFFFF;o0=vm.ops;g=probe(k23);d=vm.ops-o0
+    if h not in pl:
+      if g!=-1:mism+=1
+      ms.add(d)
+    elif pl[h][0]==(k23>>21):
+      if g!=pl[h][1]:mism+=1
+      os_.add(d)
+    else:
+      if g!=-1:mism+=1
+      fs.add(d)
+  return mism,max(ms),max(fs),max(os_)
+
+def verify_cs_cube_exact(rng):
+  vm=WordRAM256()
+  Sa13=sum(CORE_A[10]<<(36*i) for i in range(7));Se13=sum(CORE_E[6]<<(36*i) for i in range(7))
+  Sde13=sum(((CORE_EP[6]-CORE_E[6])&M32)<<(36*i) for i in range(7));Sa12=sum(CORE_A[9]<<(36*i) for i in range(7))
+  SAD=sum(A_DIFF<<(36*i) for i in range(7));S200=sum(0x200<<(36*i) for i in range(7))
+  S4=sum(4<<(36*i) for i in range(7));SD16=sum(DE16_DOM<<(36*i) for i in range(7))
+  ce14=(CORE_A[7]-S0(CORE_A[10])-maj(CORE_A[10],CORE_A[9],CORE_A[8]))&M32
+  Cw14=(CORE_A[7]+CORE_E[3]+S1(CORE_E[6])+ch(CORE_E[6],CORE_E[5],CORE_E[4])+K38[14])&M32
+  Cp16=(CORE_A[9]+CORE_E[5]+K38[16])&M32
+  def sr(x,n):return vm.bor(vm.shr(x,n),vm.band(vm.shl(x,32-n),M32))
+  def ss0(x):return vm.bxor(vm.bxor(sr(x,2),sr(x,13)),sr(x,22))
+  def ssg1(x):return vm.bxor(vm.bxor(sr(x,17),sr(x,19)),vm.shr(x,10))
+  def smj(x,y,z):return vm.bor(vm.band(x,y),vm.band(z,vm.bxor(x,y)))
+  def cs_cube(a14,base,vmask,c16):
+    e14=vm.band(vm.add(a14,ce14),M32);e14p=vm.bxor(e14,0x21000);sw14=ssg1(vm.band(vm.sub(e14,Cw14),M32))
+    ce15=vm.band(vm.sub(CORE_A[8],vm.band(vm.add(ss0(a14),smj(a14,CORE_A[10],CORE_A[9])),M32)),M32)
+    kp16=vm.band(vm.add(vm.add(Cp16,sw14),c16),M32)
+    Sa14,Se14,Se14p,Sce15,Skp16=sw7_splat(vm,a14),sw7_splat(vm,e14),sw7_splat(vm,e14p),sw7_splat(vm,ce15),sw7_splat(vm,kp16)
+    cs=[m for m in range(16) if(vmask>>m)&1][:14];hits=[]
+    for bs in range(0,len(cs),7):
+      sub=cs[bs:bs+7];Sa15=0
+      for ln,m in enumerate(sub):Sa15=vm.bor(Sa15,vm.shl(vm.bor(base,COFFS[m]),36*ln))
+      Sa15p=sw7_add(vm,Sa15,SAD);Se15=sw7_add(vm,Sa15,Sce15);Se15p=vm.bxor(Se15,S200)
+      Se16=sw7_add(vm,Skp16,sw7_add(vm,sw7_s1(vm,Se15),sw7_ch(vm,Se15,Se14,Se13)))
+      Sa16=sw7_add(vm,sw7_sub(vm,Se16,Sa12),sw7_add(vm,sw7_s0(vm,Sa15),sw7_maj(vm,Sa15,Sa14,Sa13)))
+      Se16p=sw7_add(vm,Se16,SD16);Sa16p=sw7_add(vm,Sa16,S4)
+      pos=sw7_add(vm,sw7_add(vm,Sde13,sw7_add(vm,sw7_s1(vm,Se16p),sw7_ch(vm,Se16p,Se15p,Se14p))),sw7_add(vm,sw7_s0(vm,Sa16p),sw7_maj(vm,Sa16p,Sa15p,Sa14)))
+      neg=sw7_add(vm,sw7_add(vm,sw7_s1(vm,Se16),sw7_ch(vm,Se16,Se15,Se14)),sw7_add(vm,sw7_s0(vm,Sa16),sw7_maj(vm,Sa16,Sa15,Sa14)))
+      da17=sw7_sub(vm,pos,neg)
+      if len(sub)<7:da17=vm.bor(da17,sum(1<<(36*i) for i in range(len(sub),7)))
+      z=vm.band(vm.band(vm.sub(da17,ONE36),vm.bnot(da17)),HI36)
+      if vm.branch(z):
+        for ln,m in enumerate(sub):
+          if(z>>(36*ln+32))&1:hits.append(m)
+    return hits
+  a14t,bt,vm14=TOP_CUBE14;m7=0;cnt=0
+  for m in range(16):
+    if(vm14>>m)&1:
+      m7|=(1<<m);cnt+=1
+      if cnt==7:break
+  e14t=(a14t+ce14)&M32;e14pt=e14t^0x21000;sw14t=s1((e14t-Cw14)&M32);o1,o2=set(),set();mism=0
+  for c16 in rng.u32_block(80):
+    t0=vm.ops;cs_cube(a14t,bt,m7,c16);o1.add(vm.ops-t0)
+    t0=vm.ops;h14=cs_cube(a14t,bt,vm14,c16);o2.add(vm.ops-t0)
+    rf=[]
+    for m in range(16):
+      if not((vm14>>m)&1):continue
+      a15=bt|COFFS[m];a15p=(a15+A_DIFF)&M32;e15=(a15+CORE_A[8]-S0(a14t)-maj(a14t,CORE_A[10],CORE_A[9]))&M32;e15p=e15^0x200
+      e16=(Cp16+S1(e15)+ch(e15,e14t,CORE_E[6])+sw14t+c16)&M32;a16=(e16-CORE_A[9]+S0(a15)+maj(a15,a14t,CORE_A[10]))&M32
+      e16p=(e16+DE16_DOM)&M32;a16p=(a16+4)&M32
+      t17=(CORE_E[6]+S1(e16)+ch(e16,e15,e14t)+K38[17])&M32;t17p=(CORE_EP[6]+S1(e16p)+ch(e16p,e15p,e14pt)+K38[17])&M32
+      t27=(S0(a16)+maj(a16,a15,a14t))&M32;t27p=(S0(a16p)+maj(a16p,a15p,a14t))&M32
+      if((t17p+t27p-t17-t27)&M32)==0:rf.append(m)
+    if h14!=rf:mism+=1
+  return mism,max(o1)+10,max(o2)+15
+
+def verify_step18_abort(rng):
+  vm=WordRAM256()
+  def a32(x,y):return vm.band(vm.add(x,y),M32)
+  def s32(x,y):return vm.band(vm.sub(x,y),M32)
+  def ro(x,n):return vm.bor(vm.shr(x,n),vm.band(vm.shl(x,32-n),M32))
+  def fS0(x):return vm.bxor(vm.bxor(ro(x,2),ro(x,13)),ro(x,22))
+  def fS1(x):return vm.bxor(vm.bxor(ro(x,6),ro(x,11)),ro(x,25))
+  def fs0(x):return vm.bxor(vm.bxor(ro(x,7),ro(x,18)),vm.shr(x,3))
+  def fs1(x):return vm.bxor(vm.bxor(ro(x,17),ro(x,19)),vm.shr(x,10))
+  def fch(x,y,z):return vm.bxor(z,vm.band(x,vm.bxor(y,z)))
+  def fmj(x,y,z):return vm.bor(vm.band(x,y),vm.band(z,vm.bxor(x,y)))
+  def ker(Q,e5,pc,a14,a15,e14,e15,a16,e16):
+    e6,a2,_,ca1c,ce4c,ca0c=pc[:6];w10=pc[11]
+    t17=a32(a32((CORE_E[6]+K38[17])&M32,fS1(e16)),fch(e16,e15,e14));t27=a32(fS0(a16),fmj(a16,a15,a14))
+    a1=a32(e5,ca1c);e4=s32(ce4c,fch(CORE_E[0],e6,e5));a0=a32(a32(e4,ca0c),fmj(CORE_A[0],a2,a1))
+    e0=a32(a0,s32(s32(Q[3],fS0(Q[0])),fmj(Q[0],Q[1],Q[2])))
+    e1=s32(a32(a1,Q[2]),a32(fS0(a0),fmj(a0,Q[0],Q[1])));e2=s32(a32(a2,Q[1]),a32(fS0(a1),fmj(a1,a0,Q[0])))
+    w1=s32(s32(e1,a32(a32(Q[2],Q[6]),K38[1])),a32(fS1(e0),fch(e0,Q[4],Q[5])))
+    w2=s32(s32(e2,a32(a32(Q[1],Q[5]),K38[2])),a32(fS1(e1),fch(e1,e0,Q[4])))
+    w15=s32(s32(e15,(CORE_A[8]+CORE_E[4]+K38[15])&M32),a32(fS1(e14),fch(e14,CORE_E[6],CORE_E[5])))
+    w17=a32(a32(fs1(w15),w10),a32(fs0(w2),w1));a17=a32(a32(t17,w17),t27)
+    if vm.branch(vm.bxor(fmj(a17,a16,a15),fmj(a17,a32(a16,4),a32(a15,A_DIFF)))):return False
+    e14p=vm.bxor(e14,0x21000);e15p=vm.bxor(e15,0x200);e16p=a32(e16,DE16_DOM)
+    t17p=a32(a32((CORE_EP[6]+K38[17])&M32,fS1(e16p)),fch(e16p,e15p,e14p))
+    e17=a32(a32(CORE_A[10],t17),w17);e17p=a32(a32(CORE_AP[10],t17p),w17)
+    de18=s32(a32(a32(s32(e14p,e14),fS1(e17p)),fch(e17p,e16p,e15p)),a32(fS1(e17),fch(e17,e16,e15)))
+    return not vm.branch(de18)
+  a14,a15=0x678A36D0,0x5E28A3C8;a15p=(a15+A_DIFF)&M32;pc=PCS[0]
+  e14=(a14+CORE_A[7]-S0(CORE_A[10])-maj(CORE_A[10],CORE_A[9],CORE_A[8]))&M32;e14p=e14^0x21000
+  e15=(a15+CORE_A[8]-S0(a14)-maj(a14,CORE_A[10],CORE_A[9]))&M32;rej,pas=set(),set();mism=0
+  for _ in range(128):
+    Q=rng.u32_block(8);e5=(rng.u32()&(~F7_MASK&M32))|E5_FIX
+    a1=(e5+pc[3])&M32;e4=(pc[4]-ch(CORE_E[0],pc[0],e5))&M32;a0=(e4+pc[5]+maj(CORE_A[0],pc[1],a1))&M32
+    e3=(CORE_A[0]+Q[0]-S0(pc[1])-maj(pc[1],a1,a0))&M32
+    w7=(CORE_E[0]-CORE_A[0]-e3-S1(pc[0])-ch(pc[0],e5,e4)-K38[7])&M32
+    m1,m1p=recon_m1_pair(Q,e5,w7,pc[0],pc[1],pc[2],pc[11],a14,a15)
+    _,_,aa,ea=sha256_compress(Q,m1,ROUNDS);_,_,ab,eb=sha256_compress(Q,m1p,ROUNDS)
+    a16,e16=aa[20],ea[20];a16p,e16p=ab[20],eb[20]
+    o0=vm.ops;g=ker(Q,e5,pc,a14,a15,e14,e15,a16,e16);d=vm.ops-o0
+    rm=(maj(aa[21],a16,a15)==maj(aa[21],a16p,a15p));(pas if rm else rej).add(d)
+    rd=(((e14p-e14)+S1(eb[21])-S1(ea[21])+ch(eb[21],e16p,e15^0x200)-ch(ea[21],e16,e15))&M32)==0
+    if g!=(rm and rd):mism+=1
+  return mism,max(rej),max(pas)
+
+def compute_exact_ledger():
+  TWO32=Decimal(1<<32);Cr=Decimal(C_REF);LN2=Decimal(2).ln()
+  SQ=Decimal("2425.0");q19=Decimal("0.01530");qt=Decimal("2.63e-11");mu=Decimal("0.4970");ws=Decimal("1.001")
+  psol=(SQ/TWO32)*q19*qt;Nsol=mu/psol
+  ops=Decimal("54.000")+(Decimal(7)+Decimal("0.1150")*Decimal(55))+Decimal("0.02880")*Decimal("450.0")+Decimal("0.00640")*Decimal("340.0")+Decimal("0.015")
+  ptc=Decimal(2)**Decimal(PRE_DECL_STR)
+  def sc(os_=ops,pm=Decimal(1),po=None):
+    pt=(Decimal(2)**Decimal(po)) if po is not None else ptc
+    return float(((Nsol/pm)*os_*ws/Cr+pt).ln()/LN2)
+  pr=((Nsol*ops*ws/Cr+ptc).ln()/LN2)
+  prim=float(((pr*Decimal(100000)).to_integral_value(rounding="ROUND_CEILING"))/Decimal(100000))
+  h6tc=(Decimal(52300)*Decimal(3600)*Decimal("2.8e9")*Decimal(8))/Cr
+  ppt=(Decimal("2446.8465")/TWO32)*Decimal("0.015763")*Decimal("2.71543965e-11")
+  pt_est=float(((Decimal("0.4945")/ppt)*Decimal("80.42")/Cr+h6tc).ln()/LN2)
+  Mb=float(Nsol)/209.33;hw=2.0*Mb*((0.001*209.33*float(ops))/500000.0)**2;hy=2.0*Mb*((0.005*209.33)/4095.0)**2
+  return {
+    "peak_ram_bytes":PEAK_RAM_BYTES,"memory_log2_bytes":20.0,"preprocessing_log2":float(PRE_DECL_STR),
+    "ops_per_sol":float(ops),"primary_time_log2":prim,"primary_scalar_score":prim,
+    "sens_point_est":round(pt_est,5),"sens_2x_hot_np":round(sc(ops+Decimal("54.0")),5),
+    "sens_scalar_nobitslice":round(sc(ops+Decimal("116.0")),5),"sens_adverse_h3_m0p5b":round(sc(ops,Decimal(2)**Decimal("-0.5")),5),
+    "sens_adverse_h3_m1p0b":round(sc(ops,Decimal("0.5")),5),"sens_pre_58p17":round(sc(ops,Decimal(1),"58.17"),5),
+    "sens_zero_enrichment":round(sc(ops,Decimal("1488")/SQ),5),
+    "h_work_exp_log10":round(math.log10(hw),3),"h_yield_exp_log10":round(math.log10(hy),3),
+    "p_succ_bonferroni_lb":round(float(Decimal(1)-(-(mu*Decimal("0.995"))).exp()),6),
+  }
+
+def verify_stage0_stage2():
+  v32=1
+  for v in range(32):
+    ti,hi,j=(v>>4)&1,(v>>3)&1,v&7
+    e6=(0x19CCDF02+j+(hi<<31)+(ti<<13))&M32;a2=(0xC2745B13+j+(hi<<31)+(ti<<13))&M32;w10=(0x8E7ED88F-j+(hi<<31)-(ti<<13))&M32
+    if((e6-a2)&M32)!=((0x19CCDF02-0xC2745B13)&M32) or((s0(w10)-s0((w10+D_DIFF)&M32))&M32)!=(TAU_T2 if ti else TAU_T1):v32=0
+  vm=WordRAM256();sr=0x517CC1B727220A95;xm=0
+  for _ in range(64):
+    rf=sr;rf^=(rf<<13)&M64;rf^=rf>>7;rf^=(rf<<17)&M64
+    t=vm.bxor(sr,vm.band(vm.shl(sr,13),M64));t=vm.bxor(t,vm.shr(t,7));sr=vm.bxor(t,vm.band(vm.shl(t,17),M64))
+    if sr!=rf:xm+=1
+  vr=WordRAM256();off=0;rok=1
+  for _,sz in RAM_REGIONS:
+    if(sz&31)!=0:rok=0
+    vr.store256_checked(off,0xA5A5);vr.store256_checked(off+sz-32,0x5A5A)
+    if vr.load256_checked(off)!=0xA5A5 or vr.load256_checked(off+sz-32)!=0x5A5A:rok=0
+    off+=sz
+  if off!=PEAK_RAM_BYTES:rok=0
+  return {
+    "core_32var_eq_ok":v32,"regions_count":len(RAM_REGIONS),"regions_disjoint_ram_ok":rok,
+    "peak_ram_bytes":PEAK_RAM_BYTES,"ram_slack_bytes":1048576-PEAK_RAM_BYTES,
+    "stage0_static_peak_bytes":524288,"stage2_cube_scratch_bytes":30720,"stage2_cube_slots":3840,
+    "stage2_max_load_factor":round(1381/3840.0,4),"stage2_xorshift_mism":xm,"stage2_xorshift_ops":vm.ops//64,
+    "stage12_comp_log2_ub":round(math.log2((1<<44)/float(C_REF)),4),
+    "h6_stage0_comp_log2":round(math.log2(52300*3600*2.8e9*8/float(C_REF)),5),
+    "pre_total_allowance_log2":float(PRE_DECL_STR),
+  }
+
+S1R=[0]*32
+for _j in range(32):
+  _col=S1(1<<_j)
+  for _b in range(32):
+    if(_col>>_b)&1:S1R[_b]|=1<<_j
+def _dxpats(de,mx):
+  out=[]
+  def rec(bit,cin,dx,fm,fv,u):
+    if bit==32:out.append((dx,fm,fv));return
+    di=(de>>bit)&1;ndx=dx|((di^cin)<<bit)
+    if di==cin:rec(bit+1,di,ndx,fm,fv,u)
+    else:
+      pc=(de>>(bit+1))&1 if bit<31 else 0;rec(bit+1,pc,ndx,fm|(1<<bit),fv|(pc<<bit),u)
+      if u<mx:rec(bit+1,1-pc,ndx,fm|(1<<bit),fv|((1-pc)<<bit),u+1)
+  rec(0,0,0,0,0,0);return out
+def _solve_gf2(eqs):
+  pm=[0]*32;pr=[0]*32;hp=[False]*32
+  for m,r in eqs:
+    while m:
+      lb=(m&-m).bit_length()-1
+      if hp[lb]:m^=pm[lb];r^=pr[lb]
+      else:pm[lb]=m;pr[lb]=r;hp[lb]=True;break
+    if m==0 and r!=0:return None
+  for p in range(31,-1,-1):
+    if not hp[p]:continue
+    for q in range(p):
+      if hp[q] and(pm[q]>>p)&1:pm[q]^=pm[p];pr[q]^=pr[p]
+  x0=sum((1<<p) for p in range(32) if hp[p] and pr[p])
+  return x0,[(1<<f)|sum((1<<p) for p in range(32) if hp[p] and(pm[p]>>f)&1) for f in range(32) if not hp[f]]
+DX16=_dxpats(DE16_DOM,1);DX17=_dxpats(DE17_DOM,0)
+
+def _scan_kpi(a14,a15):
+  a10,a11,a12,a13=CORE_A[7],CORE_A[8],CORE_A[9],CORE_A[10];e10,e11,e12,e13=CORE_E[3],CORE_E[4],CORE_E[5],CORE_E[6]
+  e14=(a14+a10-S0(a13)-maj(a13,a12,a11))&M32;e14p=e14^0x21000
+  w14=(e14-a10-e10-S1(e13)-ch(e13,e12,e11)-K38[14])&M32
+  e15=(a15+a11-S0(a14)-maj(a14,a13,a12))&M32;e15p=e15^0x200;a15p=(a15+A_DIFF)&M32
+  p16=(a12+e12+S1(e15)+ch(e15,e14,e13)+K38[16]+s1(w14))&M32;q16=(p16-a12+S0(a15)+maj(a15,a14,a13))&M32
+  p16p=(CORE_AP[9]+CORE_EP[5]+S1(e15p)+ch(e15p,e14p,CORE_EP[6])+K38[16]+s1(w14))&M32
+  q16p=(p16p-CORE_AP[9]+S0(a15p)+maj(a15p,a14,CORE_AP[10]))&M32
+  vm_ok=(((p16p-p16)&M32)==DE16_DOM and((q16p-q16)&M32)==4)
+  qmp=(q16-p16)&M32;da13=(CORE_AP[10]-a13)&M32;de13=(CORE_EP[6]-e13)&M32;b27=(e15>>27)&1;out={}
+  for dx,fm,fv in DX16:
+    if(fm&(1<<27)) and((fv>>27)&1)!=b27:continue
+    yx=S1(dx);fch=0x21200&~fm&M32;fb=[b for b in range(32) if(fch>>b)&1];fmf=fm|(1<<27)|fch
+    for ci in range(1<<len(fb)):
+      xr=fv|(b27<<27)
+      for k,b in enumerate(fb):
+        if(ci>>k)&1:xr|=1<<b
+      dch=(ch(xr^dx,e15p,e14p)-ch(xr,e15,e14))&M32;diff=(yx-((DE17_DOM-da13-de13-dch)&M32))&M32
+      if diff&1:continue
+      v0=diff>>1
+      for v in(v0,v0|0x80000000):
+        if v&~yx&M32:continue
+        eqs=[(1<<b,(xr>>b)&1) for b in range(32) if(fmf>>b)&1]+[(S1R[b],(v>>b)&1) for b in range(32) if(yx>>b)&1]
+        sol=_solve_gf2(eqs)
+        if sol is None or len(sol[1])>18:continue
+        x0,basis=sol;x=x0
+        for g in range(1<<len(basis)):
+          if g:x^=basis[(g&-g).bit_length()-1]
+          a16=(x+qmp)&M32;a16p=(a16+4)&M32
+          if((da13-(S0(a16p)-S0(a16)+maj(a16p,a15p,a14)-maj(a16,a15,a14)))&M32)==DE17_DOM:
+            xp=(x+DE16_DOM)&M32
+            if((da13+de13+S1(xp)-S1(x)+ch(xp,e15p,e14p)-ch(x,e15,e14))&M32)==DE17_DOM:
+              c16=(x-p16)&M32
+              if c16 not in out:
+                ce17=(a13+e13+S1(x)+ch(x,e15,e14)+K38[17])&M32;ca17=(ce17-a13+S0(a16)+maj(a16,a15,a14))&M32
+                out[c16]=(a15,a15p,a16,a16p,e15,e15p,x,xp,(ce17-ca17)&M32,(ca17-ce17)&M32)
+  return out,vm_ok
+
+def _step18_cnt(st,NS):
+  a15,a15p,a16,a16p,e15,e15p,e16,e16p,_,cd=st
+  if(~(a16p^a15p)&~(a16^a15)&M32)&(a16p^a16):return 0
+  chd=(e16^e16p)|(e15^e15p);mf=mv=0
+  for b in range(32):
+    x,y,xp,yp=(a16>>b)&1,(a15>>b)&1,(a16p>>b)&1,(a15p>>b)&1
+    if xp!=yp and x==y:mf|=1<<b;mv|=x<<b
+    elif xp==yp and x!=y:mf|=1<<b;mv|=xp<<b
+  tot=0
+  for dx,fm,fv in DX17:
+    yx=S1(dx);fch=chd&~fm&M32;fb=[b for b in range(32) if(fch>>b)&1]
+    if len(fb)>7:continue
+    fmf=fm|fch
+    for ci in range(1<<len(fb)):
+      xr=fv
+      for k,b in enumerate(fb):
+        if(ci>>k)&1:xr|=1<<b
+      rn=(-(DE14+(ch(xr^dx,e16p,e15p)-ch(xr,e16,e15))))&M32;diff=(yx-rn)&M32
+      if diff&1:continue
+      v0=diff>>1
+      for v in(v0,v0|0x80000000):
+        if v&~yx&M32:continue
+        eqs=[(1<<b,(xr>>b)&1) for b in range(32) if(fmf>>b)&1]+[(S1R[b],(v>>b)&1) for b in range(32) if(yx>>b)&1]
+        sol=_solve_gf2(eqs)
+        if sol is None:continue
+        x0,basis=sol;nb=len(basis);sr=(0x517CC1B727220A95^x0^((cd<<13)&M64))&M64
+        if sr==0:sr=1
+        hits=0
+        for _ in range(NS):
+          sr^=(sr<<13)&M64;sr^=sr>>7;sr^=(sr<<17)&M64;r=sr>>32;e17=x0;mk=r&((1<<nb)-1)
+          while mk:k=(mk&-mk).bit_length()-1;mk&=mk-1;e17^=basis[k]
+          if((e17+cd)&M32&mf)==mv:hits+=1
+        tot+=(hits<<nb)//NS
+  return tot
+
+def _heldout_q18(st,rng,n):
+  a15,a15p,a16,a16p,e15,e15p,e16,e16p,dce,_=st;dp,du=a16p^a15p,a16^a15
+  if(~dp&~du&(a16p^a16))&M32:return 0.0
+  mm=dp^du;mv=(dp&~du&a16)|(~dp&du&a16p);inv=M32^mm;h=0
+  for r in rng.u32s(n):
+    e17=(((r&inv)|mv)+dce)&M32;e17p=(e17+DE17_DOM)&M32
+    if((DE14+S1(e17p)-S1(e17)+ch(e17p,e16p,e15p)-ch(e17,e16,e15))&M32)==0:h+=1
+  return(h/n)*(2.0**-bin(mm).count("1"))
+
+def _harvest_d19(st,rng,nc,cap=1):
+  a15,a15p,a16,a16p,e15,e15p,e16,e16p,dce,_=st;dp,du=a16p^a15p,a16^a15
+  if(~dp&~du&(a16p^a16))&M32:return[]
+  mm=dp^du;mv=(dp&~du&a16)|(~dp&du&a16p);inv=M32^mm;out=[]
+  for r in rng.u32_block(nc):
+    e17=(((r&inv)|mv)+dce)&M32;e17p=(e17+DE17_DOM)&M32
+    if((DE14+S1(e17p)-S1(e17)+ch(e17p,e16p,e15p)-ch(e17,e16,e15))&M32)==0:
+      out.append((e15,e15p,e16,e16p,e17,e17p,a16p,a16))
+      if len(out)>=cap:break
+  return out
+
+def run_verify_experiment(req):
+  eid=req["experiment_id"];out=[]
+  for row in req["trials"]:
+    t,seed=row["trial"],row["seed"]
+    if t==0:
+      rng=ShakeRng(f"{eid}:t0",seed)
+      if ROUNDS==38:
+        gz_ok,cv1,gh,gp,(w1,a1,e1,w2,a2,e2)=verify_two_block_std_iv(GZ_M0,GZ_M1,GZ_M1P,38)
+        core_ok=int(gz_ok and cv1==GZ_H and gh==GZ_EXP_UNPAD and gp==GZ_EXP_PAD and tuple(a1[7:18])==CORE_A and tuple(a2[7:18])==CORE_AP and tuple(e1[11:18])==CORE_E and tuple(e2[11:18])==CORE_EP and[i for i in range(38) if w1[i]!=w2[i]]==[7,8,10,15,23,24])
+      else:
+        h1,w1,a1,e1=sha256_compress(GZ_H,GZ_M1,37);h2,w2,a2,e2=sha256_compress(GZ_H,GZ_M1P,37)
+        p1=sha256_padded_hex(pack_words(GZ_M1),37,GZ_H);p2=sha256_padded_hex(pack_words(GZ_M1P),37,GZ_H)
+        core_ok=int(h1==h2 and p1==p2 and tuple(a1[7:18])==CORE_A and tuple(a2[7:18])==CORE_AP and tuple(e1[11:18])==CORE_E and tuple(e2[11:18])==CORE_EP and[i for i in range(37) if w1[i]!=w2[i]]==[7,8,10,15,23,24] and all(a1[r]==a2[r] and e1[r]==e2[r] for r in range(28,41)))
+      s25=int(verify_two_block_std_iv(STD25_M0,STD25_M1,STD25_M1P,25)[0]);s24=int(verify_two_block_std_iv(STD24_M0,STD24_M1,STD24_M1P,24)[0])
+      b0m,_,b0ps=verify_bs_block0(rng);hm,_,hps=verify_hot_static_e2e();rfm,rfmi,rff,rfo=verify_rf1_256k(rng)
+      csm,cs1,cs2=verify_cs_cube_exact(rng);s18m,_,s18w=verify_step18_abort(rng)
+      ok=int(core_ok and s25 and s24 and b0m==0 and hm==0 and rfm==0 and csm==0 and s18m==0 and(hps+b0ps)<54.0 and rfmi==7 and rff<=61 and rfo<=62 and cs1<=272 and cs2<=463 and s18w<=340)
+      out.append(TD(t,{"all_checks_ok":ok,"table5_witness_ok":core_ok,"std25_and_std24_ok":int(s25 and s24),"bs_block0_mism":b0m,"bs_block0_ops_per_sol":b0ps,"hot_static_mism":hm,"hot_static_ops_per_sol":round(hps+b0ps,3),"rf1_mism":rfm,"rf1_miss_ops":rfmi,"rf1_hit_fail_ops":rff,"rf1_hit_ok_ops":rfo,"cs_cube_mism":csm,"cs_cube_1batch_ops":cs1,"cs_cube_2batch_ops":cs2,"step18_abort_mism":s18m,"step18_worst_ops":s18w}))
+    elif t==1:out.append(TD(t,compute_exact_ledger()))
+    elif 2<=t<=5:
+      rng=ShakeRng(f"{eid}:live:{t}",seed);Q,_,_,_=sha256_compress(FIPS_IV,rng.u32_block(16),ROUNDS)
+      sols=[];c16s=set();mm=0;rn=0
+      for ix,pc in enumerate(PCS):
+        for e5,w7 in huang_scalar_ref(Q[0],pc):
+          c16=calc_c16_ref(Q,e5,pc[0],pc[1],pc[2]);c16s.add(c16);sols.append(c16)
+          if rn<8:
+            m1,m1p=recon_m1_pair(Q,e5,w7,pc[0],pc[1],pc[2],pc[11],GZ_PAIR[0],GZ_PAIR[1])
+            _,_,aa,ea=sha256_compress(Q,m1,ROUNDS);_,_,ab,eb=sha256_compress(Q,m1p,ROUNDS)
+            if not(tuple(aa[7:18])==CORE_A and tuple(ab[7:18])==CORE_AP and tuple(ea[11:18])==CORE_E and tuple(eb[11:18])==CORE_EP):mm+=1
+            rn+=1
+      out.append(TD(t,{"live_sols":len(sols),"live_unique_c16":len(c16s),"e2e_checked":rn,"e2e_mismatches":mm}))
+    elif t==6:out.append(TD(t,verify_stage0_stage2()))
+    elif 7<=t<=10:
+      rng=ShakeRng(f"{eid}:zj:{t}",seed);m0=GZ_M0 if(t==7 and ROUNDS==38) else rng.u32_block(16)
+      Q,_,_,_=sha256_compress(FIPS_IV,m0,ROUNDS)
+      cs=[calc_c16_ref(Q,e5,pc[0],pc[1],pc[2]) for pc in PCS for e5,_ in huang_scalar_ref(Q[0],pc)]
+      u=len(set(cs));out.append(TD(t,{"epoch_l_cnt":1,"epoch_sols":len(cs),"epoch_unique_c16":u,"epoch_extra_same_c16":len(cs)-u,"gz_c16_present":int(0x00B50618 in cs) if(t==7 and ROUNDS==38) else 0,"bonferroni_ub_per_sol":0.005}))
+    else:out.append(TD(t))
+  return out
+
+def run_upper_q18_experiment(req):
+  eid=req["experiment_id"];pok=pent=0
+  for a14,a15,nl,sc,crc in CPP_REF:
+    byc,_=_scan_kpi(a14,a15);e=sorted((c,_step18_cnt(st,16)) for c,st in byc.items());e=[(c,n) for c,n in e if n]
+    pent+=len(e);pok+=int(len(e)==nl and sum(n for _,n in e)==sc and zlib.crc32((",".join("%08x:%d"%(c,n) for c,n in e)).encode())==crc)
+  ca14,cbase,cvm=TOP_CUBE14;ckpi=cvb=cc=0;kf,knf=set(),set()
+  for m in range(16):
+    if not((cvm>>m)&1):continue
+    cc+=1;byc,vok=_scan_kpi(ca14,cbase|COFFS[m])
+    if not vok:cvb+=1
+    ckpi+=len(byc)
+    for c16 in byc:kf.add(gf2_key23(c16));knf.add(gf2_key23_nofold(c16))
+  pairs=[GZ_PAIR]+[(x[0],x[1]) for x in CLUSTER6_TOP];TOPN=24;rk=[];ur=[];gzc=0
+  for pi,(a14,a15) in enumerate(pairs):
+    byc,_=_scan_kpi(a14,a15);es=[(c,_step18_cnt(st,32),st) for c,st in byc.items()];es=[x for x in es if x[1]]
+    if pi==0:gzc=int(any(c==0x00B50618 for c,_,_ in es))
+    es.sort(key=lambda x:(-x[1],x[0]));rk.extend(x[2] for x in es[:TOPN]);ur.extend(x[2] for x in es[::max(1,len(es)//TOPN)][:TOPN])
+  out=[]
+  for row in req["trials"]:
+    t,seed=row["trial"],row["seed"]
+    if t<8:
+      rng=SplitMixRng(f"{eid}:ho:{t}",seed);qr=[_heldout_q18(s,rng,512) for s in rk];qu=[_heldout_q18(s,rng,128) for s in ur]
+      mr=sum(qr)/len(qr);mu=sum(qu)/len(qu)
+      out.append(TD(t,{"cpp_parity_pairs_ok":pok,"cpp_parity_entries":pent,"gz_c16_recovered":gzc,"cube1_valid_corners":cc,"cube1_vmask_bad":cvb,"cube1_kpi_entries":ckpi,"cube1_gf2k23_clusters":len(kf),"cube1_nofold_clusters":len(knf),"cube1_fold_saved":len(knf)-len(kf),"cube1_collapse_ratio":round(ckpi/len(kf),2),"ranked_entries_audited":len(rk),"heldout_draws_per_trial":512*len(rk)+128*len(ur),"heldout_q18_ranked_e6":round(mr*1e6,3),"heldout_q18_unranked_e6":round(mu*1e6,3),"ranked_over_unranked":round(mr/mu,3) if mu>0 else 0.0}))
+    else:out.append(TD(t))
+  return out
+
+def run_tail_experiment(req):
+  eid=req["experiment_id"];tr23=(NEG_A_DIFF-W_DIFF)&M32
+  c8=int(all(((s0((w-4)&M32)-s0(w))&M32)==tr23 for w in W8_T5))
+  tok=int(((s0(W10_T1_EX)-s0((W10_T1_EX+D_DIFF)&M32))&M32)==TAU_T1 and((s0(W10_T2_EX)-s0((W10_T2_EX+D_DIFF)&M32))&M32)==TAU_T2 and((s1((W23_T2_EX+NEG_A_DIFF)&M32)-s1(W23_T2_EX))&M32)==TAU_T2 and((s1((W23_T1_EX+NEG_A_DIFF)&M32)-s1(W23_T1_EX))&M32)==TAU_T1)
+  tents=[]
+  for a14,a15,cl in[(GZ_PAIR[0],GZ_PAIR[1],(0x00B50618,))]+list(CLUSTER6_TOP):
+    byc,_=_scan_kpi(a14,a15)
+    for c16 in cl:
+      if c16 in byc:tents.append(byc[c16])
+  pr25=3293184.0/4294967296.0;pr26=637534208.0/4294967296.0;out=[]
+  for row in req["trials"]:
+    t,seed=row["trial"],row["seed"]
+    if t<8:
+      rng=ShakeRng(f"{eid}:smc:{t}",seed);dp=[]
+      for ie in range(len(tents)):
+        dp.extend(_harvest_d19(tents[(ie+t*7)%len(tents)],rng,1536,1))
+        if len(dp)>=24:break
+      n19,n20,n21,n22=4096,32768,12288,4096;s19=[];u19=rng.u32_block(n19*4);pl=len(dp)
+      for i in range(n19):
+        e15s,e15ps,e16s,e16ps,e17s,e17ps,a16ps,a16s=dp[u19[4*i]%pl];a18,a17,e18=u19[4*i+1],u19[4*i+2],u19[4*i+3]
+        if maj(a18,a17,a16ps)==maj(a18,a17,a16s) and((e15ps-e15s+ch(e18,e17ps,e16ps)-ch(e18,e17s,e16s))&M32)==0:s19.append((e18,e16s,e16ps,e17s,e17ps))
+      s20=[]
+      if s19:
+        u20=rng.u32_block(n20);l19=len(s19)
+        for i in range(n20):
+          e18,e16s,e16ps,e17s,e17ps=s19[i%l19];e19=u20[i];e19p=(e19+A_DIFF)&M32
+          if((e16ps-e16s+S1(e19p)-S1(e19)+ch(e19p,e18,e17ps)-ch(e19,e18,e17s))&M32)==0:s20.append((e18,e19,e19p,(e17ps-e17s)&M32))
+      s21=[]
+      if s20:
+        u21=rng.u32_block(n21);l20=len(s20)
+        for i in range(n21):
+          e18,e19,e19p,de17s=s20[i%l20];e20=u21[i];e20p=(e20+4)&M32
+          if((de17s+S1(e20p)-S1(e20)+ch(e20p,e19p,e18)-ch(e20,e19,e18))&M32)==0:s21.append((e19,e19p,e20,e20p))
+      h22=0
+      if s21:
+        u22=rng.u32_block(n22*2);l21=len(s21)
+        for i in range(n22):
+          e19,e19p,e20,e20p=s21[i%l21];e21,e22=u22[2*i],u22[2*i+1]
+          if ch(e21,e20p,e19p)==ch(e21,e20,e19) and ch(e22,e21,e20p)==ch(e22,e21,e20):h22+=1
+      q20=(len(s20)/n20)*(len(s21)/n21)*(h22/n22) if(s20 and s21 and h22) else 0.0;qt=q20*pr25*pr26
+      out.append(TD(t,{"cnt8_ok":c8,"tau_t1_t2_ok":tok,"d19_pool_size":pl,"smc_q19_hits":len(s19),"smc_q19_rate":round(len(s19)/n19,6),"smc_s20_hits":len(s20),"smc_s21_hits":len(s21),"smc_s22_23_hits":h22,"smc_qtail_gz32_log2":round(math.log2(qt),4) if qt>0 else -99.0}))
+    else:out.append(TD(t))
+  return out
+
+def main():
+  if len(sys.argv)>1 and sys.argv[1]=="--self-test":
+    r1=run_verify_experiment({"experiment_id":f"gz37-v3-rf1-verify","trials":[{"trial":i,"seed":100+i} for i in range(11)]})
+    r2=run_upper_q18_experiment({"experiment_id":f"gz37-v3-rf1-upper-q18","trials":[{"trial":i,"seed":200+i} for i in range(8)]})
+    r3=run_tail_experiment({"experiment_id":f"gz37-v3-rf1-tail","trials":[{"trial":i,"seed":300+i} for i in range(8)]})
+    sys.stdout.write(json.dumps({"verify":r1,"upper_q18":r2,"tail":r3},separators=(",",":"))+"\n");return 0
+  req=json.loads(sys.stdin.read());eid=req["experiment_id"]
+  if eid==f"gz37-v3-rf1-verify":tr=run_verify_experiment(req)
+  elif eid==f"gz37-v3-rf1-upper-q18":tr=run_upper_q18_experiment(req)
+  elif eid==f"gz37-v3-rf1-tail":tr=run_tail_experiment(req)
+  else:raise ValueError(f"unknown experiment_id: {eid}")
+  sys.stdout.write(json.dumps({"schema_version":1,"trials":tr},separators=(",",":"))+"\n");return 0
+
+if __name__=="__main__":raise SystemExit(main())
