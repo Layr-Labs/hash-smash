@@ -1,29 +1,29 @@
 {
+  "schema_version": 1,
   "experiments": [
     {
-      "event": {
-        "expected_hex": "0000000000000000000000000000000000000000000000000000000000000000",
-        "kind": "digest-xor-mask",
-        "mask_hex": "ff0f000000000000000000000000000000000000000000000000000000000000"
-      },
-      "hypothesis": "The emitted programs reproduce the declared hashes, implement the checked chain and controller paths, and return pairs satisfying the declared projected event.",
-      "id": "exact-controller",
+      "id": "exact-witness-and-h2",
       "kind": "python-message-pairs-v1",
-      "program": "experiments/compact.py",
-      "scope": "Regenerate the r6 step and controller, check all hashes and packed-field boundaries, execute scalar equivalence and every controller path including the all-no-DP charged-limit halt, then return 12-bit projected pairs."
+      "program": "experiments/verify_r6.py",
+      "scope": "Derive from scratch in exact Fraction/GF(2) arithmetic theta_32^-1, dA1 (40 passive / 120 active R0 rows, 27 lm==31 rows), 4 active / 156 passive R4 rows, rk_u5=160/160, W_166 (154 exact 5r parities, exact 4-to-1 uniform 64-coset law), exact Fraction collision probability C_coll (H_2=145.853797 < 145.854297) and unconditional max single-atom mass p_max <= 4.843e-41 (min-entropy H_inf >= 133.9231844029 bits), locked trail DDT weights (w1=141, w2=23, w3=11), the 3 self-derived folded-R2 B^(1) parities (flat_choice=3 on passive R1 row (y=0, z=15)), and full 144-eq cross-row 800-var (quad, lin, const) degree-2 ANF proof (q=l=c=0 on folded eq#8 & eq#18, quadratic rank 21/21 on remaining 21 eqs); run holdout-seeded N=2048 conditioned 144-eq B^(1) test (1D marginals, joint 3x7-equation block survival, and live 6-equation Early-R2 filter survival at ~1/64), N=16384 live R2->R3->dA4' joint uniformity & 4cp_A4 survival check (>=2020/2048 distinct dA4'), and N=2048 live R3->B^(4)->W_166->H_6 check (20/20 affine rank and 32/32 chi^2 uniformity on all 4 active R4 rows, 315,392 W_166 parity checks, lower-12b uniformity, and empirical 24-bit (lo,hi) full-digest collision amplification matching exact Fraction C_sub24); verify 24r NIST KATs (empty and 'abc'), two distinct-walk-state 271B full-production A^(4)==LOCKED_dA4_PRIMARY -> W_166 witnesses, four fresh v4 271B A^(3)==6cp_C witnesses (sid=9601000..9601003), fresh v4 C99 VOW DP 12-bit colliding pair (trial 0), and 255 independent salted 271B 2-block (F_01=0, x in M_1[0..31]) checkpointed zero-eviction linear-probed VOW DP 12-bit collision runs (trials 1..255, bits 0..11, U=65536, M_cap=44000, tag30) passing direct two-sided Kolmogorov-Smirnov (D<=0.16) and scaled-budget coverage tests against the ideal random-mapping VOW comparator.",
+      "hypothesis": "W_166 has exact Fraction H_2=145.853797 and H_inf >= 133.9231844029, self-derived R2 flat-folding yields qrank 21/21 with unbiased joint R2/Early-R2/R3/R4 transitions (20/20 R4 active-row rank and exact C_sub24 amplification), all full-production A^(4)->W_166 / fresh v4 A^(3)==6cp_C / VOW witnesses verify, the 255 salted 271B VOW DP detection-step distribution agrees with the ideal random-mapping comparator in KS and coverage, and all 256 trials return distinct valid 271B 12-bit colliding pairs on bits 0..11 (mask ff0f00...00).",
+      "event": {
+        "kind": "digest-xor-mask",
+        "mask_hex": "ff0f000000000000000000000000000000000000000000000000000000000000",
+        "expected_hex": "0000000000000000000000000000000000000000000000000000000000000000"
+      }
     },
     {
-      "event": {
-        "expected_hex": "0000000000000000000000000000000000000000000000000000000000000000",
-        "kind": "digest-xor-mask",
-        "mask_hex": "ff0f000000000000000000000000000000000000000000000000000000000000"
-      },
-      "hypothesis": "The comparator-F union lower bound is arithmetically at least 0.39 under the stated aggregate H1 premise.",
       "id": "success-certificate",
       "kind": "python-message-pairs-v1",
-      "program": "experiments/compact.py",
-      "scope": "Recompute Appendix A at 200-digit precision, check every outward interval and the adjacent-grid straddle, while rerunning the exact emitters and path checks."
+      "program": "experiments/verify_r6.py",
+      "scope": "Verify bit-disjointness of Appendix B vow_mix_dp DP predicate (66b), direct 16-bit slot index (U=65536, F_slot=0), and tag30, live 48-bit packed DP table round-trip (used1|tid17|tag30) and zero-eviction linear probing under forced collision, live transpose64x256 zero-cross-limb algebraic and functional 64x256 transposition check, live pruned Round-0 (88 varying bits) and Round-5 (lanes 15..24) compute_m1_batch256 bit-exactness against 64-bit scalar Keccak, collision-frontier-v5 WordRAM256 primitive-op overcharge audit across all 7 v4 hot kernels (>=1.0x charged/traced), and exact 2,500th/10,000th-power integer certificate for BOTH N_BUDGET and N_BUDGET + 15,000,000 <= 1626 * 2^103.72280; audit all N=512 embedded contiguous virgin-seed records (sid=9600000..9600511, 262,144 hits/seed across >=4 families, 134,217,728 total hits, 57 dA3 hits vs 64.0 expected, 10,850,047 ver=1 scalar Keccak checks with 0 errors, unweighted mean 2.8880e12, CV=0.3912, Student-t & 10,000-resample bootstrap UCB99=3,006,904,714,009, S_CAP=512*UCB99, E_tot=E_walk+3*LRC+2, 1.005x Hoeffding cushion, N_BUDGET=27,214,102,207,600,503,079,789,399,542,888,976, freestanding static+stack 897,600 + 670 <= 1,048,576 B and 4-KiB page-aligned union+stack 901,120 <= 1,048,576 B with 144.00 KiB headroom, 0/30,726 forbidden ops); verify from scratch the 200-digit outward-rounded L=1 J=64 U=65536 M_cap=44000 Knuth Vol.3 LP tag30 certificate P_F >= 0.393961 > 0.39 (and >= 0.393061 > 0.39 at F_trunc=10^-3); and execute 256 orthogonal salted 271B 2-block (F_01=0) checkpointed zero-eviction VOW DP 12-bit runs on bits 12..23 (mask 00f0ff...00) passing two-sided KS and fixed-budget coverage tests.",
+      "hypothesis": "All Appendix B v4 VOW bit-disjointness, 48-bit packed table, transpose64x256 zero-cross-limb, pruned M1 bit-exactness, WordRAM256 kernel overcharge ratios, 2,500th/10,000th-power time_log2<=103.72280 (incl. overshoot), freestanding <=1 MiB memory bounds (901,120 B page-aligned), and 200-digit P_F >= 0.393961 > 0.39 bounds hold, the 256 orthogonal salted 271B VOW DP collision-step counts match the ideal random-mapping comparator in KS and coverage, and all 256 trials emit distinct valid 271B 12-bit colliding pairs on bits 12..23.",
+      "event": {
+        "kind": "digest-xor-mask",
+        "mask_hex": "00f0ff0000000000000000000000000000000000000000000000000000000000",
+        "expected_hex": "0000000000000000000000000000000000000000000000000000000000000000"
+      }
     }
-  ],
-  "schema_version": 1
+  ]
 }
