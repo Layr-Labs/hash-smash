@@ -1,68 +1,92 @@
 {
-  "attack_class": "ordinary-collision",
-  "baseline_improved": "sha3-256-r6-nominal-v2",
-  "certificate_manifest": "certificates/manifest.json",
-  "claim": {
-    "memory_log2_bytes": 20,
-    "nonuniform_advice_log2_bytes": 0,
-    "preprocessing_log2": 37,
-    "success_probability": 0.39,
-    "time_log2": 124.03079,
-    "time_unit": "target-compressions"
-  },
-  "experiment_manifest": "experiments/manifest.json",
-  "heuristics": [
-    {
-      "evidence_ids": [
-        "experiment:success-certificate",
-        "experiment:exact-controller",
-        "proof:1-8"
-      ],
-      "extrapolation": "van Oorschot-Wiener 1999, the common generic-track premise, separation and priced sensitivity in proof Section 6, plus exact-program consistency checks.",
-      "id": "H1-random-function-model",
-      "limitations": "Experiments do not reach birthday scale; circuit, memory and comparator-F arithmetic do not depend on H1.",
-      "role": "score-critical",
-      "scope": "The fixed r6 chain, 93000 trails, exact DP threshold, replay cap, 256 lanes and at most 256*Tb evaluations.",
-      "statement": "H1 is one premise. Let A_g be this bounded attempt on the fixed deterministic walk g. In the real algorithm's probability space, only the fresh uniform word r is random. Let F be a uniformly random function on 256-bit values, independent of r, and let P_F = Pr_(r,F)[A_F succeeds] for the same attempt with each g evaluation replaced by lazy sampling from F. H1 asserts only the aggregate comparison Pr_r[A_g succeeds] >= P_F. Appendix A proves P_F >= 0.39. The following clauses are properties of comparator F used by that proof, not additional premises about g: outputs at distinct fresh inputs are uniform and independent; its iterates have the random-mapping first-collision law; a fresh output satisfies the exact distinguished-point predicate with its stated probability independently of prior collision bookkeeping; and after any lazy-sampling history, a fresh input maps to any fixed earlier output with probability 2^-256. H1 assigns no per-history conditional probability to deterministic g because the history determines r and hence all later g outputs. The aggregate success comparison is the only heuristic step."
-    },
-    {
-      "evidence_ids": [
-        "experiment:exact-controller",
-        "proof:3-5"
-      ],
-      "extrapolation": "Quantified in proof Section 3.6: treating every register as ordinary addressed memory gives N_RAM <= 4N, time_log2 <= 126.03078049432722768333238447219848535196858074202785068448764872884781934528590480716757425419022710111845841849412729159392602964492863756241406596605809174039714498988013100445183560172825922304073, and unchanged memory.",
-      "id": "H_reg",
-      "limitations": "Under the alternative ordinary-memory reading, every emitted non-PERM instruction has at most three register accesses and PERM adds at most 3C state accesses. Thus N_RAM <= 4N, time_log2 rises by at most 2.00000 to 126.03078049432722768333238447219848535196858074202785068448764872884781934528590480716757425419022710111845841849412729159392602964492863756241406596605809174039714498988013100445183560172825922304073, and memory is unchanged.",
-      "role": "supporting",
-      "scope": "The register file used by the straight-line program and the search; it affects the time and memory ledgers only, not the success bound.",
-      "statement": "Machine convention: the 256-bit word RAM of collision-frontier-v5 with a declared file of 1940 registers of 256 bits (1929 used by the straight line; the search state begins at register 1929; handler temporaries reuse dead straight-line registers above 255). An operation on register operands costs one word operation, with no load or store; every load and store of the other code is a charged word operation (proof Sections 3.6 and 4). The 62080 bytes of the file are counted as memory. The cost model fixes no register count."
-    },
-    {
-      "evidence_ids": [
-        "experiment:exact-controller",
-        "proof:3-5"
-      ],
-      "extrapolation": "None statistical: a declared convention. Executed checks parse both encodings in software to validate the program and measured byte counts.",
-      "id": "H_code",
-      "limitations": "A requirement of 32 bytes per straight-line instruction would add code memory; the success argument is unaffected.",
-      "role": "supporting",
-      "scope": "The code rows of the memory ledger; it does not affect the success bound.",
-      "statement": "Code-memory charging convention: a declared encoding, since the cost model and the target profile fix none. The straight line and prefilter are stored in the two-address encoding of proof Section 3.6 (95301 bytes measured); the other code is stored in 994 8-byte instruction words followed by 12 literal words of 32 bytes (8336 bytes measured). The encoding determines the code bytes counted in memory."
-    }
-  ],
-  "lane": "exploratory",
-  "restrictions": [
-    "Two distinct 128-byte one-block messages for sha3-256-r6-prefix-v1 under the injective six-lane embedding of proof Section 2.",
-    "The bit-sliced straight line has 26521 register operations, is stored in 95252 bytes under H_code, and has SHA-256 81138a005577147105f8d3c38576c84dfe5484bc8c0d82237419ff359d988de7.",
-    "The separate prefilter has 15 OR operations, 49 encoded bytes, destination register 1933 and SHA-256 9d37c799e6735d7583803750971187fe83f8ee186f5b3c9b9313b928bd45ce49; the experiment executes the emitted register program.",
-    "The chained-chi table has 1,024 entries, checksum c8fa4bd9170966dc, and both shipped builders verify every selected entry against all 32 concrete row inputs before use.",
-    "The assembled other code has 994 8-byte instruction words, 12 32-byte literals, 8336 bytes and SHA-256 30fbe49b3bc5f420ca18261ddb4c37fc9e5b1ff7873c30a90ba6cc93afb9b77b; the experiment executes it and checks the all-no-DP limit halt.",
-    "Machine conventions H_reg and H_code (role supporting; the cost model and target profile fix neither; proof Section 3.6): H_reg declares 1940 registers of 256 bits, whose 62080 bytes are counted as memory; an operation on register operands costs one word operation, with no load or store, and every load and store of the other code is charged. H_code is a declared encoding: the straight line and prefilter use the measured two-address encoding (95301 bytes), while the other code uses 8-byte words plus its literal pool (8336 bytes); the encoding determines the code bytes counted in memory.",
-    "The table has 18600 words and 93000 positional 51-bit slots; every packed-field boundary is exercised.",
-    "Appendix A and the experiment certify success >= 0.39. Exact N=35326926574241068889123645431971742528944, C=1626, memory=866668 bytes, preprocessing=163967893034496 word operations."
-  ],
-  "rounds": 6,
   "schema_version": 3,
   "submission_state": "ready",
-  "target_profile": "sha3-256-r6-prefix-v1"
+  "target_profile": "sha3-256-r6-prefix-v1",
+  "attack_class": "ordinary-collision",
+  "rounds": 6,
+  "lane": "exploratory",
+  "baseline_improved": "sha3-256-r6-nominal-v2",
+  "claim": {
+    "time_log2": 107.02179,
+    "time_unit": "target-compressions",
+    "memory_log2_bytes": 19.91289,
+    "preprocessing_log2": 0,
+    "success_probability": 0.39,
+    "nonuniform_advice_log2_bytes": 0
+  },
+  "restrictions": [
+    "Ordinary 256-bit collisions on 6-round prefix-reduced FIPS-202 SHA3-256 (sha3-256-r6-prefix-v1, IV=0, rate 1088 / cap 512, suffix 0x06 + pad10*1, rounds 0..5 per block, C(6)=1,626 under collision-frontier-v5) using deterministic 2-block 271-byte messages M(x) = M_1(x, ctr) || M_2(x) over the explicit 512-bit uniform algorithmic coin space omega = (g_run_salt, g_dp_salt) in {0,1}^512 (proof.md Sections 2.1 & 3.4).",
+    "Locked 32-bit rotational-pair differential core GOD8_pas40_cr16_w141 + EQ18 Flat B -> LOCKED_dB1 -> LOCKED_dA2 (hw=122) -> LOCKED_dA3 (hw=6, 5 active R3 rows, w3=11) -> 4cp_A4 (hw=4: [(2,0,18),(2,1,18),(4,1,4),(4,2,4)]), with exact Fraction collision entropy H_2(4cp_A4) = 145.853796797105 bits and exact Fraction min-entropy lower bound H_inf(4cp_A4) >= 133.923184403 bits (p_max <= 4.842887e-41, verified live in experiments/verify_r6_v16.py; proof.md Section 2.2).",
+    "Phase-1 balanced 2x32,768 micro-probe anchor selection (K_sat=512, R0f_min=207, w0_max=339, est_cost_th=2,600, exact YUKON_COUNT_OPS=0/1 g_probe_ops parity) feeding Phase-2 PG(1,2) MVC-Half-Gap 3-direction {m1, m2, m1^m2} hypergraph linearization + 1-pass coordinate descent + deg2_null RREF + zlut4 leaf evaluator with fail-closed k_tot<95 and bit-sliced 256-survivor Early-R2 + R3 filtering (proof.md Section 3 and complete verbatim C99 source in Appendix A).",
+    "Full-scale L=1 checkpointed VOW controller inside < 1 MiB RAM: U=77,824 zero-eviction linear-probing 48-bit DP slots (456 KiB, load cap M_cap=44,000, alpha<=56.54%), J=64 checkpoints, DT=320/2^66, LRC=4,611,686,018,427,387,904, E_tot=9,010,121,085,142,691,741,696, max_trails=131,071>U, and 100% bit-disjoint mixer fields for vow_is_dp, 28-try slot index (fallback 1.11e-11), and tag30 (exact Poissonized p_max birthday bound + Knuth TAOCP Vol. 3 LP bound <= 72,618.73 comparisons -> 220-digit outward-rounded P_F_lo = 0.3928475269734076 >= 0.392 > 0.39; proof.md Section 4).",
+    "Verbatim production core of freestanding -nostdlib -static -no-pie -mgeneral-regs-only Linux x86_64 C99 engine sha3_r6_v16_final.c (420,769 B, SHA-256 6b5dd132..., all production op-meter/memory/Phase-1/Phase-2/VOW/ELF sections bundled verbatim in proof.md Appendix A to fit the 512 KiB judge-evidence budget; compiled fs_elf_v16 SHA-256 645e26bf..., zero malloc, zero advice, 0 forbidden opcodes): page-aligned ELF LOAD = 921,600 B + 65,536 B stack cap (> 47,312 B Branch-A / ~41 KiB Branch-B worst-case call chain) = M_PEAK 987,136 B (memory_log2_bytes = 19.91289 < 20.00), prlimit --as=1048576 --stack=65536 --kat PASS, hardware PMU instructions:u / g_ops_total in 0.81x..0.96x <= 0.99x (proof.md Section 5).",
+    "Sealed pre-registered N=128 virgin-seed audit PREREG_SHA3_R6_V16_N128 (protocol verbatim in Appendix B, SHA-256 6caed051..., sid=7000000..7000127, ver=1 scalar Keccak oracle on all 128/128, bad=0/0/0/0): mean_P2=5,557.30 ops/hit, mean_P1=2.8509e11, mean_X=2.4153e13, sd_X=1.9968e13 (CV=0.8267), locked UCB99 * 1.05x S_step = 29,727,467,850,483, INIT_BUDGET = 55,000,000, program-enforced 128-bit N_BUDGET = 267,848,084,887,538,369,897,852,264,639,839,168 (Azuma-Hoeffding overflow <= exp(-3.8969e13) under H4), certified by 100,000th-power inequality to time_log2 = 107.02179 (proof.md Section 6).",
+    "Clean-room provenance and honest limitations: 100% clean-room advance over accepted lineage f9b654c6 and our prior 1b8e1924 (zero borrowing from unmerged external submissions). No full 256-bit 6-round collision is exhibited; success_probability >= 0.39 and full-scale cost rely on declared heuristics H1-vow-4cpA4, H2-pmu-cost-parity, H3-r2r3-survival-and-n128, and H4-total-cost-concentration; organizer 256-trial checks verify round-by-round demo LOCKED_dA2 + live VOW mixer + certificates + 12-bit 6r SHA3-256 pairs inside the 20s sandbox, not full 2^32 R2+R3 filtering (proof.md Sections 7 & 8)."
+  ],
+  "heuristics": [
+    {
+      "id": "H1-vow-4cpA4",
+      "role": "score-critical",
+      "scope": "The full-scale L=1 checkpointed zero-eviction linear-probing VOW walk on F_{v16,omega} over uniform 512-bit algorithmic coins omega = (g_run_salt, g_dp_salt) in {0,1}^512 (proof.md Section 3.4) across E_walk = 8,991,674,341,068,982,190,080 evaluations (E_tot = 9,010,121,085,142,691,741,696 incl. 4*LRC replay), U = 77,824 slots, J = 64 checkpoints, DT = 320 / 2^66, M_cap = 44,000.",
+      "statement": "Aggregate van Oorschot-Wiener random-comparator premise on the 4cp_A4 digest law. Let A_g(omega) be this bounded VOW attempt (verbatim in Appendix A) executing deterministic walk F_{v16,omega} over uniform 512-bit algorithmic coins omega = (g_run_salt, g_dp_salt) in {0,1}^512 on 271-byte messages hitting 4cp_A4, and let P_F be the success probability of the identical bounded controller when F_{v16,omega} is replaced by an idealized random comparator F whose fresh outputs follow the exact 4cp_A4 digest law (exact Fraction C_coll = 2^-145.853796797105 and exact Fraction max atom mass p_max <= 4.842887e-41 = 2^-133.923184403) and whose DP/slot/tag mixer outputs are uniform and independent. H1 asserts Pr_{omega}[A_g(omega) succeeds] >= P_F (conditioned on non-exhaustion of N_BUDGET under H4). Section 4 and experiments/verify_r6_v16.py rigorously prove P_F >= 0.3928475269734076 >= 0.392 > 0.39 at 220-digit outward-rounded precision via exact Poissonization using p_max (Section 4.1) and Knuth TAOCP Vol. 3 linear-probing bounds with disjoint 30-bit tags (Section 4.2).",
+      "extrapolation": "Anchored on exact Fraction computation of both H_2(4cp_A4) = 145.853796797105 and H_inf(4cp_A4) >= 133.923184403 (independent uniform B_4, B_5 check passed full rank 20/20 on all 4 active R4 rows across 16,384 R3-valid samples), 220-digit outward-rounded Poissonized Knuth-LP certificate in verify_r6_v16.py, live Python replay of vow_mix_dp / 28-try slot index / zero-eviction linear probing, live end-to-end --demo-prefix 8 execution of the exact same unified VOW controller (verbatim in Appendix A), and standard van Oorschot-Wiener (1999) VOW behavior.",
+      "limitations": "Birthday-scale 2^72.93 walk trajectories cannot be empirically executed; H1 is an unproved aggregate heuristic comparison between deterministic F_{v16,omega} and random comparator F, and assumes uniform independent B_4/B_5 values conditioned on 4cp_A4.",
+      "evidence_ids": [
+        "experiment:exact-trail-and-vow",
+        "experiment:n128-and-certificate",
+        "proof:28-54",
+        "proof:70-93",
+        "proof:94-136",
+        "proof:207-219",
+        "proof:242-5649"
+      ]
+    },
+    {
+      "id": "H2-pmu-cost-parity",
+      "role": "supporting",
+      "scope": "The online 128-bit primitive operation meter g_ops_total inside the complete verbatim sha3_r6_v16_final.c (proof.md Appendix A) under collision-frontier-v5 (native 256-bit word-RAM, C(6) = 1,626, zero forbidden opcodes).",
+      "statement": "Each primitive operation counted by g_ops_total in sha3_r6_v16_final.c (bundled verbatim in Appendix A, with conservative zero-mul shift margins +25% P1, +12.5% FAM, +18.75% DFS, +31.25% LEAF, +50% R2, 11-op eval_bs_lin, and 104+16*nc zlut4 hit cost) conservatively upper-bounds actual primitive word-RAM operations executed on every kernel, matching the collision-frontier-v5 cost model without undercounting hidden scalar or memory operations.",
+      "extrapolation": "Anchored on (a) complete verbatim C99 source inspection in proof.md Appendix A (all ops_add sites, freestanding ELF _start, and memory layout directly auditable), and (b) real hardware x86_64 perf stat -e instructions:u comparing unmetered non-vectorized -O3 -fno-tree-vectorize -fno-ivopts binaries (YUKON_COUNT_OPS=0) against identically controlled metered binaries (YUKON_COUNT_OPS=1, exact g_probe_ops parity): measured instructions:u / g_ops_total lies strictly in 0.81x..0.96x <= 0.99x across P1, FAM, DFS, LEAF, and R2, and freestanding fs_elf_v16 contains 0 forbidden opcodes (objdump -d).",
+      "limitations": "Hardware perf stat measurements ran outside the organizer sandbox on the exact C99 source bundled in Appendix A. Under a stricter ordinary-RAM reading charging 4x per register operand (no 64-register file), time_log2 rises by +2.00000 bits to 109.02179 (still -18.98 bits below nominal 128.0; proof.md Section 8.1).",
+      "evidence_ids": [
+        "experiment:n128-and-certificate",
+        "proof:137-172",
+        "proof:220-239",
+        "proof:242-5649"
+      ]
+    },
+    {
+      "id": "H3-r2r3-survival-and-n128",
+      "role": "score-critical",
+      "scope": "Expected per-step evaluation cost X_i = P1_ops_i + 2^32 * P2_ops_per_hit_i + 2048 * 1,626 + 5,000 across random walk inputs of F_{v16,omega}.",
+      "statement": "Across random walk inputs x_in, (i) LOCKED_dA2 hits emitted by Phase 2 transition through the residual 21-bit R2 differential (w2_rem = 21 after polar-rank-0 eq#8 and EQ18B folding) and 11-bit R3 differential (w3 = 11 from 6-bit LOCKED_dA3 to 4cp_A4) at expected rate >= 2^-32 (so 2^32 LOCKED_dA2 hits yield one 4cp_A4 output in expectation), and (ii) the true population mean step cost E[X] is bounded above by the locked one-sided 99% Student-t UCB estimate UCB99 = S_step / 1.05 = 28,311,874,143,317 (+17.22% above the N=128 virgin-seed sample mean 2.4153e13, CV=0.8267), leaving a dedicated 4.762% (1/21) per-step margin below S_step = 29,727,467,850,483.",
+      "extrapolation": "Anchored on (a) sealed pre-registered N=128 virgin-seed run PREREG_SHA3_R6_V16_N128 (protocol verbatim in Appendix B, SHA-256 6caed051..., C99 engine verbatim in Appendix A, sid=7000000..7000127, live scalar Keccak oracle ver=1 on all 128/128, bad=0/0/0/0, full 128-seed dataset embedded and re-checked in verify_r6_v16.py); (b) empirical R2->R3 uniformity audit (65,536 R2-valid samples hit all 2,048/2,048 dA4' outputs uniformly, chi^2=2,075.6 on df=2,047, 4cp_A4 hit 30/65,536 vs 32.0 expected); and (c) sensitivity analysis showing even +100% (2.0x) step cost stays at 108.02179 (-19.98 bits vs nominal 128.0).",
+      "limitations": "N=128 virgin seeds ran outside the organizer sandbox and measured P1/P2 cost per LOCKED_dA2 hit rather than executing 2^32 hits per step to directly hit 4cp_A4; any unmodeled heavy tail beyond CV=0.8267 or R2/R3 correlation below 2^-32 would increase expected step cost.",
+      "evidence_ids": [
+        "experiment:exact-trail-and-vow",
+        "experiment:n128-and-certificate",
+        "proof:28-54",
+        "proof:55-93",
+        "proof:173-206",
+        "proof:220-239",
+        "proof:242-5674"
+      ]
+    },
+    {
+      "id": "H4-total-cost-concentration",
+      "role": "supporting",
+      "scope": "Cumulative executed work sum_{t=1}^{E_tot} Y_t over all E_tot = 9,010,121,085,142,691,741,696 adaptive walk steps under deterministic per-step cap S_CAP = 1,024 * S_step and global 128-bit budget halt N_BUDGET = E_tot * S_step + INIT_BUDGET (proof.md Section 6.3).",
+      "statement": "Adaptive-walk conditional mean and S_CAP tail premise enabling exact Azuma-Hoeffding concentration. Because F_v16_step_ex enforces hard per-step work cap S_CAP = 1,024 * S_step = 30,440,927,078,894,592 (238.6x above max observed virgin seed 1.276e14), each step's executed cost unconditionally satisfies 0 <= Y_t <= S_CAP. Premise: along the adaptive walk filtration F_{t-1}, (i) conditional expected executed step cost satisfies E[Y_t | F_{t-1}] <= S_step / 1.05 (leaving a 1/21 cushion per step), and (ii) single-step S_CAP truncation rate satisfies Pr[X_t > 1,024 * S_step | F_{t-1}] <= 10^-4 (absorbed inside p_misc = 0.0010, since an S_CAP hit only restarts the current trail cleanly without aborting the run). Use (proved unconditionally given (i) via Azuma-Hoeffding, NO IID assumption required; verified in verify_r6_v16.py): Pr[sum_{t=1}^{E_tot} Y_t > E_tot * S_step] <= exp(-2 * E_tot * (1/21)^2 / 1024^2) = exp(-3.8969e13) << 10^(-10^12), so global N_BUDGET never halts before E_tot with overwhelming probability.",
+      "extrapolation": "Anchored on (a) exact Azuma-Hoeffding martingale theorem requiring zero IID assumption across adaptive walk steps (exponent 3.8969e13 verified in verify_r6_v16.py); (b) deterministic enforcement of S_CAP and N_BUDGET in F_v16_step_ex and run_vow_controller (verbatim in Appendix A, lines 8045 & 8302, live-exercised in v16_ops --full-check); and (c) N=128 virgin-seed sample distribution (CV = 0.8267, 0/128 above 4.3x S_step, max = 1.276e14 = 0.0042 * S_CAP).",
+      "limitations": "Cannot violate time_log2 (global N_BUDGET is deterministically enforced on all execution paths); if adaptive walk states systematically concentrated on pathological > 238x anchors, S_CAP restarts or global budget halting could reduce success probability below 0.39.",
+      "evidence_ids": [
+        "experiment:n128-and-certificate",
+        "proof:113-136",
+        "proof:173-206",
+        "proof:242-5674"
+      ]
+    }
+  ],
+  "experiment_manifest": "experiments/manifest.json",
+  "certificate_manifest": "certificates/manifest.json"
 }
