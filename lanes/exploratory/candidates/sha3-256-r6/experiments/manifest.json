@@ -1,29 +1,29 @@
 {
+  "schema_version": 1,
   "experiments": [
     {
-      "event": {
-        "expected_hex": "0000000000000000000000000000000000000000000000000000000000000000",
-        "kind": "digest-xor-mask",
-        "mask_hex": "ff0f000000000000000000000000000000000000000000000000000000000000"
-      },
-      "hypothesis": "The emitted programs reproduce the declared hashes, implement the checked chain and controller paths, and return pairs satisfying the declared projected event.",
-      "id": "exact-controller",
+      "id": "exact-witness-and-h2",
       "kind": "python-message-pairs-v1",
-      "program": "experiments/compact.py",
-      "scope": "Regenerate the r6 step and controller, check all hashes and packed-field boundaries, execute scalar equivalence and every controller path including the all-no-DP charged-limit halt, then return 12-bit projected pairs."
+      "program": "experiments/verify_r6.py",
+      "scope": "Derive from scratch in exact Fraction/GF(2) arithmetic theta_32^-1, dA1 (40 passive / 120 active R0 rows, 27 lm==31 rows), 4 active / 156 passive R4 rows, rk_u5=160/160, W_166 (154 exact 5r parities, exact 4-to-1 uniform 64-coset digest-row law), exact Fraction collision probability C_coll (H_2=145.853797 < 145.854297) and unconditional max single-atom mass p_max <= 4.843e-41 (min-entropy H_inf >= 133.9231844029 bits), locked trail DDT weights (w1=141, w2=23, w3=11), the 3 self-derived folded-R2 B^(1) parities (flat_choice=3 on passive R1 row (y=0, z=15)), and full 144-eq cross-row 800-var (quad, lin, const) degree-2 ANF proof (q=l=c=0 on folded eq#8 & eq#18, quadratic rank 21/21 on remaining 21 eqs); run holdout-seeded N=2048 conditioned 144-eq B^(1) test (both 1D marginals and joint 3x7-equation block survival), N=16384 live R2->R3->dA4' joint uniformity & 4cp_A4 survival check (>=2020/2048 distinct dA4' hit), and N=2048 live R3->B^(4)->W_166->H_6 check (full 20/20 affine rank and 32/32 chi^2 uniformity on all 4 active R4 rows, 315,392 W_166 parity checks, lower-12b uniformity, and empirical 24-bit (lo,hi) full-digest collision amplification matching exact Fraction C_sub24); verify 24r NIST KATs (empty and 'abc'), two distinct-walk-state live 271B full-production (demo_mode=0) A^(4)==LOCKED_dA4_PRIMARY -> W_166 witnesses, four live 271B A^(3)==6cp_C witnesses, live C99 VOW DP 12-bit pair (trial 0), and 255 independent salted 271B 2-block (F_01=0, x in M_1[0..31]) checkpointed zero-eviction linear-probed VOW DP 12-bit collision runs (trials 1..255, bits 0..11) with direct two-sided Kolmogorov-Smirnov (D_255) and fixed-budget coverage test against the ideal random-mapping VOW comparator.",
+      "hypothesis": "W_166 has exact Fraction H_2=145.853797 and H_inf >= 133.9231844029 (ruling out heavy atoms), self-derived R2 flat-folding yields qrank 21/21 with unbiased joint multi-equation R2/R3/R4 transitions (full 20/20 R4 active-row affine rank and exact C_sub24 24-bit collision amplification), all full-production A^(4)->W_166 / A^(3)==6cp_C / VOW witnesses verify, the 255 salted 271B VOW DP detection-step distribution agrees with the ideal random-mapping VOW comparator in KS distance and scaled-budget coverage, and all 256 trials return distinct valid 271B 12-bit colliding pairs on bits 0..11 (mask ff0f00...00).",
+      "event": {
+        "kind": "digest-xor-mask",
+        "mask_hex": "ff0f000000000000000000000000000000000000000000000000000000000000",
+        "expected_hex": "0000000000000000000000000000000000000000000000000000000000000000"
+      }
     },
     {
-      "event": {
-        "expected_hex": "0000000000000000000000000000000000000000000000000000000000000000",
-        "kind": "digest-xor-mask",
-        "mask_hex": "ff0f000000000000000000000000000000000000000000000000000000000000"
-      },
-      "hypothesis": "The comparator-F union lower bound is arithmetically at least 0.39 under the stated aggregate H1 premise.",
       "id": "success-certificate",
       "kind": "python-message-pairs-v1",
-      "program": "experiments/compact.py",
-      "scope": "Recompute Appendix A at 200-digit precision, check every outward interval and the adjacent-grid straddle, while rerunning the exact emitters and path checks."
+      "program": "experiments/verify_r6.py",
+      "scope": "Verify bit-disjointness of Appendix B vow_mix_dp DP predicate (66b), 25-try 5-bit slot index (U=77824), and tag44, live zero-eviction linear probing under forced home-slot collision, live collision-frontier-v5 WordRAM256 primitive-op trace audit across Appendix B hot kernels (keccak_f1600_6r, vow_mix_dp, DP linear-probe, ylut 6-bit back-sub, r2q_z SWAR M4RI filter all >= 1.0x charged/traced), and exact 100,000th-power integer certificate for time_log2=106.98620; audit embedded N=128 virgin-seed records (sid=9500000..9500127, 2,097,152 verified hits, Student-t & 10,000-resample bootstrap UCB99=2.920018e+13, S_CAP, 16*U^2 linear-probe bound, 2^48 reserve, N_BUDGET=261321510018091103135564321388861521, freestanding 1,042,836 + 670 <= 1,048,576 B, 0 forbidden ops); verify from scratch the 11-term p_max-guarded (E*p_max < 1e-18) 200-digit L=1 zero-eviction J=112 VOW certificate P_F >= 0.3901059 >= 0.39; and execute 256 independent salted 271B 2-block (F_01=0, x in M_1[0..31]) checkpointed zero-eviction VOW DP 12-bit collision runs on orthogonal digest bits 12..23 (mask 00f0ff...00) with direct two-sided KS (D_256) and fixed-budget coverage test against the ideal random-mapping VOW comparator.",
+      "hypothesis": "All Appendix B VOW bit-disjointness, zero-eviction linear-probing, WordRAM256 primitive-op overcharge ratios, 100,000th-power time_log2 integer inequality, freestanding <=1 MiB memory bounds, and p_max-guarded 200-digit P_F >= 0.3901059 >= 0.39 bounds hold, the 256 orthogonal salted 271B VOW DP collision-step counts match the ideal random-mapping VOW comparator in KS distance and scaled-budget coverage, and all 256 trials emit distinct valid 271B 12-bit colliding pairs on bits 12..23.",
+      "event": {
+        "kind": "digest-xor-mask",
+        "mask_hex": "00f0ff0000000000000000000000000000000000000000000000000000000000",
+        "expected_hex": "0000000000000000000000000000000000000000000000000000000000000000"
+      }
     }
-  ],
-  "schema_version": 1
+  ]
 }
