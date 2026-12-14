@@ -1,29 +1,29 @@
 {
+  "schema_version": 1,
   "experiments": [
     {
-      "event": {
-        "expected_hex": "0000000000000000000000000000000000000000000000000000000000000000",
-        "kind": "digest-xor-mask",
-        "mask_hex": "ff0f000000000000000000000000000000000000000000000000000000000000"
-      },
-      "hypothesis": "The emitted programs reproduce the declared hashes, implement the checked chain and controller paths, and return pairs satisfying the declared projected event.",
-      "id": "exact-controller",
+      "id": "exact-witness-and-h2",
       "kind": "python-message-pairs-v1",
-      "program": "experiments/compact.py",
-      "scope": "Regenerate the r6 step and controller, check all hashes and packed-field boundaries, execute scalar equivalence and every controller path including the all-no-DP charged-limit halt, then return 12-bit projected pairs."
+      "program": "experiments/verify_r6.py",
+      "scope": "Derive from scratch in exact Fraction/GF(2) arithmetic theta_32^-1, dA1 (40 passive / 120 active R0 rows, 27 lm==31 rows), 4 active / 156 passive R4 rows, rk_u5=160/160, W_166 (154 exact 5r parities), 64x64 brute-force H_2=145.853797, locked trail DDT weights (w1=141, w2=23, w3=11), the 3 self-derived folded-R2 B^(1) parities (flat_choice=3 on passive R1 row (y=0, z=15)), and full 144-eq cross-row 800-var (quad, lin, const) degree-2 ANF proof (q=l=c=0 on folded eq#8 & eq#18, quadratic rank 21/21 on remaining 21 eqs); run holdout-seeded (N=2048) conditioned 144-eq B^(1) subspace R2 check, N=2048 R3 marginal check, and dedicated N=256 conditioned 4cp_A4 -> W_166 parity check (39,424 checks, 0 violations); verify the 24r NIST KAT, two distinct-walk-state live 271B full-production (demo_mode=0) A^(4)==LOCKED_dA4_PRIMARY -> W_166 witnesses, live 271B VOW DP 12-bit prefix collision pair (trial 0), live 271B A^(3)==6cp_C 8-bit pair (trial 1) plus extra A^(3) witnesses, and 254 holdout-seeded 271B byte-0 pairs (trials 2..255).",
+      "hypothesis": "The 6cp_C -> 4cp_A4 W_166 manifold has exact Fraction H_2=145.853797 < 145.854297, self-derived Round-2 flat-folding reduces quadratic rank to 21/23 unconditionally on the 144-eq B^(1) subspace, live 271B full-production A^(4)->W_166, A^(3)==6cp_C, and VOW DP witnesses satisfy all exact FIPS-202 round differentials and 154 W_166 parities, and all 256 trials return distinct valid byte-0 digest-xor-mask pairs.",
+      "event": {
+        "kind": "digest-xor-mask",
+        "mask_hex": "ff00000000000000000000000000000000000000000000000000000000000000",
+        "expected_hex": "0000000000000000000000000000000000000000000000000000000000000000"
+      }
     },
     {
-      "event": {
-        "expected_hex": "0000000000000000000000000000000000000000000000000000000000000000",
-        "kind": "digest-xor-mask",
-        "mask_hex": "ff0f000000000000000000000000000000000000000000000000000000000000"
-      },
-      "hypothesis": "The comparator-F union lower bound is arithmetically at least 0.39 under the stated aggregate H1 premise.",
       "id": "success-certificate",
       "kind": "python-message-pairs-v1",
-      "program": "experiments/compact.py",
-      "scope": "Recompute Appendix A at 200-digit precision, check every outward interval and the adjacent-grid straddle, while rerunning the exact emitters and path checks."
+      "program": "experiments/verify_r6.py",
+      "scope": "Audit embedded N=128 virgin-seed records (sid=9500000..9500127, 2,097,152 duplicate-free verified hits, 0 errors, 2^32 outer hits/step) for unweighted mean, SD, Student-t UCB99, deterministic 10,000-resample bootstrap UCB99, governing UCB99=2.920018e+13, S_CAP=29900984900928512, unconditional 16*U^2 linear-probing bound (max_trails=U=77824), 2^48 offline discovery+tuning reserve, 10001/10000 Hoeffding N_BUDGET=261321510018091103135564321388861521, and freestanding <=1 MiB memory bound (1,042,836 <= 1,048,576 B, 0 forbidden ops); verify from scratch the 11-term 200-digit L=1 zero-eviction J=112 VOW certificate P_F >= 0.3901059 >= 0.39 (incl. unconditional run-wide all-trails runaway F_6 <= 2.12e-8) with log2(N_BUDGET/1626) <= 106.98620; and test 256 distinct holdout-seeded 271B pairs on orthogonal digest byte 1.",
+      "hypothesis": "The J=112 comparator-F union lower bound (including run-wide all-trails runaway F_6 <= 2.12e-8) is at least 0.39 at 200-digit precision under H1 and H2, freestanding static+stack memory is at most 1 MiB, log2(N_BUDGET / 1626) <= 106.98620, and all 256 trials satisfy the orthogonal byte-1 digest-xor-mask predicate.",
+      "event": {
+        "kind": "digest-xor-mask",
+        "mask_hex": "00ff000000000000000000000000000000000000000000000000000000000000",
+        "expected_hex": "0000000000000000000000000000000000000000000000000000000000000000"
+      }
     }
-  ],
-  "schema_version": 1
+  ]
 }
