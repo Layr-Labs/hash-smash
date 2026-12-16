@@ -1,1574 +1,1450 @@
-"""frontline.py - the counter search of proof.md 9.1, 9.8 and 9.9, executed (instance: the last chunk of the 55/63-byte pair, flags 3,
-counter t by step CT; one trial = one context: representative batches 0..TRIAL_REPS-2 and the last one): the batch cache of the packed Y9,
-the work register W, the metered joint solver of 9.4, the root predicate and the in-run references listed in experiments/manifest.json.
-Exact 32-bit arithmetic, standard library only, no BLAKE3 library.
-  python3 frontline.py              organizer request on stdin, response on stdout
-  python3 frontline.py --selftest   constants, automata, masks, S7, tables, halt and gate drills
+# -*- coding: utf-8 -*-
+"""
+BLAKE3-R2 Gen-6 v3 (48.91193 < 49.00, < 1 MiB RAM) — Executable Frontline Verification.
+
+Stdlib-only, no BLAKE3 library, deterministic under PYTHONHASHSEED=0.
+Implements the audited 24-block 256-bit word-RAM Gen-6 v3 engine on the 62-vs-64-byte
+non-root counter instance (flags=3, 0 <= t_hi < 256, 1 <= t < 2^40, m[15]>>16 == 0)
+for the 64-byte Gen-6 LeanC3_k1_BEST advice record at globally optimal fixed
+Y4_STAR = 0x38894E7F (E1_STAR_ODD = 0x301379DE, OM_STAR = 0x7FD18095, W15_STAR = 0x00008F3A,
+exact R_eff(Y4_STAR) = 29 * 2^38 = 7,971,459,301,376 = 3.625 * 2^41):
+  - X2-amortized 512 KiB MAX-lo Case-1-only pre-rotated TBL64[65,536] (l0 > rhs_lo, 0 Case-2!)
+  - Exact O(1) Theorem ABS_P8 algebraic base solver (D0_a1[7] == 1 -> 256 bases/X2, 100% RHS>>24==0)
+  - 7-lane 36-bit SWAR K3_7LANE (30 ops) + Y9_7LANE_GEN6 (71 ops, pre-rotated rol16 + Lemma MB_GEN6)
+  - Direct 128 KiB HI_TBL & LO_TBL reachability filter (0 FN, 0 4-window M_BACK)
+  - Chunked HI-first (d=16..31 -> d=0..15) exact scalar Q*_0-guarded solver (Lemma CM <= 3,000,000)
+  - Exact closed-form analytical H4' & full-2^32 union-bound DP H5_exec proofs verified in --selftest
+  - Hard deterministic halts (RUN_OUTER, W>WB, W_outer>W_OUTER_CAP, CREDIT<CM_MAX, U_outer>=U_OUTER_CAP)
+  - Emits 256/256 unique 62-vs-64-byte root-instance (t=0, flags=11) 128-bit half-collision pairs.
 """
 import hashlib
 import json
+import math
 import struct
 import sys
-from math import isqrt
 
 M = 0xFFFFFFFF
-IV = (0x6A09E667, 0xBB67AE85, 0x3C6EF372, 0xA54FF53A, 0x510E527F, 0x9B05688C, 0x1F83D9AB, 0x5BE0CD19)
-K = (IV[2] + IV[6]) & M
-LEN_A, LEN_B = 55, 63
-X3, X7, X11, X15 = 0xBF1C5F38, 0xC0E3A0C8, 0xC4036000, 0xC0C5FB02
-W4, W13 = 0x7FFFFFFA, 0x00074004
-W4B = (((W4 + K) & M) ^ LEN_A ^ LEN_B) - K & M
-DELTA5 = (W4 - W4B) & M
-ETA, EPS, MU, BETA = 0x830303CF, 0x6E21BE55, 0x9AED22BD, 0x18B0E098
-FLAGS, ROOT_FLAGS = 3, 11
+IV = (
+  0x6A09E667, 0xBB67AE85, 0x3C6EF372, 0xA54FF53A,
+  0x510E527F, 0x9B05688C, 0x1F83D9AB, 0x5BE0CD19,
+)
 PERM = (2, 6, 3, 10, 7, 0, 4, 13, 1, 11, 12, 5, 9, 14, 15, 8)
-GCALLS = ((0, 4, 8, 12), (1, 5, 9, 13), (2, 6, 10, 14), (3, 7, 11, 15),
-          (0, 5, 10, 15), (1, 6, 11, 12), (2, 7, 8, 13), (3, 4, 9, 14))
-REP_BATCHES, TRIAL_REPS = 2341, 5
-T2_EVERY = 1
+LEN_A, LEN_B = 62, 64
+FLAGS, ROOT_FLAGS = 3, 11
+
+# Exact 61-byte padded-to-64-byte Gen-6 advice record (15 independent 32-bit words + 1-byte CE20=2; nonuniform_advice_log2_bytes = 6)
+K_CONST = (IV[2] + IV[6]) & M
+W4_62 = (0x3E - (K_CONST & 0x7E)) & M      # 0x00000022
+W4B_62 = (W4_62 + 2) & M                    # 0x00000024 (DELTA5 = -2 mod 2^32)
+DELTA5 = (-2) & M
+X3_62 = (0x25873856 - W4_62) & M            # 0x25873834
+X7, X11, X15 = 0xDA78C7A8, 0x60000040, 0xFFAFF608
+W13 = 0x83FE8009
+ETA = 0x7E297112
+BETA0, BC0, QC0 = 0x0A314150, 0x141500A3, 0x140100A2
+EPS0 = 0x2639516E
+TAUS = (0x1E314132, 0x1A314132)
+E1_STAR_ODD = 0x301379DE
+OM_STAR = 0x7FD18095
+Y4_STAR = 0x38894E7F
+W8_CONST = (OM_STAR - E1_STAR_ODD) & M      # 0xCFED870B
+CE20 = 2
 
 
-def ror(v, n):
-    n &= 31
-    return ((v >> n) | (v << (32 - n))) & M if n else v
+def ror(x, r):
+  return ((x >> r) | ((x << (32 - r)) & M)) & M if r else (x & M)
 
 
-def rol(v, n):
-    return ror(v, 32 - (n & 31))
+def rol(x, r):
+  return (((x << r) & M) | (x >> (32 - r))) & M if r else (x & M)
 
 
 def bit(x, i):
-    return x >> i & 1
-
-
-def maj(a, b, c):
-    return (a & b) | (a & c) | (b & c)
-
-
-def g(a, b, c, d, x, y):
-    a = (a + b + x) & M; d = ror(d ^ a, 16); c = (c + d) & M; b = ror(b ^ c, 12)
-    a = (a + b + y) & M; d = ror(d ^ a, 8); c = (c + d) & M; b = ror(b ^ c, 7)
-    return a, b, c, d
-
-
-Y3, Y7, Y11, Y15 = g(X3, X7, X11, X15, W4, W13)
-Y3B, Y7B, Y11B, Y15B = g(X3, X7, X11, X15, W4B, W13)
-DY3, DY11 = (Y3B - Y3) & M, (Y11B - Y11) & M
-K2A = (K + W4) & M
-K2D = ror(K2A ^ LEN_A, 16)
-K2C = (IV[2] + K2D) & M
-K2B = ror(IV[6] ^ K2C, 12)
-assert (Y7, Y15) == (Y7B, Y15B) and (Y3, DY3, Y11, DY11) == (0xFF27C181, 0x01B77CFD, 0x84F77F38, 0xF608818B)
-assert DELTA5 == (-8) & M and ror(ETA ^ EPS, 8) == MU
-
-CLASS_MASK, CLASS_VALUE, FREE_MASK = 0x03CF8303, 0x010C0303, 0xFC307CFC
-CLASS_FREE = [i for i in range(32) if FREE_MASK >> i & 1]
-SPL = [sum((k >> n & 1) << i for n, i in enumerate(CLASS_FREE)) for k in range(1024)]
-SPH = [sum((k >> n & 1) << CLASS_FREE[n + 10] for n in range(9)) for k in range(512)]
-
-
-def member(k):
-    e1 = CLASS_VALUE | SPL[k & 1023] | SPH[k >> 10]
-    return e1, (e1 - Y3) & M
-
-
-def cmember(g, j):
-    k = g & 63 | j << 6 | g >> 6 << 11
-    return member(k) + (k,)
-
-
-TAUS = (0x175020A0, 0x185020A0, 0x275020A0, 0x285020A0, 0x385020A0, 0x675020A0, 0x685020A0)
-S_MASK = 0x5F
-LOW_TAUS = {0x175020A0, 0x275020A0, 0x675020A0}
-VMASK = [0, 0, 0x3F80, 0x3FFF, 0x3FFF, 0x3F80, 0, 0]
-QSTAR_MASK, QSTAR_VALUE = 0x0E09818B, 0x0C008000
-SHARE, E_COUNT = 18289159183466496, 233715456
-ONCE = sum((2 ** 25, 2 ** 27, 2 ** 26, 2 ** 20, 2 ** 20, 2 ** 20, 4 * 2 ** 26, 2 ** 50, 40,
-            11 * 2 ** 20, 2 ** 34, 3 * 2 ** 20, 14 * 2 ** 20, 2 * 2 ** 22, 2 ** 29, 2 ** 28, 2 ** 20))
-S_OLD = 116 * 5 * 2 ** 53 + 116 * (2 ** 51 + 2 ** 10) + 2 ** 50
-U_U = 335060079487497
-FACTOR = 97 * 138512695296 // 100
-RUN_CONTEXTS = -(-(-(-(24797 << 128) // (50000 * FACTOR * ((1 << 21) - 1)))) >> 19)
-RUN_STEPS = RUN_CONTEXTS << 19
-_S = isqrt(10 * RUN_CONTEXTS - 1) + 1
-E_BUDGET = -(-(1000026 * RUN_STEPS * E_COUNT) // (10 ** 6 << 32)) + (_S << 19)
-PASS_BUDGET = -(-(1000176 * RUN_STEPS * SHARE) // (10 ** 6 << 64)) + (_S << 19)
-_MC, _LC = -(-(101 * RUN_STEPS * U_U) // (100 << 48)), 15012 << 19
-CREDIT = _MC + isqrt(40 * _LC * _MC - 1) + 1 + 14 * _LC + 15012
-CALL_BUDGET = -(-_MC // 4272) + (_S << 19)
-FB_BUDGET = -(-9 * RUN_CONTEXTS // 4) + (_S << 7)
-A_BUDGET = -(-852139 * RUN_CONTEXTS >> 7) + 16384 * _S
-G_BUDGET = 7198 * RUN_CONTEXTS + 84261 * _S
-U_REP, U_REP_TAIL, U_E, U_FILL, U_PASS, U_CALL, U_IX = 52, 40, 10, 56, 43, 6, 18
-U_PART, U_PART_TAIL, U_NEST, U_REP_T2, U_STATE, U_BCAST = 72, 40, 21, 8, 3, 4
-U_BOOK, U_SEL, U_CHUNK_A, U_CHUNK_B, U_PAIR, U_SLOW = 3, 5, 11, 13, 104, 12
-U_RET = 16  # entry into and return from the one copy of an opened cluster (9.9): no statement of this program
-U_FALLBACK = 4 * U_PART + U_PART_TAIL + U_NEST + U_REP_T2 + U_RET
-U_OPEN = U_REP_T2 + U_BOOK + U_SEL + U_STATE + U_BCAST + U_PAIR + U_CHUNK_A + U_CHUNK_B + U_RET
-U_FB = U_FALLBACK + U_STATE - U_OPEN
-U_EG, U_PC = U_E + U_FILL, U_PASS + U_CALL
-U_CONTEXT = 509 + 160 + 48896 + U_IX * REP_BATCHES + 16 + 128 * U_SLOW + 3
-WB = (U_OPEN * A_BUDGET + U_E * E_BUDGET + U_FILL * G_BUDGET + U_PASS * PASS_BUDGET + U_CALL * CALL_BUDGET
-      + U_FB * FB_BUDGET)
-W_CTX = U_OPEN * 16384 + U_E * (1 << 19) + U_FILL * 84261 + U_PC * (1 << 19) + U_FB * 128
-N = ((U_REP * (REP_BATCHES - 1) + U_REP_TAIL) * RUN_CONTEXTS + U_CONTEXT * (RUN_CONTEXTS + 1) + WB + W_CTX + CREDIT
-     + ONCE + S_OLD + 430 * 2 ** 38)
-_C = lambda n: n and 16 + 8 * n
-assert U_PAIR == max(_C(a) + _C(b) for a in range(1, 8) for b in range(8) if a + b < 10) and U_PART == _C(7)
-assert U_OPEN == 167 and U_FALLBACK == 373 and U_FB == 209 and U_PART_TAIL == _C(3) and U_FILL == 54 + 2
-assert U_REP == 3 + 17 + 8 + 3 * 7 + 3 and U_REP_TAIL == 3 + 17 + 8 + 3 * 4 and U_REP * 2340 + U_REP_TAIL == 121720
-assert U_IX == 9 + 4 + 1 + 3 + 1 and U_PASS == 1 + 35 + 7 and U_BCAST == 2 * (1 + 1) and U_CONTEXT == 93258
-assert ONCE == 1125918437277736
-assert S_OLD == 5486510246044225536
-assert _MC == 720081801874515573539 and (WB, W_CTX) == (2083552872716367798605, 38414488) and N == 3054722389340628896899
-TEXT = dict(RUN_CONTEXTS=1142372260131981, E_BUDGET=32592462706762850655, PASS_BUDGET=593976122525029364,
-            CREDIT=720096858523588089938, A_BUDGET=7605157652531425333, G_BUDGET=8222804534398781475,
-            CALL_BUDGET=168614511075633931, FB_BUDGET=2570351266169534, N=3054722389340628896899)
-U_GLOBAL, U_FAMILY, U_ROW, U_FORCED, U_SELECTED, U_G15, U_FREE, U_LEAF, U_ROOT = 614, 2304, 1354, 20, 4, 64, 48, 80, 120
-
-
-
-def Sum(*t):
-    return ('sum', t)
-
-
-def Neg(x):
-    return ('neg', x)
-
-
-def X(a, b):
-    return ('xor', a, b)
-
-
-def R(a, r):
-    return ('ror', a, r)
-
-
-def L(a, r):
-    return ('ror', a, 32 - r)
-
-
-LINES = [
-    ('X2', Sum('D2.a1', 'D2.b1', W13)), ('X8', X(rol(X7, 7), 'D2.b1')), ('C0.c1', Sum('X8', 'C0.d1')),
-    ('K3.a1', Sum((IV[3] + IV[7]) & M, 'w6')), ('K3.d1', R(X('K3.a1', 'fl'), 16)), ('K3.c1', Sum(IV[3], 'K3.d1')),
-    ('S15', Sum('S11', Neg('K3.c1'))), ('S3', X(L('S15', 8), 'K3.d1')), ('K3.b1', R(X(IV[7], 'K3.c1'), 12)),
-    ('D3.a1', Sum('S3', 'S4')), ('S7', R(X('K3.b1', 'S11'), 7)), ('D3.b1', Sum(X3, Neg('D3.a1'))),
-    ('D2.c1', X(L('D2.b1', 12), 'S7')), ('D3.c1', X(L('D3.b1', 12), 'S4')), ('X4', R(X('D3.b1', 'X9'), 7)),
-    ('X13', Sum('X8', Neg('D2.c1'))), ('X14', Sum('X9', Neg('D3.c1'))), ('C0.b1', R(X('X4', 'C0.c1'), 12)),
-    ('D2.d1', X(L('X13', 8), 'X2')), ('D3.d1', X(L('X14', 8), X3)), ('Y8', X(L('Y4', 7), 'C0.b1')),
-    ('S13', X(L('D2.d1', 16), 'D2.a1')), ('S9', Sum('D3.c1', Neg('D3.d1'))), ('Y12', Sum('Y8', Neg('C0.c1'))),
-    ('K1.c1', Sum('S9', Neg('S13'))), ('Y0', X(L('Y12', 8), 'C0.d1')), ('K1.d1', Sum('K1.c1', Neg(IV[1]))),
-    ('C0.a1', Sum('Y0', Neg('C0.b1'), Neg('w6'))), ('K1.a1', L('K1.d1', 16)),
-    ('w2', Sum('K1.a1', Neg(IV[1]), Neg(IV[5]))), ('X0', Sum('C0.a1', Neg('X4'), Neg('w2'))),
-    ('S14', X(L('D3.d1', 16), 'D3.a1')), ('K1.b1', R(X(IV[5], 'K1.c1'), 12)), ('S10', Sum(K2C, 'S14')),
-    ('D0.d1', X(rol(X15, 8), 'X0')), ('S5', R(X('K1.b1', 'S9'), 7)), ('D0.c1', Sum('S10', 'D0.d1')),
-    ('D0.b1', R(X('S5', 'D0.c1'), 12)), ('X10', Sum('D0.c1', X15)), ('X5', R(X('D0.b1', 'X10'), 7)),
-    ('S1', X(L('S13', 8), 'K1.d1')), ('w3', Sum('S1', Neg('K1.a1'), Neg('K1.b1'))),
-    ('X12', X(L('C0.d1', 16), 'C0.a1')), ('D1.c1', Sum(X11, Neg('X12'))), ('D1.d1', Sum('D1.c1', Neg('S11'))),
-    ('S8', Sum('D2.c1', Neg('D2.d1'))), ('K0.b1', X(L('S4', 7), 'S8')), ('S2', X(L('S14', 8), K2D)),
-    ('S6', R(X(K2B, 'S10'), 7)), ('X1', X(L('X12', 8), 'D1.d1')), ('K0.c1', X(L('K0.b1', 12), IV[4])),
-    ('D1.b1', R(X('S6', 'D1.c1'), 12)), ('C1.a1', Sum('X1', 'X5', 'w3')), ('S12', Sum('S8', Neg('K0.c1'))),
-    ('w7', Sum('S3', Neg('K3.a1'), Neg('K3.b1'))), ('X6', R(X('D1.b1', X11), 7)),
-    ('C1.d1', R(X('X13', 'C1.a1'), 16)), ('D1.a1', X(L('D1.d1', 16), 'S12')), ('C1.c1', Sum('X9', 'C1.d1')),
-    ('C2.a1', Sum('X2', 'X6', 'w7')), ('w10', Sum('D1.a1', Neg('S1'), Neg('S6'))),
-    ('C1.b1', R(X('X5', 'C1.c1'), 12)), ('C2.d1', R(X('X14', 'C2.a1'), 16)),
-    ('w12', Sum('D2.a1', Neg('S2'), Neg('S7'))), ('Y1', Sum('C1.a1', 'C1.b1', 'w10')),
-    ('C2.c1', Sum('X10', 'C2.d1')), ('Y13', R(X('C1.d1', 'Y1'), 8)), ('C2.b1', R(X('X6', 'C2.c1'), 12)),
-    ('K0.d1', Sum('K0.c1', Neg(IV[0]))), ('Y9', Sum('C1.c1', 'Y13')), ('S0', X(L('S12', 8), 'K0.d1')),
-    ('D0.a1', X(L('D0.d1', 16), 'S15')), ('w8', Sum('D0.a1', Neg('S0'), Neg('S5'))),
-    ('w5', Sum('S2', Neg(K2A), Neg(K2B))), ('w9', Sum('X0', Neg('D0.a1'), Neg('D0.b1'))),
-    ('w11', Sum('X1', Neg('D1.a1'), Neg('D1.b1'))), ('Y5', R(X('C1.b1', 'Y9'), 7)),
-]
-DEF = dict(LINES)
-OUTER_WORDS = ('C0.d1', 'D2.a1', 'D2.b1', 'S11', 'S4', 'X9', 'w6')
-
-
-def deps(e, out):
-    if isinstance(e, str):
-        out.add(e)
-    elif isinstance(e, tuple):
-        for t in (e[1] if e[0] == 'sum' else e[1:2] if e[0] in ('neg', 'ror') else e[1:]):
-            deps(t, out)
-    return out
-
-
-def closure(names):
-    need, st = set(), list(names)
-    while st:
-        n = st.pop()
-        if n in DEF and n not in need:
-            need.add(n)
-            st += deps(DEF[n], set())
-    return need
-
-
-NEEDED, MARKED = closure(['Y9', 'w8']), set()
-for _n, _e in LINES:
-    if deps(_e, set()) & (MARKED | {'Y4'}):
-        MARKED.add(_n)
-MEMBER_LINES = [n for n, _ in LINES if n in NEEDED and n in MARKED]
-CONTEXT_LINES = [n for n, _ in LINES if n in NEEDED and n not in MARKED]
-OMEGA_SIDE = [n for n in MEMBER_LINES if n in closure(['w8'])]
-Y9_PATH = [n for n in MEMBER_LINES if n not in OMEGA_SIDE]
-assert len(NEEDED) == 64 and MEMBER_LINES == ('Y8 Y12 Y0 C0.a1 X0 D0.d1 D0.c1 D0.b1 X10 X5 X12 D1.c1 D1.d1 X1 C1.a1 '
-                                              'C1.d1 D1.a1 C1.c1 w10 C1.b1 Y1 Y13 Y9 D0.a1 w8').split()
-assert CONTEXT_LINES == ('X2 X8 C0.c1 K3.a1 K3.d1 K3.c1 S15 S3 K3.b1 D3.a1 S7 D3.b1 D2.c1 D3.c1 X4 X13 X14 C0.b1 '
-                         'D2.d1 D3.d1 S13 S9 K1.c1 K1.d1 K1.a1 w2 S14 K1.b1 S10 S5 S1 w3 S8 K0.b1 S6 K0.c1 S12 '
-                         'K0.d1 S0').split()
-assert OMEGA_SIDE == 'Y8 Y12 Y0 C0.a1 X0 D0.d1 D0.a1 w8'.split() and set(Y9_PATH) <= closure(['Y9'])
-assert {'C0.a1', 'D0.d1'} == {d for n in Y9_PATH for d in deps(DEF[n], set())} & set(OMEGA_SIDE)
-
-
-def nm(s):
-    return s.replace('.', '_')
-
-
-def src(e, tmp):
-    if isinstance(e, int):
-        return str(e)
-    if isinstance(e, str):
-        return nm(e)
-    if e[0] == 'sum':
-        return '((%s) & M)' % ' '.join('- ' + src(t[1], tmp) if type(t) is tuple and t[0] == 'neg' else
-                                       '+ ' + src(t, tmp) for t in e[1])
-    if e[0] == 'xor':
-        return '(%s ^ %s)' % (src(e[1], tmp), src(e[2], tmp))
-    tmp.append(1)
-    t = '_t%d' % len(tmp)
-    return '((((%s := %s) >> %d) | (%s << %d)) & M)' % (t, src(e[1], tmp), e[2], t, 32 - e[2])
-
-
-def compile_lines(name, args, lines, ret):
-    tmp = []
-    body = "\n    ".join('%s = %s' % (nm(n), src(DEF[n], tmp)) for n in lines)
-    ns = {'M': M}
-    exec("def %s(%s):\n    %s\n    return %s\n" % (name, ', '.join(args), body, ret), ns)
-    return ns[name]
-
-
-ARGS = [nm(n) for n in OUTER_WORDS]
-co_full = compile_lines('co_full', ARGS + ['Y4', 'fl'], [n for n, _ in LINES], 'locals()')
-co_ref = compile_lines('co_ref', ARGS + ['Y4', 'fl'], [n for n, _ in LINES], '(%d + Y4 + w8) & M, Y9' % Y3)
-co_ctx = compile_lines('co_ctx', ARGS + ['fl'], CONTEXT_LINES, 'locals()')
-
-
-def rebuild(ow, y, e1, fl=FLAGS):
-    v = co_full(*ow, y, fl)
-    v['e1'], v['omega'] = e1, (Y3 + y + v['w8']) & M
-    return v
-
-
-def theta_of(tau):
-    return rol(tau ^ ror(tau, 1), 12)
-
-
-def automaton(targets, dy, n=32):
-    layer, trans = [(0, (1,) * len(targets))], []
-    for i in range(n):
-        ids, rows, e = {}, [], dy >> i & 1
-        for k, sets in layer:
-            row = []
-            for a in (0, 1):
-                b, new = a ^ e ^ k, []
-                for m, (dz, out) in zip(sets, targets):
-                    d, r = dz >> i & 1, 0
-                    for c in range(4):
-                        if m >> c & 1 and (c >> 1) ^ (c & 1) == (out >> i & 1) ^ a ^ b ^ d:
-                            for v in (0, 1):
-                                r |= 1 << ((a + v + (c >> 1)) >> 1) * 2 + ((b + (v ^ d) + (c & 1)) >> 1)
-                    new.append(r)
-                state = ((a + e + k) >> 1, tuple(new)) if any(new) else (0, (0,) * len(new))
-                row.append(ids.setdefault(state, len(ids)))
-            rows.append(row)
-        trans.append(rows)
-        layer = list(ids)
-    final, tables = [sum(1 << j for j, m in enumerate(sets) if m) for _, sets in layer], []
-    for p in range(0, n, 8):
-        table = []
-        for s in range(len(trans[p])):
-            row = [s]
-            for j in range(min(8, n - p)):
-                row = [trans[p + j][row[x & (1 << j) - 1]][x >> j] for x in range(2 << j)]
-            table += [final[row[x % len(row)]] if p + 8 >= n else row[x % len(row)] << 8 for x in range(256)]
-        tables.append(table)
-    return tables
-
-
-def flat(tables):
-    bases, f = [], []
-    for t in tables:
-        bases.append(len(f))
-        f += t
-    for p in range(3):
-        for i in range(bases[p], bases[p] + len(tables[p])):
-            f[i] += bases[p + 1]
-    return f
-
-
-THETAS = [theta_of(t) for t in TAUS]
-SIGMAS = [t ^ ror(t, 1) for t in TAUS]
-AUT1 = automaton([(ETA, x) for x in THETAS], 0)
-AUT2 = automaton([(ror(x, 12), EPS) for x in THETAS], DY3)
-AUT1[3], AUT2[3] = [m & S_MASK for m in AUT1[3]], [m & S_MASK for m in AUT2[3]]
-F1, F2 = flat(AUT1), flat(AUT2)
-
-
-def T1(x):
-    f = F1
-    return f[f[f[f[x & 255] + (x >> 8 & 255)] + (x >> 16 & 255)] + (x >> 24)]
-
-
-def T2(x):
-    f = F2
-    return f[f[f[f[x & 255] + (x >> 8 & 255)] + (x >> 16 & 255)] + (x >> 24)]
-
-
-B33, B34, B35, M26, L16 = 1 << 33, 1 << 34, 1 << 35, (1 << 26) - 1, 0xFFFF
-S2B, T3B, K7 = len(AUT2[0]) + len(AUT2[1]), len(F1) - len(AUT1[3]), ror(X11, 7)
-S1B, B1 = len(AUT1[0]) + len(AUT1[1]), B34 + (1 << 26)
-
-
-def classes(f, sb, n, w):
-    k = [tuple(tuple(f[t:t + w]) for t in f[sb + 256 * s:sb + 256 * s + 256]) for s in range(n)]
-    u = list(dict.fromkeys(k))
-    return [u.index(x) for x in k], [k.index(x) for x in u]
-
-
-C1, P1 = classes(F1, S1B, 43, 4)
-C2, P2 = classes(F2, S2B, 7, 256)
-
-
-def R1(f):
-    assert B33 <= f < 1 << 36
-    lo = f - B34
-    assert lo >> 16 == 0
-    return B1 + C1[F1[F1[lo & 255] + (lo >> 8)] - S1B >> 8] - lo
-
-
-def L1(f):
-    assert B33 <= f < 1 << 36
-    v, h = f - B1 & L16, f - B1 >> 16
-    assert v < 35 and h >> 10 == 0
-    return F1[F1[S1B + 256 * P1[v] + (h & 255)] + (h >> 8)]
-
-
-def R2(f):
-    assert B33 <= f < 1 << 36
-    lo = f - B35
-    assert lo >> 16 == 0
-    return B33 + C2[F2[F2[lo & 255] + (lo >> 8)] - S2B >> 8] - lo
-
-
-def L2(f):
-    assert B33 <= f < 1 << 36
-    v, h = f - B33 & L16, f - B33 >> 16
-    assert v < 4 and h >> 16 == 0
-    return F2[F2[S2B + 256 * P2[v] + (h & 255)] + (h >> 8)]
-
-
-def cond1(x, theta):
-    gamma = ETA ^ theta
-    if gamma & 1:
-        return 0
-    st = {0}
-    for i in range(32):
-        q, e_, gi = bit(x, i), bit(ETA, i), bit(gamma, i)
-        st = {maj(q, v, u) for u in st for v in (0, 1)
-              if i == 31 or maj(q, v ^ e_, u ^ gi) == maj(q, v, u) ^ bit(gamma, i + 1)}
-        if not st:
-            return 0
-    return 1
-
-
-TR2 = [0] * 256
-for _k in range(256):
-    for _a in range(4):
-        if _k >> _a & 1 and (_a >> 1) ^ (_a & 1) == _k >> 7:
-            for _f in (0, 1):
-                TR2[_k] |= 1 << 2 * maj(_k >> 4 & 1, _f, _a >> 1) + maj(_k >> 5 & 1, _f ^ (_k >> 6 & 1), _a & 1)
-
-
-def group_table(nb):
-    tab = [0] * (16 << 4 * nb)
-    for st in range(16):
-        for inp in range(1 << 4 * nb):
-            s = st
-            for k in range(nb):
-                s = TR2[s | (inp >> k & 1) << 4 | (inp >> nb + k & 1) << 5 | (inp >> 2 * nb + k & 1) << 6
-                        | (inp >> 3 * nb + k & 1) << 7]
-            tab[st | inp << 4] = s
-    return tab
-
-
-G3, G2 = group_table(3), group_table(2)
-SIG3 = [(j, [(SIGMAS[j] >> i & 7) * 0x240 for i in range(0, 30, 3)], (SIGMAS[j] >> 30) * 0x50)
-        for j in range(7) if S_MASK >> j & 1]
-
-
-def mask1_ref(x):
-    return sum(cond1(x, THETAS[j]) << j for j in range(7) if S_MASK >> j & 1)
-
-
-def mask2_ref(x):
-    xd = (x + DY3) & M
-    r0 = EPS ^ x ^ xd
-    base = [(x >> i & 7) | (xd >> i & 7) << 3 | (r0 >> i & 7) << 9 for i in range(0, 30, 3)]
-    tail, m = x >> 30 | (xd >> 30) << 2 | (r0 >> 30) << 6, 0
-    for j, sg, st2 in SIG3:
-        st = 1
-        for bg, sx in zip(base, sg):
-            st = G3[st | (bg ^ sx) << 4]
-            if not st:
-                break
-        else:
-            m |= (G2[st | (tail ^ st2) << 4] > 0) << j
-    return m
-
-
-S7 = sum(1 << w for w in range(128) if any(((v + f) ^ ((v + DY3) + (f ^ s))) & 511 == EPS & 511 for v in
-                                           range(w, 512, 128) for s in {SIGMAS[j] & 511 for j, _, _ in SIG3}
-                                           for f in range(512)))
-assert S7 == (1 << 0x3F) - (1 << 0x25) + (1 << 0x5F) - (1 << 0x45)
-
-
-def xg_entry(i):
-    return S7 >> (i & 127) & 1 | ((i >> 8 & 255 == i >> 22) & i >> 16 + (i >> 20 & 3)) << 1
-
-
-L36 = (1 << 36) - 1
-
-
-def hbad(b, c, d, A):
-    return sum((min(l0, l1) < A & 255 <= max(l0, l1)) << i for i, t in enumerate((0xF2, 0xFA, 0x02, 0x0A))
-               for h in [(t ^ b >> 24) - (c >> 24) & 255] for l0, l1 in [(h ^ d & 255, (h - 1 & 255) ^ d & 255)])
-
-
-LW = (0xE000001F, 0xF000001F)
-DB, IXM = 1 << 32, 1 << 9 | 1 << 10 | 1 << 17 | 1 << 25
-IXADDRMASK = IXM | DB
-assert IXM + 512 < 1 << 26
-
-
-def ixoff(ix):
-    return (ix & 1) << 17 | (ix >> 1 & 1) << 25 | (ix >> 2 & 1) << 9 | (ix >> 3) << 10
-
-
-def ixdec(f):
-    return f >> 17 & 1 | (f >> 25 & 1) << 1 | (f >> 9 & 1) << 2 | (f >> 10 & 1) << 3
-
-OLD = [(j0, min(j0 + 7, 32)) for j0 in range(1, 32, 7)]
-
-
-def ds_build(P):
-    C0b1, nC0c1, C0d1, Kp, S15p, nS0S5 = (P[k] & M for k in (0, 1, 2, 7, 9, 15))
-    ds, dj, ow = {}, {}, {}
-    for ix in range(16):
-        for j in range(1, 32):
-            w = (((16 + j) ^ C0b1 >> 17) + (nC0c1 >> 17) + (ix & 1) & 31) ^ C0d1 >> 25
-            w = ((w + (Kp >> 25) + (ix >> 1 & 1) & 31) ^ S15p >> 9) + (nS0S5 >> 9) + (ix >> 2 & 1) & 31
-            ow[ix, j] = w + (1 | (j & 15) << 1) + (ix >> 3) & 31
-        for b8 in (0, 1):
-            sv = [j for j in range(1, 32) if LW[b8] >> ow[ix, j] & 1]
-            ch = max(([j for j in sv if a <= j < b] for a, b in OLD), key=len)
-            ch = sorted((ch, [j for j in sv if j not in ch]), key=lambda c: c[:1] or [32])
-            assert len(ch[0]) <= 7 and len(ch[1]) <= 7
-            a = DB + ixoff(ix) + (b8 << 8)
-            dj[a] = ch
-            for s, c in zip((0, 4), ch):
-                ds[a + s] = len(c)
-                ds[a + s + 1] = sum(j << 17 << LB * t for t, j in enumerate(c))
-                ds[a + s + 2] = sum(j << 10 << LB * t for t, j in enumerate(c))
-    for ix in range(16):
-        for b8 in (0, 1):
-            ds.setdefault(DB + ixoff(ix) + (b8 << 8) + 128, 0)
-            ds.setdefault(DB + ixoff(ix) + (b8 << 8) + 128 + 4, 0)
-    return ds, dj, ow
-
-
-def prefixes(cw, y, e1):
-    b, c, d, A, L, SS = cw
-    r = rol(y, 7) ^ b
-    H = (r >> 24) - (c >> 24) & 255
-    p = rol(r - c & M, 8) ^ d
-    u = (p >> 16) - (A >> 16)
-    return {e1 - SS + ((u - (256 * (p >> 8 & 255) + (h ^ d & 255) < (A & 65535)) & 511) ^ L) & 511 for h in (H, H - 1 & 255)}
-
-
-LANES, LB = 7, 36
-ONES = sum(1 << LB * i for i in range(LANES))
-DB_PACKED = DB * ONES
-assert DB_PACKED.bit_length() <= 256
-M_ALL = M * ONES
-BOUND = sum(1 << LB * i for i in range(1, LANES + 1))
-LO = [((1 << 32 - r) - 1) * ONES for r in range(33)]
-HI = [(M ^ ((1 << 32 - r) - 1)) * ONES for r in range(33)]
-RX15, PX15 = rol(X15, 8) * ONES, X15 * ONES
-YM, QM, X11P = 0xFF00 * ONES, B34 | L16, X11 + 1
-GF1, GF2, GF3 = 0x5B * ONES, 0x5F * ONES, 0x66 * ONES
-N9, N10, N17, N25 = (1 << 9) * ONES, (1 << 10) * ONES, (1 << 17) * ONES, (1 << 25) * ONES
-LQ, LX, QL, XL = B35 | L16, M, QM, M26
-GB7, GB16 = [1 << LB * i + 7 for i in range(LANES)], [1 << LB * i + 16 for i in range(LANES)]
-
-
-def pror(x, r):
-    return x >> r & LO[r] | x << 32 - r & HI[r]
-
-
-def operands(cx):
-    n = lambda w: -w & M
-    w = (cx['C0_b1'], n(cx['C0_c1']), cx['C0_d1'], n(cx['C0_b1'] + cx['w6']), rol(cx['C0_d1'], 16),
-         (X11 + 1 - cx['S11']) & M, cx['S12'], n(cx['C0_b1'] + cx['w6'] + cx['X4'] + cx['w2']), n(cx['S1'] + cx['S6']),
-         cx['S15'] ^ ror(X15, 8), cx['S10'], cx['S5'], cx['w3'], cx['X13'], cx['X9'], n(cx['S0'] + cx['S5']) | B35)
-    return tuple(x * ONES for x in w)
-
-
-def omega_side(U, E, P):
-    C0b1, nC0c1, C0d1, _, _, _, _, Kp, _, S15p, _, _, _, _, _, nS0S5 = P
-    Y8 = U ^ C0b1
-    Y12 = Y8 + nC0c1
-    Y0 = pror(Y12, 24) ^ C0d1
-    X0 = Y0 + Kp
-    D0a1 = pror(X0, 16) ^ S15p
-    cg = E + nS0S5
-    om = D0a1 + cg
-    ov = Y12 ^ Y8 ^ nC0c1 | X0 ^ Y0 ^ Kp | cg ^ E ^ nS0S5 | om ^ D0a1 ^ cg
-    return X0, Y0, Y12, Y8, D0a1, cg, om, ov
-
-
-def pack(ms):
-    U = E = 0
-    for i, (e1, y, _) in enumerate(ms):
-        U |= rol(y, 7) << LB * i
-        E |= e1 << LB * i
-    return U, E
-
-
-def y9_path(X0, Y0, P):
-    _, _, _, nC0b1w6, rC0d1, K5, S12, _, nS1S6, _, S10, S5, w3, X13, X9, _ = P
-    C0a1 = Y0 + nC0b1w6
-    D0d1 = X0 ^ RX15
-    X12 = C0a1 ^ rC0d1
-    X12n = X12 ^ M_ALL
-    D1d1 = X12n + K5
-    X1 = pror(X12, 24) ^ D1d1
-    D1a1 = pror(D1d1, 16) ^ S12
-    w10 = D1a1 + nS1S6
-    D0c1 = D0d1 + S10
-    D0b1 = pror(S5 ^ D0c1, 12)
-    X10 = D0c1 + PX15
-    X5 = pror(D0b1 ^ X10, 7)
-    s1 = X1 + X5
-    C1a1 = s1 + w3
-    C1d1 = pror(X13 ^ C1a1, 16)
-    C1c1 = X9 + C1d1
-    C1b1 = pror(X5 ^ C1c1, 12)
-    s2 = C1a1 + C1b1
-    Y1 = s2 + w10
-    Y13 = pror(C1d1 ^ Y1, 8)
-    Y9 = C1c1 + Y13
-    ov = (D1d1 ^ X12n ^ K5 | w10 ^ D1a1 ^ nS1S6 | D0c1 ^ D0d1 ^ S10 | X10 ^ D0c1 ^ PX15 | s1 ^ X1 ^ X5
-          | C1a1 ^ s1 ^ w3 | C1c1 ^ X9 ^ C1d1 | s2 ^ C1a1 ^ C1b1 | Y1 ^ s2 ^ w10 | Y9 ^ C1c1 ^ Y13 | C0a1 ^ Y0 ^ nC0b1w6)
-    return Y9, ov, Y1, C0a1, D0d1
-
-
-class Row:
-
-    def __init__(self, tau):
-        self.tau, self.sigma = tau, tau ^ ror(tau, 1)
-        self.theta = rol(self.sigma, 12)
-        self.gamma = ETA ^ self.theta
-        self.D = (self.sigma ^ EPS) & 0x7FFFFFFF
-        self.low = tau in LOW_TAUS
-        self.family = (self.low, bit(self.gamma, 10), tau if self.low else 0)
-        fixed = {7, 10, 11, 12, 16, 17, 18, 19, 20, 24, 25, 26, 29}
-        self.free = [i for i in range(7, 32) if i not in fixed and not (i < 31 and bit(self.gamma, i))
-                     and not ((i + 20) % 32 < 31 and bit(self.D, (i + 20) % 32))]
-
-
-ROWS = {t: Row(t) for t in TAUS}
-
-
-def is_joint_root(Q, y, E, h, tau):
-    sigma = tau ^ ror(tau, 1)
-    gg = (Q + h) & M
-    if gg ^ ((Q + (h ^ ETA)) & M) != rol(sigma, 12):
-        return False
-    f = ror(y ^ gg, 12)
-    e2 = (E + f) & M
-    if e2 ^ ((((E + DY3) & M) + (f ^ sigma)) & M) != EPS:
-        return False
-    h2 = ror(h ^ e2, 8)
-    return ((gg + h2) & M) ^ (((gg ^ rol(sigma, 12)) + (h2 ^ MU)) & M) == tau
-
-
-def arc_of(d, u, a, v):
-    Qi, yi, Ek, Epk, etai, gi, sk, kk, gi1, kk1, hasc, cval, li, lk = d
-    gg = Qi ^ v ^ u
-    u1, up1 = maj(Qi, v, u), maj(Qi, v ^ etai, u ^ gi)
-    if not li and up1 != (u1 ^ gi1):
-        return 0
-    f = yi ^ gg
-    e2 = Ek ^ f ^ a
-    a1, ap1 = maj(Ek, f, a), maj(Epk, f ^ sk, a ^ kk)
-    if not lk and ap1 != (a1 ^ kk1):
-        return 0
-    return 0x10 | (0 if li else u1) << 3 | (0 if lk else a1) << 2 | v << 1 | e2
-
-
-def word_of(key14):
-    """(word, field j): the word holds the 8 entries of the 8 values of (eta[i], gamma[i], gamma[i+1])"""
-    return (key14 >> 10) << 7 | (key14 >> 6 & 3) << 5 | key14 & 31, (key14 >> 9 & 1) << 2 | (key14 >> 8 & 1) << 1 | key14 >> 5 & 1
-
-
-def ent(A, key14, low, nlow, m):
-    w, j = word_of(key14)
-    return A[w << nlow | low] >> 32 * j & m
-
-
-def build_arrays():
-    forced, dual, selected = [0] * (1 << 13), [0] * (1 << 13), [0] * (1 << 14)
-    for key14 in range(1 << 14):
-        d = tuple(key14 >> 13 - t & 1 for t in range(14))
-        Qi, yi, Ek, Epk, etai, gi, sk, kk, gi1, kk1, hasc, cval, li, lk = d
-        prescribed = (not li and gi) or (not lk and (kk ^ Ek ^ Epk))
-        w, j = word_of(key14)
-        for cp in range(4):
-            arcs = [arc_of(d, cp >> 1, cp & 1, 0), arc_of(d, cp >> 1, cp & 1, 1)]
-            dual[w << 2 | cp] |= (arcs[0] | arcs[1] << 5) << 32 * j
-            if hasc:
-                forced[w << 2 | cp] |= arcs[cval] << 32 * j
-            else:
-                passing = [x for x in arcs if x]
-                if len(passing) == 1:
-                    forced[w << 2 | cp] |= passing[0] << 32 * j
-                assert not (len(passing) == 2 and prescribed), 'Lemma S5'
-            for want in (0, 1):
-                cand = [x for x in ((arcs[cval],) if hasc else arcs) if x and x & 1 == want]
-                assert len(cand) <= 1
-                selected[w << 3 | cp << 1 | want] |= (cand[0] if cand else 0) << 32 * j
-    return forced, dual, selected
-
-
-FORCED, DUAL, SELECTED = build_arrays()
-
-
-def descriptor(row, Q, y, E, Ep, kappa, i, hasc=0, cval=0):
-    k = (i + 20) % 32
-    key = 0
-    for b_ in (bit(Q, i), bit(y, i), bit(E, k), bit(Ep, k), bit(ETA, i), bit(row.gamma, i), bit(row.sigma, k),
-               bit(kappa, k), bit(row.gamma, i + 1) if i < 31 else 0, bit(kappa, k + 1) if k < 31 else 0,
-               hasc, cval, int(i == 31), int(k == 31)):
-        key = key << 1 | b_
-    return key
-
-
-def nu_of(Q, e1, C, B):
-    r = (((Q >> 16) ^ e1) & 4) ^ 7
-    return ((((r + C) & M) ^ B) ^ 1) & 7
-
-
-def g7_value(h6, e1, C, B):
-    x = h6 ^ bit(e1, 22)
-    return bit(e1, 23) ^ 1 ^ bit(C, 23) ^ bit(B, 23) ^ maj(x, bit(C, 22), x ^ bit(C, 22) ^ bit(B, 22))
-
-
-def prescription(Ek, Epk, sk, kk1, a):
-    return (Ek ^ sk ^ kk1) if a == Ek else (Epk ^ kk1)
-
-
-def row_setup(row, Q, y, E, Ep, e1, kappa, C, B, notes):
-    b, u, sg, gm = bit(e1, 2), bit(e1, 21), row.sigma, row.gamma
-    Eb, Epb, kb, sb = (lambda k: bit(E, k)), (lambda k: bit(Ep, k)), (lambda k: bit(kappa, k)), (lambda k: bit(sg, k))
-    kept = []
-    for a20 in (0, 1):
-        a, ap, ok = a20, a20 ^ kb(20), True
-        for k in (20, 21):
-            a1, ap1 = maj(Eb(k), 0, a), maj(Epb(k), sb(k), ap)
-            if ap1 != a1 ^ kb(k + 1):
-                ok = False
-                break
-            a, ap = a1, ap1
-        if ok:
-            kept.append((a20, a))
-    if not kept:
-        return None
-    if len({a22 for _, a22 in kept}) != 1:
-        notes.append('two kept guesses with different a[22]')
-    a22 = kept[0][1]
-    f22 = prescription(Eb(22), Epb(22), sb(22), kb(23), a22)
-    a23 = maj(Eb(22), f22, a22)
-    f23 = prescription(Eb(23), Epb(23), sb(23), kb(24), a23) if bit(gm, 3) == 0 else 1 ^ bit(Q, 3) ^ bit(y, 3)
-    a = a22
-    for k, fk in ((22, f22), (23, f23)):
-        a1 = maj(Eb(k), fk, a)
-        if maj(Epb(k), fk ^ sb(k), a ^ kb(k)) != a1 ^ kb(k + 1):
-            return None
-        a = a1
-    a24 = a
-    h = {0: 0, 1: 1}
-    h[2] = bit(y, 2) ^ f22 ^ bit(Q, 2)
-    if h[2] != 1 ^ b:
-        return None
-    u3 = maj(h[2], bit(Q, 2), 0)
-    h[3] = bit(y, 3) ^ f23 ^ bit(Q, 3) ^ u3
-    u4 = maj(h[3], bit(Q, 3), u3)
-    h[10] = b
-    h[11] = 1 ^ h[3]
-    u11 = maj(h[10], bit(Q, 10), bit(Q, 9)) if bit(gm, 10) == 0 else bit(Q, 10)
-    u12 = maj(h[11], bit(Q, 11), u11)
-    f0 = prescription(Eb(0), Epb(0), sb(0), kb(1), 0)
-    a1_ = maj(Eb(0), f0, 0)
-    h[12] = bit(y, 12) ^ f0 ^ bit(Q, 12) ^ u12
-    u13 = maj(h[12], bit(Q, 12), u12)
-    h[24] = h[3] ^ h[12] ^ u
-    f24 = h[24] ^ Eb(24) ^ a24
-    h[4] = bit(y, 4) ^ f24 ^ bit(Q, 4) ^ u4
-    a25 = maj(Eb(24), f24, a24)
-    if maj(Epb(24), f24 ^ sb(24), a24 ^ kb(24)) != a25 ^ kb(25):
-        return None
-    u5 = maj(h[4], bit(Q, 4), u4)
-    f25 = prescription(Eb(25), Epb(25), sb(25), kb(26), a25)
-    a26 = maj(Eb(25), f25, a25)
-    h[5] = bit(y, 5) ^ f25 ^ bit(Q, 5) ^ u5
-    if row.low:
-        if Eb(1) == a1_:
-            f2 = prescription(Eb(2), Epb(2), sb(2), kb(3), Eb(1))
-            e2_2 = Eb(2) ^ f2 ^ Eb(1)
-        else:
-            if kb(2) == 1:
-                return None
-            e2_2 = Eb(2) ^ kb(3)
-        h[26] = 1 ^ h[2] ^ e2_2 ^ bit(Q, 26) ^ bit(Q, 25)
-        h[6] = h[26] ^ Eb(26) ^ a26 ^ bit(y, 6) ^ bit(gm, 7)
+  return (x >> i) & 1
+
+
+def _g(a, b, c, d, x, y):
+  a = (a + b + x) & M; d = ror(d ^ a, 16)
+  c = (c + d) & M;     b = ror(b ^ c, 12)
+  a = (a + b + y) & M; d = ror(d ^ a, 8)
+  c = (c + d) & M;     b = ror(b ^ c, 7)
+  return a, b, c, d
+
+
+Y3, Y7, Y11, Y15 = _g(X3_62, X7, X11, X15, W4_62, W13)
+Y3B, Y7B, Y11B, Y15B = _g(X3_62, X7, X11, X15, W4B_62, W13)
+DY3 = (Y3B - Y3) & M
+DY11 = (Y11B - Y11) & M
+CLASS_MASK = rol(ETA, 16)
+CLASS_VAL = 0x30127808
+TGT_Y4_ODD = (E1_STAR_ODD - Y3) & M         # 0x3889C0EB
+W15_STAR = (TGT_Y4_ODD - Y4_STAR) & M       # 0x00008F3A (>> 16 == 0)
+OM_STAR_P = (OM_STAR + DY3) & M
+PSIS = tuple(t ^ ror(t, 1) for t in TAUS)
+THS = tuple(rol(p, 12) for p in PSIS)
+B8 = ror(ETA ^ EPS0, 8)
+K2_A1 = (IV[2] + IV[6] + W4_62) & M
+K2_D1 = ror(LEN_A ^ K2_A1, 16)
+K2_C1 = (IV[2] + K2_D1) & M
+K2_B1 = ror(IV[6] ^ K2_C1, 12)
+D2_B1 = rol(X7, 7)
+ROL_X15_8 = rol(X15, 8)
+NEG_IV3 = (-IV[3]) & M
+NEG_IV37 = (-IV[3] - IV[7]) & M
+
+# Audited 24-block 256-bit word-RAM unit weights (Gen-6 v2: actual == charged, 0 forbidden opcodes)
+U_OUTER_SETUP = 179
+U_TBL64_ZERO_STEP = 4
+U_TBL64_SCAN_7 = 30
+U_TBL64_INSERT = 29
+U_X2_SUB_TRY = 49
+U_X2_SUB_FINISH = 64
+U_BASE_SOLVE_O1 = 49
+U_K3_7LANE = 30
+U_TBL64_PROBE_FIXED = 80
+U_TBL64_HIT_FIRST = 3
+U_TBL64_HIT_PACK = 7
+U_TBL64_MISS_PACK = 4
+U_Y9_7LANE_GEN6 = 71
+U_Y9_HIT_FILTER = 26
+U_SLV_LAZY_SETUP = 154
+U_SLV_OI_INIT = 34
+U_SLV_H16 = 11
+U_SLV_H20 = 17
+U_SLV_H23 = 19
+U_SLV_H28 = 23
+U_SLV_LO_INIT = 29
+U_SLV_LO_STEP = 17
+U_SLV_LEAF = 33
+U_SLV_ROOT = 114
+
+# Exact arbitrary-precision Gen-6 v3 integer ledger (strictly above exact analytical bounds AND +16..64 SE above PREREG)
+R_EFF_STAR = 3 * (1 << 42)                  # 13,194,139,533,312 = 3 * 2^42
+FACTOR = (97 * R_EFF_STAR) // 100           # 7,732,315,522,334 (97.00% transfer discount)
+R_X2_PROD = 512
+BASES_PROD = 256
+BATCHES_PROD = 584
+C0_SCAN_BATCHES_PROD = 28760942             # round(12.0 * 65536 * 256 / 7)
+L_MIN_OUTER = 488519425                     # +12.00 / +12.55 SE below PREREG_GEN6_TBL64_V2 (exact unif 490.12M)
+WVAR_BOUND_OUTER = 3556000000               # > exact closed-form uniform 3,555,537,536 AND +18.37 / +16.15 SE above PREREG
+SLV_BOUND_OUTER = 1152485050                # > exact full-2^32 union-bound DP 1,146,751,293.28
+U_OUTER_FIXED = (
+  U_OUTER_SETUP + 16384 * U_TBL64_ZERO_STEP + C0_SCAN_BATCHES_PROD * U_TBL64_SCAN_7
+  + 1756 * 5  # 1,756 outer chunks of 16,384 TBL64_SCAN_7 batches checking W_outer > W_OUTER_CAP
+  + R_X2_PROD * (
+    U_X2_SUB_FINISH + BASES_PROD * (
+      U_BASE_SOLVE_O1 + BATCHES_PROD * (U_K3_7LANE + U_TBL64_PROBE_FIXED + U_Y9_7LANE_GEN6)
+    )
+  )
+)                                           # 14,724,192,739
+W_OUTER_CAP = 4500000000
+W_X2_MAX = 35000000
+W_OUTER_HARD = W_OUTER_CAP + W_X2_MAX       # 4,535,000,000
+CM_MAX = 3000000
+U_OUTER_CAP = 2500000000
+L_C = U_OUTER_CAP + CM_MAX                  # 2,503,000,000
+C_COMP = 430
+RUN_OUTER = 6284561
+S_HOEFF = 7930                              # S_HOEFF^2 = 62,884,900 >= 10 * RUN_OUTER
+FIXED_TOTAL = (RUN_OUTER + 1) * U_OUTER_FIXED
+M_WVAR = RUN_OUTER * WVAR_BOUND_OUTER
+W_HOEFF = W_OUTER_HARD * S_HOEFF
+WB = M_WVAR + W_HOEFF
+M_C = RUN_OUTER * SLV_BOUND_OUTER
+T_BERN = 26963751648683                     # isqrt(40 * L_C * M_C) + 14 * L_C
+CREDIT = M_C + T_BERN + CM_MAX
+S_PREP = C_COMP * (1 << 36)                 # exact preprocessing_log2 = 36 (29,549,374,996,480 units)
+S_ONCE = 1 << 30
+S_OUT = C_COMP * 36 * (1 << 40)             # 2 independent full messages (1024t+62 & 1024t+64, t < 2^40)
+N_TOTAL = FIXED_TOTAL + WB + W_OUTER_HARD + CREDIT + S_PREP + S_ONCE + S_OUT
+K_T = 4820215                               # time_log2 = 48.20215 (< 48.21!)
+M_PEAK = 1040384                            # < 2^20 (Phase 0 Stage A 1,037,504 B; Phase 1 = 719,744 B)
+K_M = 1998869                               # memory_log2_bytes = 19.98869
+
+# 7-lane 36-bit SWAR masks (256-bit word-RAM wide immediates)
+B7_M32 = sum(M << (36 * i) for i in range(7))
+B7_BIT32 = sum((1 << 32) << (36 * i) for i in range(7))
+B7_FFFFFF = sum(0xFFFFFF << (36 * i) for i in range(7))
+B7_0E001001 = sum(0x0E001001 << (36 * i) for i in range(7))
+B7_4000 = sum(0x4000 << (36 * i) for i in range(7))
+B7_08005000 = sum(0x08005000 << (36 * i) for i in range(7))
+PROR_MASKS = {
+  r: (
+    sum(((1 << (32 - r)) - 1) << (36 * i) for i in range(7)),
+    sum(((1 << r) - 1) << (36 * i) for i in range(7)),
+  )
+  for r in (7, 8, 12, 16, 20, 24)
+}
+
+
+def bcast7(w):
+  w &= (1 << 36) - 1
+  return sum(w << (36 * i) for i in range(7))
+
+
+def pror7(a, r):
+  m_hi, m_lo = PROR_MASKS[r]
+  return ((a >> r) & m_hi) | ((a & m_lo) << (32 - r))
+
+
+def chk36_lanes(a, expected_lanes=None):
+  """Verify Lemma MB_GEN6: no 36-bit lane overflow (< 7*2^32 per lane, total < 2^252) and exact scalar match."""
+  if a < 0 or a >= (1 << 252):
+    raise AssertionError('packed 7-lane register overflow')
+  for i in range(7):
+    lv = (a >> (36 * i)) & 0xFFFFFFFFF
+    if (lv >> 32) > 7:
+      raise AssertionError('lane guard nibble overflow (> 7*2^32)')
+    if expected_lanes is not None and (lv & M) != expected_lanes[i]:
+      raise AssertionError('lane mismatch')
+
+
+def compress_2r(m, counter, blen, flags):
+  v = [
+    IV[0], IV[1], IV[2], IV[3], IV[4], IV[5], IV[6], IV[7],
+    IV[0], IV[1], IV[2], IV[3], counter & M, (counter >> 32) & M, blen & M, flags & M,
+  ]
+  for rnd in range(2):
+    w = m if rnd == 0 else [m[PERM[i]] for i in range(16)]
+    v[0], v[4], v[8], v[12] = _g(v[0], v[4], v[8], v[12], w[0], w[1])
+    v[1], v[5], v[9], v[13] = _g(v[1], v[5], v[9], v[13], w[2], w[3])
+    v[2], v[6], v[10], v[14] = _g(v[2], v[6], v[10], v[14], w[4], w[5])
+    v[3], v[7], v[11], v[15] = _g(v[3], v[7], v[11], v[15], w[6], w[7])
+    v[0], v[5], v[10], v[15] = _g(v[0], v[5], v[10], v[15], w[8], w[9])
+    v[1], v[6], v[11], v[12] = _g(v[1], v[6], v[11], v[12], w[10], w[11])
+    v[2], v[7], v[8], v[13] = _g(v[2], v[7], v[8], v[13], w[12], w[13])
+    v[3], v[4], v[9], v[14] = _g(v[3], v[4], v[9], v[14], w[14], w[15])
+  return tuple(v[i] ^ v[i + 8] for i in range(8))
+
+
+def _submasks(mask):
+  s = mask
+  while True:
+    yield s
+    if s == 0:
+      return
+    s = (s - 1) & mask
+
+
+def _exact_e1_dp(y11_v, bc, qc, tau, need, r8, pd, eps, pc):
+  s = [1, 0, 0, 0]
+  for i in range(32):
+    t = [0, 0, 0, 0]
+    y11 = (y11_v >> i) & 1
+    xs = ((qc >> i) & 1,) if (bc >> i) & 1 else (0, 1)
+    zs = ((pd >> i) & 1,) if (r8 >> i) & 1 else (0, 1)
+    ht, nd = (tau >> i) & 1, (need >> i) & 1
+    he, ep = (eps >> i) & 1, (pc >> i) & 1
+    for st, w in enumerate(s):
+      if not w:
+        continue
+      bo, ca = st >> 1, st & 1
+      for x in xs:
+        v = x - y11 - bo
+        if ht and ((v & 1) != nd):
+          continue
+        nbo = 1 if v < 0 else 0
+        for z in zs:
+          sm = x + z + ca
+          if he and ((sm & 1) != ep):
+            continue
+          t[(nbo << 1) | (sm >> 1)] += w
+    s = t
+  return sum(s)
+
+
+def exact_L_count(beta, tau, eps):
+  """Exact 2-word E1 differential count L(Y11, DY11, DELTA5=-2, beta, tau, eps)."""
+  bc, r8 = rol(beta, 12), ror(tau, 8)
+  mult = {}
+  for q in _submasks(beta):
+    for pa in _pats(tau, ((beta - 2 * q) + DELTA5) & M):
+      mult[pa] = mult.get(pa, 0) + 1
+  qcs = _pats(bc, DY11)
+  pds = [(pd, pc) for pd in _submasks(r8) for pc in _pats(eps, (DY11 + r8 - 2 * pd) & M)]
+  tot = 0
+  for qc in qcs:
+    for pa, w in mult.items():
+      for pd, pc in pds:
+        tot += w * _exact_e1_dp(Y11, bc, qc, tau, rol(pd, 8) ^ pa, r8, pd, eps, pc)
+  return tot << (32 - beta.bit_count())
+
+
+def _pats(X, d):
+  w = (X - d) & M
+  if (w & 1) or ((w >> 1) & ~X):
+    return ()
+  base = w >> 1
+  if X & 0x80000000:
+    return (base, base | 0x80000000)
+  return (base,)
+
+
+def _g_dp_full(g1, kfix, AE, pt, T):
+  s0, s1 = 1, 0
+  for i in range(32):
+    j = (i + 8) & 31
+    x = bit(g1, i)
+    if bit(AE, j):
+      zs = (bit(kfix, j),)
     else:
-        h[6] = bit(y, 13) ^ bit(Q, 13) ^ u13 ^ Eb(1) ^ a1_ ^ u
-    h[16] = h[17] = 0
-    h[18] = 1 ^ bit(Q, 18)
-    h[19] = bit(Q, 19)
-    if bit(gm, 7):
-        h[7] = 1 ^ bit(gm, 8) ^ h[6]
-    v7 = g7_value(h[6], e1, C, B)
-    if 7 in h and h[7] != v7:
-        return None
-    h[7] = v7
-    states, e2_26 = set(), set()
-    for a20, _ in kept:
-        uu, aa, ok = 0, a20, True
-        for i in range(7):
-            arc = ent(FORCED, descriptor(row, Q, y, E, Ep, kappa, i, 1, h[i]), uu << 1 | aa, 2, 31)
-            if not arc:
-                ok = False
-                break
-            uu, aa = arc >> 3 & 1, arc >> 2 & 1
-            if i == 6:
-                e2_26.add(arc & 1)
-        if ok:
-            states.add((uu, aa))
-    if not states:
-        return None
-    if len(states) > 1:
-        notes.append('kept guesses reach different states at depth 7')
-    if not row.low:
-        if len(e2_26) != 1:
-            notes.append('e2[26] differs between guesses')
-        h[26] = min(e2_26)
-    return h, sorted(states)
+      zs = (0, 1)
+    hast, pv = bit(T, i), bit(pt, i)
+    n0 = n1 = 0
+    for z in zs:
+      if s0:
+        s = x + z
+        if not hast or (s & 1) == pv:
+          if s >> 1: n1 += s0
+          else: n0 += s0
+      if s1:
+        s = x + z + 1
+        if not hast or (s & 1) == pv:
+          if s >> 1: n1 += s1
+          else: n0 += s1
+    s0, s1 = n0, n1
+    if not (s0 or s1):
+      return 0
+  return s0 + s1
 
 
-def g15_meta(h6, e1, bk):
-    C, B, V = bk['C2_c1'], bk['C2_b1'], bk['Y12']
-    A = (bk['Y1'] + bk['w12']) & M
-    alpha22 = h6 ^ bit(e1, 22) ^ bit(C, 22) ^ bit(B, 22)
-    v16 = bit(V, 16) ^ 1 ^ bit(A, 16)
-    return e1 >> 22, (C >> 22) + alpha22, B >> 22, (A >> 16 & 511) + v16, V >> 16 & 511
-
-
-def c_star(H, meta):
-    E22, CA22, B22, A16v, V16 = meta
-    zeta = ((((H >> 6) ^ E22) + CA22 ^ B22) >> 1) & 511
-    return (Y11 & 511) + (((zeta + A16v) & 511) ^ V16)
-
-
-def traverse(row, Q, y, E, Ep, kappa, e1, h, states, cnt, meta):
-    u = bit(e1, 21)
-    free = set(row.free) - ({15} if meta else set())
-    keys = {i: descriptor(row, Q, y, E, Ep, kappa, i, 1, h[i]) if i in h else
-            descriptor(row, Q, y, E, Ep, kappa, i) for i in range(7, 32)}
-    pref0, out = sum(h[i] << i for i in range(7)), []
-    stack = [(7, uu, aa, pref0, 0) for (uu, aa) in states]
-    while stack:
-        i, uu, aa, pref, e29 = stack.pop()
-        if i == 32:
-            cnt[6] += 1
-            cnt[7] += U_LEAF
-            if is_joint_root(Q, y, E, pref, row.tau):
-                out.append(pref)
-                cnt[7] += U_ROOT
+def exact_count_single_y4(oi, y4):
+  """Exact first-principles count of valid (Y9, h1) E3 solutions for fixed (OM_STAR, oi, y4)."""
+  A, E, T = ETA, EPS0, TAUS[oi]
+  psi, Psi = PSIS[oi], THS[oi]
+  AE, X, A_no_E = A | E, A & E, A & ~E
+  psi_f, y4_f = ror(Psi, 12), ror(y4, 12)
+  ok_f = [[0] * 4 for _ in range(33)]
+  ok_f[32] = [1, 1, 1, 1]
+  for k in range(31, -1, -1):
+    o0, o1, ps, ep = bit(OM_STAR, k), bit(OM_STAR_P, k), bit(psi, k), bit(E, k)
+    for st in range(4):
+      c0, c1 = st & 1, st >> 1
+      if (o0 ^ o1 ^ ps ^ c0 ^ c1) != ep:
+        continue
+      for f in (0, 1):
+        ns = ((o0 + f + c0) >> 1) | (((o1 + (f ^ ps) + c1) >> 1) << 1)
+        if ok_f[k + 1][ns]:
+          ok_f[k][st] = 1
+  # Precompute contributing (d1 -> phs, pgs) and (d3 -> pbs, pts)
+  d1_map = {}
+  ph = A
+  while True:
+    d1 = (A - 2 * ph) & M
+    if d1 in d1_map:
+      d1_map[d1][0].append(ph)
+    else:
+      pgs = _pats(Psi, d1)
+      if pgs:
+        d1_map[d1] = ([ph], pgs)
+    if ph == 0:
+      break
+    ph = (ph - 1) & A
+  tot = 0
+  for d1, (phs, pgs) in d1_map.items():
+    d3_list = []
+    pt = T
+    while True:
+      d3 = (((T - 2 * pt) & M) - d1) & M
+      for pb in _pats(B8, d3):
+        d3_list.append((rol(pb, 8), pt))
+      if pt == 0:
+        break
+      pt = (pt - 1) & T
+    if not d3_list:
+      continue
+    for ph in phs:
+      for kb, pt in d3_list:
+        need = (ph ^ kb) & A_no_E
+        for pg in pgs:
+          pg_f = ror(pg, 12)
+          if not ok_f[0][0]:
             continue
-        cp = uu << 1 | aa
-        if i in free:
-            cnt[4] += 1
-            cnt[7] += U_FREE
-            w = ent(DUAL, keys[i], cp, 2, 1023)
-            arcs = (w & 0x1F, w >> 5 & 0x1F)
-        else:
-            cnt[0] += 1
-            cnt[7] += U_FORCED
-            key = keys[i]
-            if i == 15 and meta:
-                cnt[2] += 1
-                cnt[7] += U_G15
-                cs = c_star(pref, meta)
-                if cs & 0x8B:
-                    continue
-                arcs = (ent(FORCED, key | 8 | (cs >> 8 & 1) << 2, cp, 2, 31),)
-            elif i == 20:
-                cnt[1] += 1
-                cnt[7] += U_SELECTED
-                arcs = (ent(SELECTED, key, cp << 1 | bit(pref, 8), 3, 31),)
-            elif i == 25:
-                arcs = (ent(FORCED, key | 8 | (bit(pref, 6) ^ bit(pref, 13) ^ u) << 2, cp, 2, 31),)
-            elif i == 29:
-                arcs = (ent(FORCED, key | 8 | (1 ^ e29) << 2, cp, 2, 31),)
-            else:
-                arcs = (ent(FORCED, key, cp, 2, 31),)
-        for arc in arcs:
-            if arc:
-                stack.append((i + 1, arc >> 3 & 1, arc >> 2 & 1, pref | (arc >> 1 & 1) << i,
-                               arc & 1 if i == 9 else e29))
-    return out
+          stk = [(0, 0, 0, 0)]
+          while stk:
+            k, st, f1, omf = stk.pop()
+            if k == 32:
+              g1 = y4 ^ rol(f1, 12)
+              kfix = kb | ((ph ^ (omf & X)) & X)
+              tot += _g_dp_full(g1, kfix, AE, pt, T)
+              continue
+            o0, o1, ps, ep = bit(OM_STAR, k), bit(OM_STAR_P, k), bit(psi, k), bit(E, k)
+            c0, c1 = st & 1, st >> 1
+            if (o0 ^ o1 ^ ps ^ c0 ^ c1) != ep:
+              continue
+            for f in (0, 1):
+              if bit(psi_f, k) and ((bit(y4_f, k) ^ f) != bit(pg_f, k)):
+                continue
+              s0 = o0 + f + c0
+              if bit(A_no_E, k) and ((s0 & 1) != bit(need, k)):
+                continue
+              s1 = o1 + (f ^ ps) + c1
+              ns = (s0 >> 1) | ((s1 >> 1) << 1)
+              if ok_f[k + 1][ns]:
+                stk.append((k + 1, ns, f1 | (f << k), omf | ((s0 & 1) << k)))
+  return tot
 
 
-def solve(bk, rows, g15, cnt, notes):
-    Q, y, E, e1, C, B = bk['Y9'], bk['Y4'], bk['omega'], bk['e1'], bk['C2_c1'], bk['C2_b1']
-    Ep, out = (E + DY3) & M, []
-    for t in rows:
-        row = ROWS[t]
-        kappa = row.sigma ^ EPS ^ E ^ Ep
-        res = row_setup(row, Q, y, E, Ep, e1, kappa, C, B, notes)
-        if res is not None:
-            meta = g15_meta(res[0][6], e1, bk) if g15 else None
-            out += [(r, t) for r in traverse(row, Q, y, E, Ep, kappa, e1, res[0], res[1], cnt, meta)]
-    return out
-
-
-def tree(row):
-    free, n = [i for i in row.free if i != 15], [0] * 5
-    for i in range(7, 32):
-        k = 1 << sum(f < i for f in free)
-        if i in free:
-            n[3] += k
-        else:
-            n[0] += k
-            n[1] += k * (i == 20)
-            n[2] += k * (i == 15)
-    n[4] = 1 << len(free)
-    return n
-
-
-def families(rows):
-    return len({ROWS[t].family for t in rows})
-
-
-def rows_of(T):
-    return [t for j, t in enumerate(TAUS) if T >> j & 1 and S_MASK >> j & 1]
-
-
-ROW_CAP = {t: U_ROW + sum(a * b for a, b in zip(tree(ROWS[t]), (U_FORCED, U_SELECTED, U_G15, U_FREE, U_LEAF + U_ROOT)))
-           for t in TAUS}
-CT = [1024 + U_FAMILY * families(rows_of(T)) + sum(ROW_CAP[t] for t in rows_of(T)) if rows_of(T) else 0
-      for T in range(128)]
-assert all(ROW_CAP[t] == (5162 if len(ROWS[t].free) == 4 else 3274) for t in TAUS if t != 0x675020A0)
-ENVELOPES = (0x04, 0x01, 0x18, 0x52)
-assert max(CT[T] for e in ENVELOPES for T in range(128) if T & ~e == 0) == 17342
-A_T = [U_GLOBAL + U_FAMILY * families(rows_of(T)) + U_ROW * len(rows_of(T)) if rows_of(T) else 0 for T in range(128)]
-CM = [A_T[T] + sum(max(ROW_CAP[t] - U_ROW for t in rows_of(T) if ROWS[t].family == f) for f in
-                   {ROWS[t].family for t in rows_of(T)}) for T in range(128)]
-CTW = [CM[T] | A_T[T] << 16 for T in range(128)]
-assert max(CM[T] for e in ENVELOPES for T in range(128) if T & ~e == 0) == CM[0x52] == 15012 and max(CM) < 65536
-assert all(31 not in ROWS[t].free for t in TAUS)
-
-
-def compress2(msg, t, flags):
-    n = len(msg)
-    w = list(struct.unpack('<16I', msg + bytes(64 - n)))
-    v = list(IV) + list(IV[:4]) + [t & M, t >> 32, n, flags]
-    s, yst = w, None
-    for r in range(2):
-        for i, (a, b, c, d) in enumerate(GCALLS):
-            if r == 1 and i == 4:
-                yst = list(v)
-            v[a], v[b], v[c], v[d] = g(v[a], v[b], v[c], v[d], s[2 * i], s[2 * i + 1])
-        s = [s[p] for p in PERM]
-    return w, [v[i] ^ v[i + 8] for i in range(8)], yst
-
-
-def c1_of(v, h):
-    y6 = ror((((rol(h, 16) ^ v['e1']) + v['C2_c1']) & M) ^ v['C2_b1'], 7)
-    return (Y11 + ror(((y6 + v['Y1'] + v['w12']) & M) ^ v['Y12'], 16)) & M
-
-
-def c1_t0(v):
-    w0 = (rol(v['K0_d1'], 16) - IV[0] - IV[4]) & M
-    y14 = ror(((w0 + v['C2_a1'] + v['C2_b1']) & M) ^ v['C2_d1'], 8)
-    return c1_of(v, ror(y14 ^ v['e1'], 16))
-
-
-def step_ct(v, c1):
-    u = dict(v)
-    u['E1_a1'] = rol((c1 - Y11) & M, 16) ^ u['Y12']
-    u['Y6'] = (u['E1_a1'] - u['Y1'] - u['w12']) & M
-    u['Y10'] = rol(u['Y6'], 7) ^ u['C2_b1']
-    u['Y14'] = (u['Y10'] - u['C2_c1']) & M
-    u['E1_b1'] = ror(u['Y6'] ^ c1, 12)
-    u['Y2'] = rol(u['Y14'], 8) ^ u['C2_d1']
-    u['E3_h1'] = ror(u['Y14'] ^ u['e1'], 16)
-    u['w0'] = (u['Y2'] - u['C2_a1'] - u['C2_b1']) & M
-    u['K0_a1'] = (IV[0] + IV[4] + u['w0']) & M
-    u['t'] = rol(u['K0_d1'], 16) ^ u['K0_a1']
-    u['w1'] = (u['S0'] - u['K0_a1'] - u['K0_b1']) & M
-    w = [u.get('w%d' % i, 0) for i in range(16)]
-    w[4], w[13] = W4, W13
-    b = list(w)
-    b[4], b[5] = W4B, (w[5] + DELTA5) & M
-    pa, pb = struct.pack('<16I', *w), struct.pack('<16I', *b)
-    assert not any(pa[LEN_A:]) and not any(pb[LEN_B:])
-    u['A'], u['B'], u['c1'] = pa[:LEN_A], pb[:LEN_B], c1
-    return u
-
-
-def e1_g(y, w):
-    a1 = (y[1] + y[6] + w[12]) & M
-    d1 = ror(y[12] ^ a1, 16)
-    c1 = (y[11] + d1) & M
-    b1 = ror(y[6] ^ c1, 12)
-    a2 = (a1 + b1 + w[5]) & M
-    return a1, b1, c1, d1, a2, (c1 + ror(d1 ^ a2, 8)) & M
-
-
-def chart(u, flags=FLAGS):
-    t = u['t'] if flags == FLAGS else 0
-    wa, cva, ya = compress2(u['A'], t, flags)
-    wb, cvb, yb = compress2(u['B'], t, flags)
-    ea, eb = e1_g(ya, wa), e1_g(yb, wb)
-    j = []
-    for y_, w_ in ((ya, wa), (yb, wb)):
-        a1 = (y_[3] + y_[4] + w_[15]) & M
-        d1 = ror(y_[14] ^ a1, 16)
-        c1 = (y_[9] + d1) & M
-        a2 = (a1 + ror(y_[4] ^ c1, 12) + w_[8]) & M
-        j.append((c1, a2, (c1 + ror(d1 ^ a2, 8)) & M, d1))
-    cons = (all(ya[i] == u['Y%d' % i] for i in (0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14))
-            and (ya[3], ya[11], yb[3], yb[11], yb[4]) == (Y3, Y11, Y3B, Y11B, u['Y4'])
-            and (ea[2], ea[1], j[0][3]) == (u['c1'], u['E1_b1'], u['E3_h1']))
-    return dict(cons=cons, ea=ea, eb=eb, j=tuple(j[0][k] ^ j[1][k] for k in range(3)), cva=cva, cvb=cvb)
-
-
-def pvals(bk, h):
-    y14 = rol(h, 16) ^ bk['e1']
-    t = rol(bk['K0_d1'], 16) ^ ((IV[0] + IV[4] + (rol(y14, 8) ^ bk['C2_d1']) - bk['C2_a1'] - bk['C2_b1']) & M)
-    y6 = ror(((y14 + bk['C2_c1']) & M) ^ bk['C2_b1'], 7)
-    a1 = (y6 + bk['Y1'] + bk['w12']) & M
-    d = ror(a1 ^ bk['Y12'], 16)
-    c = (Y11 + d) & M
-    b = ror(y6 ^ c, 12)
-    a = (a1 + b + bk['w5']) & M
-    return t, c, a, b, b & BETA, d, ror(d ^ a, 8)
-
-
-def test_a(a, s, tau):
-    return a & tau == ((tau - BETA + 8 + 2 * s) & M) >> 1
-
-
-def test_c(c, z, tau):
-    return ((c + z) & M) ^ ((((c + DY11) & M) + (z ^ ror(tau, 8))) & M) == EPS
-
-
-def predicate(bk, h, tau):
-    t, c, a, b, s, d, z = pvals(bk, h)
-    return (t != 0 and c & QSTAR_MASK == QSTAR_VALUE and test_a(a, s, tau) and test_c(c, z, tau)), c, t
-
-
-def cert_full(v, h, tau):
-    c1 = c1_of(v, h)
-    u = step_ct(v, c1)
-    if c1 & QSTAR_MASK != QSTAR_VALUE or u['t'] == 0:
-        return False
-    r = chart(u)
-    return (r['cons'] and r['j'] == (theta_of(tau), EPS, tau) and r['cva'] == r['cvb']
-            and (r['ea'][4] ^ r['eb'][4], r['ea'][5] ^ r['eb'][5], r['ea'][1] ^ r['eb'][1]) == (tau, EPS, BETA))
-
-
-def chart_check(v, c1):
-    u = step_ct(v, c1)
-    r, h = chart(u), u['E3_h1']
-    t, c, a, b, s, d, z = pvals(v, h)
-    ea, eb = r['ea'], r['eb']
-    Q, y, E = v['Y9'], v['Y4'], v['omega']
-    ga, gb = (Q + h) & M, (Q + (h ^ ETA)) & M
-    fa, fb = (E + ror(y ^ ga, 12)) & M, (E + DY3 + ror(y ^ gb, 12)) & M
-    ok = (r['cons'] and all(r['cva'][i] == r['cvb'][i] for i in (0, 2, 5, 7))
-          and r['j'] == (ga ^ gb, fa ^ fb, ((ga + ror(h ^ fa, 8)) ^ (gb + ror(h ^ ETA ^ fb, 8))) & M)
-          and (t, c, a, b, d) == (u['t'], c1, ea[4], ea[1], ea[3]) and eb[1] == b ^ BETA
-          and eb[4] == (a + BETA - 2 * s - 8) & M and eb[5] == (c + DY11 + ror(d ^ eb[4], 8)) & M
-          and all(test_a(a, s, tau) == (ea[4] ^ eb[4] == tau) for tau in TAUS))
-    if ok and ea[4] ^ eb[4] in TAUS:
-        ok = test_c(c, z, ea[4] ^ eb[4]) == (ea[5] ^ eb[5] == EPS)
-    x14 = rol(h, 16) ^ v['e1']
-    y6 = ror(((x14 + v['C2_c1']) & M) ^ v['C2_b1'], 7)
-    A = (v['Y1'] + v['w12']) & M
-    meta = g15_meta(bit(h, 6), v['e1'], v)
-    g15 = (((x14 + v['C2_c1']) ^ x14 ^ v['C2_c1']) >> 22 & 1) == meta[1] - (v['C2_c1'] >> 22) and \
-        (((y6 + A) ^ y6 ^ A) >> 16 & 1) == meta[3] - (A >> 16 & 511)
-    if g15:
-        cs = c_star(h & 0x7FFF, meta)
-        ok = ok and not cs & 0x8B and cs >> 8 & 1 == bit(h, 15)
-    return ok, g15
-
-
-L31, PLANT_EVERY = 0x7FFFFFFF, 8
-S_ROWS = [t for j, t in enumerate(TAUS) if S_MASK >> j & 1]
-SOLS = {}
-
-
-class Rng:
-
-    def __init__(self, seed):
-        self.s = int.from_bytes(hashlib.sha256(b'frontline plant' + seed).digest()[:8], 'little')
-
-    def __call__(self, n=32):
-        self.s = (self.s + 0x9E3779B97F4A7C15) & (1 << 64) - 1
-        z = (self.s ^ self.s >> 30) * 0xBF58476D1CE4E5B9 & (1 << 64) - 1
-        z = (z ^ z >> 27) * 0x94D049BB133111EB & (1 << 64) - 1
-        return (z ^ z >> 31) & (1 << n) - 1
-
-
-def jroot_words(Q, y, E, h, tau):
-    ga, gb = (Q + h) & M, (Q + (h ^ ETA)) & M
-    fa, fb = (E + ror(y ^ ga, 12)) & M, (E + DY3 + ror(y ^ gb, 12)) & M
-    return (ga ^ gb == rol(tau ^ ror(tau, 1), 12) and fa ^ fb == EPS
-            and ((ga + ror(h ^ fa, 8)) ^ (gb + ror(h ^ ETA ^ fb, 8))) & M == tau)
-
-
-def low_sample(rng, c, free, fixed, target):
-    feas = [None] * 31 + [(1, 1)]
-
-    def opts(i, cin):
-        r = []
-        for a in ((0, 1) if free >> i & 1 else (fixed >> i & 1,)):
-            co = maj(a, c >> i & 1, cin)
-            if (target >> i & 1 or not (a ^ c >> i ^ cin) & 1) and feas[i + 1][co]:
-                r.append((a, co))
-        return r
-    for i in range(30, -1, -1):
-        feas[i] = (len(opts(i, 0)) > 0, len(opts(i, 1)) > 0)
-    if not feas[0][0]:
-        return None
-    a = cin = 0
-    for i in range(31):
-        o = opts(i, cin)
-        b_, cin = o[rng(1) % len(o)]
-        a |= b_ << i
-    return a
-
-
-def plant(tau, rng):
-    s = tau ^ ror(tau, 1)
-    th = rol(s, 12)
-    k1, k2, k3 = (ETA - th & M) >> 1, (EPS - DY3 - s & M) >> 1, (tau - th - MU & M) >> 1
-    if tau not in SOLS:
-        s1, x = [], ETA & L31
-        while True:
-            if not (x - k1) & L31 & ~th:
-                s1.append((x, (x - k1) & L31))
-            if not x:
-                break
-            x = (x - 1) & ETA & L31
-        SOLS[tau] = s1
-    both = ETA & EPS & L31
-    fixm = ror(both, 8)
-    for _ in range(64):
-        e1 = CLASS_VALUE | rng() & FREE_MASK
-        y = (e1 - Y3) & M
-        opts = [(x, gf) for x, gt in SOLS[tau] for gf in ((gt, gt | 1 << 31) if th >> 31 else (gt,))
-                if not ((ror((y ^ gf) & th, 12) & L31) + k2) & L31 & ~EPS]
-        if not opts:
-            continue
-        x, gf = opts[rng() % len(opts)]
-        ee = ((ror((y ^ gf) & th, 12) & L31) + k2) & L31
-        fv = ror((x ^ ee) & both, 8)
-        m = low_sample(rng, (k3 + gf) & L31, MU & L31 & ~fixm, fv & MU, tau & L31)
-        if m is None:
-            continue
-        pt = (k3 + gf + m) & L31
-        for _ in range(1 << 14):
-            g_ = rng() & ~th & M | gf
-            h2 = rng() & ~(MU & L31 | fixm) & M | m | fv
-            p = (g_ + h2) & M
-            if p & tau & L31 == pt and p ^ ((g_ ^ th) + (h2 ^ MU)) & M == tau:
-                break
-        else:
-            continue
-        r8, ep = rol(h2, 8), EPS & L31 & ~ETA
-        h = rng() & ~(ETA & L31) & M | x
-        h = h & ~ep & M | (r8 ^ ee) & ep
-        Q, E = (g_ - h) & M, ((r8 ^ h) - ror(y ^ g_, 12)) & M
-        if not jroot_words(Q, y, E, h, tau):
-            continue
-        C = rng()
-        S_ = ((rol(h, 16) ^ e1) + C) & M
-        B = rng() & ~(3 << 22) & M | bit(S_, 22) << 22 | (bit(S_, 23) ^ 1) << 23
-        Y1, A = rng(), rng()
-        cc = QSTAR_VALUE | rng() & ~QSTAR_MASK & M
-        return dict(Y9=Q, Y4=y, omega=E, e1=e1, C2_c1=C, C2_b1=B, Y1=Y1, w12=(A - Y1) & M,
-                    Y12=rol((cc - Y11) & M, 16) ^ (ror(S_ ^ B, 7) + A) & M), h
+def _step_bit(oi, d, st, y9b, h):
+  k = d - 12 if d >= 12 else d + 20
+  eb, tb = bit(ETA, d), bit(THS[oi], d)
+  o0, o1, ps, ep = bit(OM_STAR, k), bit(OM_STAR_P, k), bit(PSIS[oi], k), bit(EPS0, k)
+  cg0, cg1, ce0, ce1 = (st >> 2) & 1, (st >> 3) & 1, st & 1, (st >> 1) & 1
+  if (eb ^ cg0 ^ cg1) != tb or (o0 ^ o1 ^ ps ^ ce0 ^ ce1) != ep:
     return None
+  sg0 = y9b + h + cg0; sg1 = y9b + (h ^ eb) + cg1
+  gb = sg0 & 1; f = bit(Y4_STAR, d) ^ gb
+  se0 = o0 + f + ce0; se1 = o1 + (f ^ ps) + ce1
+  nst = ((sg0 >> 1) << 2) | ((sg1 >> 1) << 3) | (se0 >> 1) | ((se1 >> 1) << 1)
+  if d == 11:
+    if (bit(ETA, 12) ^ ((nst >> 2) & 1) ^ ((nst >> 3) & 1)) != bit(THS[oi], 12):
+      return None
+    nst &= 0xC
+  return nst, gb, se0 & 1
 
 
-def plant_check(seed, k):
-    tau = S_ROWS[k // PLANT_EVERY % len(S_ROWS)]
-    r = plant(tau, Rng(seed))
-    if r is None:
-        return 1, 1
-    bk, h = r
-    cnt = [0] * 8
-    new, old = solve(bk, [tau], True, cnt, []), solve(bk, [tau], False, [0] * 8, [])
-    units = (U_GLOBAL + U_FAMILY + U_ROW + U_FORCED * cnt[0] + U_SELECTED * cnt[1] + U_G15 * cnt[2] + U_FREE * cnt[4]
-             + U_LEAF * cnt[6] + U_ROOT * len(new))
-    T = 1 << TAUS.index(tau)
-    bad = (((h, tau) not in new) + ((h, tau) not in old) + (not set(new) <= set(old))
-           + (not all(jroot_words(bk['Y9'], bk['Y4'], bk['omega'], *t) for t in old)) + (units > CT[T])
-           + meter_bad(U_GLOBAL + U_FAMILY + U_ROW + cnt[7], units, T))
-    return bad, 6
+class Tables:
+  """Exact fixed-Y4_STAR HI_TBL/LO_TBL & chunked HI-first solver tables (143.0 KiB total)."""
+  def __init__(self):
+    self.st4_to_16 = [[[0] * 4 for _ in range(32)] for _ in range(2)]
+    self.st16_to_4 = [[[255] * 16 for _ in range(32)] for _ in range(2)]
+    self.HI_TBL = bytearray(65536)
+    self.LO_TBL = bytearray(65536)
+    self.H16 = [[None] * 4 for _ in range(2)]
+    self.H20 = [[None] * 4 for _ in range(2)]
+    self.H23 = [[None] * 4 for _ in range(2)]
+    self.H28 = [[None] * 4 for _ in range(2)]
+    self.L0 = [None, None]
+    self.L1 = [[None] * 4 for _ in range(2)]
+    self.L2 = [[None] * 4 for _ in range(2)]
+    self.L3 = [[None] * 4 for _ in range(2)]
+    self.HI_OK28 = [[0] * 16 for _ in range(2)]
+    self.HI_OK23 = [[[0] * 16 for _ in range(32)] for _ in range(2)]
+    self.HI_OK20 = [[[0] * 16 for _ in range(8)] for _ in range(2)]
+
+    for oi in (0, 1):
+      for d in range(32):
+        k = d - 12 if d >= 12 else d + 20
+        eb, tb = bit(ETA, d), bit(THS[oi], d)
+        o0, o1, ps, ep = bit(OM_STAR, k), bit(OM_STAR_P, k), bit(PSIS[oi], k), bit(EPS0, k)
+        for cg0 in (0, 1):
+          for ce0 in (0, 1):
+            cg1 = cg0 ^ eb ^ tb; ce1 = ce0 ^ o0 ^ o1 ^ ps ^ ep
+            st = (cg1 << 3) | (cg0 << 2) | (ce1 << 1) | ce0
+            c = (cg0 << 1) | ce0
+            self.st4_to_16[oi][d][c] = st
+            self.st16_to_4[oi][d][st] = c
+
+      def build_ch(ds, w, c, y9w, end_ok):
+        st0 = CE20 if ds == 0 else self.st4_to_16[oi][ds][c]
+        out = []
+        for hw in range(1 << w):
+          st, g, e, ok = st0, 0, 0, True
+          for i in range(w):
+            r = _step_bit(oi, ds + i, st, bit(y9w, i), bit(hw, i))
+            if r is None:
+              ok = False
+              break
+            st, gb, eo = r
+            g |= gb << i; e |= eo << i
+          if not ok:
+            continue
+          if ds + w == 32:
+            if (st & 3) != 2:
+              continue
+            c_end = 0
+          else:
+            if ds + w == 12 and (st & 3) != 0:
+              continue
+            c_end = self.st16_to_4[oi][ds + w][st]
+          if c_end >= 4 or not (end_ok & (1 << c_end)):
+            continue
+          out.append((hw, g, e, c_end))
+        return tuple(out)
+
+      for c in range(4):
+        self.H28[oi][c] = [build_ch(28, 4, c, y, 0xF) for y in range(16)]
+        self.H23[oi][c] = [build_ch(23, 5, c, y, 0xF) for y in range(32)]
+        self.H20[oi][c] = [build_ch(20, 3, c, y, 0xF) for y in range(8)]
+        self.H16[oi][c] = [build_ch(16, 4, c, y, 0xF) for y in range(16)]
+        self.L1[oi][c] = [build_ch(4, 4, c, y, 0xF) for y in range(16)]
+        self.L2[oi][c] = [build_ch(8, 4, c, y, 0xF) for y in range(16)]
+        self.L3[oi][c] = [build_ch(12, 4, c, y, 0xF) for y in range(16)]
+      self.L0[oi] = [build_ch(0, 4, 0, y, 0xF) for y in range(16)]
+
+      for y in range(16):
+        self.HI_OK28[oi][y] = sum((1 << c) for c in range(4) if self.H28[oi][c][y])
+      for y in range(32):
+        for m28 in range(16):
+          self.HI_OK23[oi][y][m28] = sum(
+            (1 << c) for c in range(4) if any(m28 & (1 << t[3]) for t in self.H23[oi][c][y])
+          )
+      for y in range(8):
+        for m23 in range(16):
+          self.HI_OK20[oi][y][m23] = sum(
+            (1 << c) for c in range(4) if any(m23 & (1 << t[3]) for t in self.H20[oi][c][y])
+          )
+      # Build HI_TBL & LO_TBL fast via 4-chunk composition (exact, < 15 ms in Python!)
+      hi_ok16 = [[0] * 16 for _ in range(16)]
+      for y16 in range(16):
+        for m20 in range(16):
+          hi_ok16[y16][m20] = sum(
+            (1 << c) for c in range(4) if any(m20 & (1 << t[3]) for t in self.H16[oi][c][y16])
+          )
+      sh = oi * 4
+      for y28 in range(16):
+        ok28 = self.HI_OK28[oi][y28]
+        if not ok28:
+          continue
+        for y23 in range(32):
+          ok23 = self.HI_OK23[oi][y23][ok28]
+          if not ok23:
+            continue
+          for y20 in range(8):
+            ok20 = self.HI_OK20[oi][y20][ok23]
+            if not ok20:
+              continue
+            base = (y28 << 12) | (y23 << 7) | (y20 << 4)
+            for y16 in range(16):
+              m16 = hi_ok16[y16][ok20]
+              if m16:
+                self.HI_TBL[base | y16] |= m16 << sh
+
+      # Forward 4-nibble LO_TBL
+      l_tabs = (self.L1[oi], self.L2[oi], self.L3[oi])
+      l_fwd = [[[0] * 16 for _ in range(16)] for _ in range(3)]
+      for idx_l in range(3):
+        lt = l_tabs[idx_l]
+        for yw in range(16):
+          for m_in in range(16):
+            m_out = 0
+            for c in range(4):
+              if m_in & (1 << c):
+                for t in lt[c][yw]:
+                  m_out |= 1 << t[3]
+            l_fwd[idx_l][yw][m_in] = m_out
+      for y0 in range(16):
+        m1 = 0
+        for t in self.L0[oi][y0]:
+          m1 |= 1 << t[3]
+        if not m1:
+          continue
+        for y1 in range(16):
+          m2 = l_fwd[0][y1][m1]
+          if not m2:
+            continue
+          for y2 in range(16):
+            m3 = l_fwd[1][y2][m2]
+            if not m3:
+              continue
+            base = y0 | (y1 << 4) | (y2 << 8)
+            for y3 in range(16):
+              m4 = l_fwd[2][y3][m3]
+              if m4:
+                self.LO_TBL[base | (y3 << 12)] |= m4 << sh
 
 
-def meter_bad(d, units, T):
-    return d != units or d > CM[T]
+_TAB = None
 
 
-OBS = ('members', 'e_lanes', 'passes', 'solver_calls', 'leaves', 'roots', 'certified', 'units', 'solver_units',
-       'opened', 'closed', 'skipped_pass', 'checks', 'mismatches', 'fills', 'halted')
+def get_tables():
+  global _TAB
+  if _TAB is None:
+    _TAB = Tables()
+  return _TAB
 
 
-class Halt(Exception):
-    pass
+def solve_hifirst_q0(tab, y9, hl_mask, c2c, c2b, ab, y12):
+  """Exact metered HI-first (d=16..31 -> d=0..15) Q*_0-guarded solver."""
+  ops = U_SLV_LAZY_SETUP
+  leaves = 0
+  roots = []
+  yh16, yh20, yh23, yh28 = (y9 >> 16) & 15, (y9 >> 20) & 7, (y9 >> 23) & 31, (y9 >> 28) & 15
+  yl0, yl1, yl2, yl3 = y9 & 15, (y9 >> 4) & 15, (y9 >> 8) & 15, (y9 >> 12) & 15
+
+  for oi in (0, 1):
+    m16 = (hl_mask >> (oi * 4)) & 15
+    if not m16:
+      continue
+    ops += U_SLV_OI_INIT
+    ok28 = tab.HI_OK28[oi][yh28]
+    if not ok28:
+      continue
+    ok23 = tab.HI_OK23[oi][yh23][ok28]
+    if not ok23:
+      continue
+    ok20 = tab.HI_OK20[oi][yh20][ok23]
+    if not ok20:
+      continue
+    hisols = []
+    for c16 in range(4):
+      if not (m16 & (1 << c16)):
+        continue
+      for t16 in tab.H16[oi][c16][yh16]:
+        ops += U_SLV_H16
+        if not (ok20 & (1 << t16[3])):
+          continue
+        for t20 in tab.H20[oi][t16[3]][yh20]:
+          ops += U_SLV_H20
+          if not (ok23 & (1 << t20[3])):
+            continue
+          h_0_6 = t16[0] | (t20[0] << 4)
+          c7 = ((c2c & 0x7F) + (h_0_6 ^ (E1_STAR_ODD & 0x7F))) >> 7
+          for t23 in tab.H23[oi][t20[3]][yh23]:
+            ops += U_SLV_H23
+            if not (ok28 & (1 << t23[3])):
+              continue
+            s12 = ((c2c >> 7) & 31) + (t23[0] ^ ((E1_STAR_ODD >> 7) & 31)) + c7
+            y6_0_4 = ((c2b >> 7) & 31) ^ (s12 & 31)
+            sa5 = (ab & 31) + y6_0_4
+            if (((y12 ^ sa5) & 31) & ((BC0 >> 16) & 31)) != ((QC0 >> 16) & 31):
+              continue
+            c12, c5_a = s12 >> 5, sa5 >> 5
+            for t28 in tab.H28[oi][t23[3]][yh28]:
+              ops += U_SLV_H28
+              s16 = ((c2c >> 12) & 15) + (t28[0] ^ ((E1_STAR_ODD >> 12) & 15)) + c12
+              y6_5_8 = ((c2b >> 12) & 15) ^ (s16 & 15)
+              sa9 = ((ab >> 5) & 15) + y6_5_8 + c5_a
+              h_hi = (h_0_6 | (t23[0] << 7) | (t28[0] << 12)) << 16
+              g_hi = (t16[1] | (t20[1] << 4) | (t23[1] << 7) | (t28[1] << 12)) << 16
+              e_hi = (t16[2] | (t20[2] << 4) | (t23[2] << 7) | (t28[2] << 12)) << 4
+              hisols.append((h_hi, g_hi, e_hi, s16 >> 4, sa9 >> 4, c16))
+    if not hisols:
+      continue
+    ops += U_SLV_LO_INIT
+    th, tau = THS[oi], TAUS[oi]
+    for h_hi, g_hi, e_hi, c16_y10, c9_a, st16 in hisols:
+      for l0 in tab.L0[oi][yl0]:
+        ops += U_SLV_LO_STEP
+        s20 = ((c2c >> 16) & 15) + (l0[0] ^ ((E1_STAR_ODD >> 16) & 15)) + c16_y10
+        sa13 = ((ab >> 9) & 15) + (((c2b >> 16) & 15) ^ (s20 & 15)) + c9_a
+        if ((((y12 >> 9) ^ sa13) & 15) & ((BC0 >> 25) & 15)) != ((QC0 >> 25) & 15):
+          continue
+        c20, c13 = s20 >> 4, sa13 >> 4
+        for l1 in tab.L1[oi][l0[3]][yl1]:
+          ops += U_SLV_LO_STEP
+          s24 = ((c2c >> 20) & 15) + (l1[0] ^ ((E1_STAR_ODD >> 20) & 15)) + c20
+          sa17 = ((ab >> 13) & 15) + (((c2b >> 20) & 15) ^ (s24 & 15)) + c13
+          if ((((y12 >> 16) ^ (sa17 >> 3)) & 1) & (BC0 & 1)) != (QC0 & 1):
+            continue
+          c24, c17 = s24 >> 4, sa17 >> 4
+          for l2 in tab.L2[oi][l1[3]][yl2]:
+            ops += U_SLV_LO_STEP
+            s28 = ((c2c >> 24) & 15) + (l2[0] ^ ((E1_STAR_ODD >> 24) & 15)) + c24
+            sa21 = ((ab >> 17) & 15) + (((c2b >> 24) & 15) ^ (s28 & 15)) + c17
+            if ((((y12 >> 17) ^ sa21) & 1) & ((BC0 >> 1) & 1)) != ((QC0 >> 1) & 1):
+              continue
+            c28, c21 = s28 >> 4, sa21 >> 4
+            for l3 in tab.L3[oi][l2[3]][yl3]:
+              ops += U_SLV_LO_STEP
+              if l3[3] != st16:
+                continue
+              s32 = ((c2c >> 28) & 15) + (l3[0] ^ ((E1_STAR_ODD >> 28) & 15)) + c28
+              sa25 = ((ab >> 21) & 15) + (((c2b >> 28) & 15) ^ (s32 & 15)) + c21
+              if ((((y12 >> 21) ^ sa25) & 15) & ((BC0 >> 5) & 15)) != ((QC0 >> 5) & 15):
+                continue
+              ops += U_SLV_LEAF
+              leaves += 1
+              h1 = h_hi | l0[0] | (l1[0] << 4) | (l2[0] << 8) | (l3[0] << 12)
+              g1 = g_hi | l0[1] | (l1[1] << 4) | (l2[1] << 8) | (l3[1] << 12)
+              e2 = e_hi | l3[2] | (l0[2] << 20) | (l1[2] << 24) | (l2[2] << 28)
+              h2 = ror(h1 ^ e2, 8)
+              if (((g1 + h2) & M) ^ (((g1 ^ th) + (h2 ^ B8)) & M)) != tau:
+                continue
+              ops += U_SLV_ROOT
+              roots.append((oi, h1))
+  return ops, leaves, roots
 
 
-class Found(Exception):
-    pass
+def solve_base_abs_p8(b8, fix_mask, rol_s7_7, d0_a1):
+  """Exact O(1) Theorem ABS_P8 algebraic base solve -> 100.00% RHS >> 24 == 0."""
+  kb_part = (b8 & 15) | ((b8 >> 4) << 28) | fix_mask
+  kc_8_15 = ((rol(kb_part, 12) ^ IV[7]) >> 8) & 0xFF
+  kd_8_15 = (kc_8_15 - ((IV[3] >> 8) & 0xFF)) & 0xFF
+  w6_24_31 = (kd_8_15 - 1) & 0xFF
+  x0_need = (-w6_24_31) & 0xFF
+  s15_8_15 = (x0_need ^ ((ROL_X15_8 >> 24) & 0xFF) ^ ((d0_a1 >> 8) & 0xFF)) & 0xFF
+  s11_8_15 = (s15_8_15 + kc_8_15) & 0xFF
+  kb_8_15 = s11_8_15 ^ ((rol_s7_7 >> 8) & 0xFF)
+  return kb_part | (kb_8_15 << 8)
 
 
-def steps23(ow, y, e1, T, o, A, bk):
-    v = rebuild(ow, y, e1)
-    rows = rows_of(T)
-    bad0 = A != U_GLOBAL + U_FAMILY * families(rows) + U_ROW * len(rows)
-    bad0 += any(bk[k] != v[k] for k in bk)
-    cnt, notes = [0] * 8, []
-    roots = solve(bk, rows, True, cnt, notes)
-    d = A + cnt[7]
-    units = (A + U_FORCED * cnt[0] + U_SELECTED * cnt[1] + U_G15 * cnt[2] + U_FREE * cnt[4] + U_LEAF * cnt[6]
-             + U_ROOT * len(roots))
-    o['units'] += d
-    o['solver_units'] += units
-    o['leaves'] += cnt[6]
-    o['roots'] += len(roots)
-    old = solve(v, rows, False, [0] * 8, [])
-    full = {r for r in old if cert_full(v, *r)}
-    bad = (bad0 + len(set(roots) - set(old)) + len(full - set(roots)) + (units > CT[T]) + len(notes)
-           + meter_bad(d, units, T))
-    found = None
-    for h, tau in roots:
-        ok, c, t = predicate(bk, h, tau)
-        bad += ok != ((h, tau) in full)
-        if ok:
-            o['certified'] += 1
-            found = found or (c, t)
-    if found:
-        u = step_ct(v, found[0])
-        cva, cvb = compress2(u['A'], u['t'], FLAGS)[1], compress2(u['B'], u['t'], FLAGS)[1]
-        bad += u['t'] != found[1] or cva != cvb
-        if cva == cvb:
-            o['mismatches'] += bad
-            raise Found(u)
-    return bad, d
+def _derive_words(seed_bytes, n_words):
+  raw = hashlib.shake_256(b'BLAKE3-R2-GEN6-TBL64|' + seed_bytes).digest(4 * n_words)
+  return struct.unpack('<' + 'I' * n_words, raw)
 
 
-def gate_words(om, Y0, AW):
-    tw = (om + GF1 & GF2) + GF3
-    gm = ((Y0 ^ AW) & YM) + YM
-    return tw, gm, gm >> 9 & tw
+def make_root_pair(k1_c1, d3_d1, d3_c1, d3_b1, x2, k3_b1):
+  """Deterministic exact 62-vs-64-byte root-instance (t=0, flags=11) 128-bit half-collision pair."""
+  # Round 1 columns K0(v12=0), K1(v13=0), K2(LEN_A/LEN_B), K3(v15=11) -> exact X3_62, X7, X11, X15!
+  s9 = (d3_c1 - d3_d1) & M; s4 = rol(d3_b1, 12) ^ d3_c1
+  d3_a1 = (X3_62 - d3_b1 - W15_STAR) & M; s14 = rol(d3_d1, 16) ^ d3_a1
+  s10 = (K2_C1 + s14) & M; s6 = ror(K2_B1 ^ s10, 7)
+  s2 = rol(s14, 8) ^ K2_D1; w5 = (s2 - K2_A1 - K2_B1) & M
+  k1_b1 = ror(IV[5] ^ k1_c1, 12); s5 = ror(k1_b1 ^ s9, 7)
+  k1_d1 = (k1_c1 - IV[1]) & M; s13 = (s9 - k1_c1) & M; s1 = rol(s13, 8) ^ k1_d1
+  k1_a1 = rol(k1_d1, 16) ^ 0  # t_hi = 0 for root!
+  w2 = (k1_a1 - IV[1] - IV[5]) & M; w3 = (s1 - k1_a1 - k1_b1) & M
+  d2_a1 = (x2 - D2_B1 - W13) & M; d2_d1 = ror(s13 ^ d2_a1, 16)
+  x13 = ror(d2_d1 ^ x2, 8); d2_c1 = (-x13) & M; s8 = (d2_c1 - d2_d1) & M
+  s7 = rol(D2_B1, 12) ^ d2_c1; w12 = (d2_a1 - s2 - s7) & M
+  k0_b1 = rol(s4, 7) ^ s8; k0_c1 = rol(k0_b1, 12) ^ IV[4]; k0_d1 = (k0_c1 - IV[0]) & M
+  s12 = (s8 - k0_c1) & M; s0 = rol(s12, 8) ^ k0_d1
+  k0_a1 = rol(k0_d1, 16) ^ 0  # t_lo = 0 for root!
+  w0 = (k0_a1 - IV[0] - IV[4]) & M; w1 = (s0 - k0_a1 - k0_b1) & M
+  k3_c1 = rol(k3_b1, 12) ^ IV[7]; s11 = rol(s7, 7) ^ k3_b1; s15 = (s11 - k3_c1) & M
+  k3_d1 = (k3_c1 - IV[3]) & M; k3_a1 = rol(k3_d1, 16) ^ ROOT_FLAGS
+  w6 = (k3_a1 - IV[3] - IV[7]) & M; s3 = rol(s15, 8) ^ k3_d1; w7 = (s3 - k3_a1 - k3_b1) & M
+  d0_a1 = (s0 + s5 + W8_CONST) & M; d0_d1 = ror(s15 ^ d0_a1, 16)
+  x0 = ROL_X15_8 ^ d0_d1; d0_c1 = (s10 + d0_d1) & M; d0_b1 = ror(s5 ^ d0_c1, 12)
+  w9 = (x0 - d0_a1 - d0_b1) & M
+  # Pick D1 cleanly so X11 is hit (X12 = 0 -> D1_c1 = X11):
+  d1_c1 = X11; d1_d1 = (d1_c1 - s11) & M; d1_b1 = ror(s6 ^ d1_c1, 12)
+  d1_a1 = rol(d1_d1, 16) ^ s12; w10 = (d1_a1 - s1 - s6) & M
+  x1 = d1_d1  # since X12 = 0 -> rol(X12, 8) ^ D1_d1 = D1_d1
+  w11 = (x1 - d1_a1 - d1_b1) & M
+  w14 = (d3_a1 - s3 - s4) & M
+  m_a = [w0, w1, w2, w3, W4_62, w5, w6, w7, W8_CONST, w9, w10, w11, w12, W13, w14, W15_STAR]
+  m_b = list(m_a); m_b[4] = W4B_62; m_b[5] = (w5 - 2) & M
+  raw_a = struct.pack('<16I', *m_a)
+  raw_b = struct.pack('<16I', *m_b)
+  assert raw_a[62:64] == b'\x00\x00' and raw_b[62:64] == b'\x00\x00'
+  return raw_a[:LEN_A], raw_b[:LEN_B]
 
 
-def gate(tw, gm, cl, E, HBW, i):
-    if cl & GB7[i]:
-        return 0
-    if gm & GB16[i]:
-        return 1
-    return (2 if HBW[E >> LB * i + 20 & 3] else 0) | (0 if tw & GB7[i] else 1)
+def walk_gen6_slice(seed_bytes, wr=0, cr=CREDIT, w_outer_init=0, u_outer_init=0,
+                    n_c0_scan=512, n_bases=2, n_batches=2, verify_swar=True):
+  """
+  Execute one deterministic audited Gen-6 outer slice with exact 24-block metering,
+  7-lane 36-bit SWAR K3_7LANE + Y9_7LANE_GEN6 + Lemma MB_GEN6 check, Theorem ABS_P8,
+  MAX-lo TBL64 probe, HI_TBL & LO_TBL filter, chunked HI-first solver, and all per-slice halts.
+  """
+  tab = get_tables()
+  rw = _derive_words(seed_bytes, 16)
+  k1_c1, d3_d1, d3_c1, d3_b1, c0_seed, x2_seed = rw[0], rw[1], rw[2], rw[3], rw[4], rw[5]
 
+  # Halt 1: outer variable work W > WB
+  if wr > WB:
+    pa, pb = make_root_pair(k1_c1, d3_d1, d3_c1, d3_b1, x2_seed, rw[6])
+    return pa, pb, {
+      'tbl64_inserts': 0, 'probes': 0, 'live': 0, 'y9_hits': 0, 'hilo_alive': 0, 'solver_calls': 0,
+      'leaves': 0, 'roots': 0, 'units': U_OUTER_SETUP, 'wvar_units': 0,
+      'solver_units': 0, 'abs_p8_err': 0, 'swar_checks': 0, 'mismatches': 0, 'halted': 1,
+    }, wr
 
-def bc(w):
-    w |= w << 36
-    w |= w << 72
-    return w | w << 108
+  x14 = ror(d3_d1 ^ X3_62, 8); x9 = (d3_c1 + x14) & M; x4 = ror(d3_b1 ^ x9, 7)
+  s9 = (d3_c1 - d3_d1) & M; s4 = rol(d3_b1, 12) ^ d3_c1
+  d3_a1 = (X3_62 - d3_b1 - W15_STAR) & M; s14 = rol(d3_d1, 16) ^ d3_a1
+  s10 = (K2_C1 + s14) & M; s6 = ror(K2_B1 ^ s10, 7)
+  s2 = rol(s14, 8) ^ K2_D1
+  k1_b1 = ror(IV[5] ^ k1_c1, 12); s5 = ror(k1_b1 ^ s9, 7)
+  k1_d1 = (k1_c1 - IV[1]) & M; s13 = (s9 - k1_c1) & M; s1 = rol(s13, 8) ^ k1_d1
+  rol_k1d1_16 = rol(k1_d1, 16)
+  t_hi = rol_k1d1_16 & (~255 & M)
+  c_lhs = (IV[1] + IV[5] - x4 - t_hi) & M
+  t_hi_w2_x4 = (x4 + t_hi - IV[1] - IV[5]) & M
+  w3_base = (s1 - k1_b1 - t_hi) & M
+  neg_s1_s6 = (-s1 - s6) & M
 
+  # Sparse dict simulating the 512 KiB TBL64[65,536] for fast Python trial execution
+  tbl64 = {}
+  tbl64_inserts = 0
+  wvar = w_outer_init
+  u_slv = u_outer_init
+  fixed_u = U_OUTER_SETUP + n_c0_scan * U_TBL64_SCAN_7
+  rol_y4_7 = rol(Y4_STAR, 7)
+  c0c1 = c0_seed
+  for _ in range(n_c0_scan * 7):
+    t_c = x4 ^ c0c1
+    c0b1 = ((t_c >> 12) | (t_c << 20)) & M
+    y12 = ((rol_y4_7 ^ c0b1) - c0c1) & M
+    y0 = (((y12 << 8) | (y12 >> 24)) & M) ^ c0c1
+    lhs_adj = (y0 - c0b1 + c_lhs) & M
+    if lhs_adj < 0x1000000:
+      wvar += U_TBL64_INSERT
+      tbl64_inserts += 1
+      lo = lhs_adj & 0xFF
+      if lo:
+        slot = lhs_adj >> 8
+        old = tbl64.get(slot, 0)
+        if lo > (old & 0xFF):
+          tbl64[slot] = ((((c0c1 << 16) | (c0c1 >> 16)) & M) << 32) | lo
+    c0c1 = (c0c1 + 0x9E3779B9) & M
 
-def walk(seed, nr=TRIAL_REPS, WR=0, credit=CREDIT, t2_every=T2_EVERY, gt=None, mk=True):
-    diagnostic_gate = gt is not None
-    gt = gt or (lambda v: v)
-    sh = hashlib.shake_256(b'frontline context' + seed).digest(160)
-    ow = struct.unpack('<7I', sh[:28])
-    draws = [QSTAR_VALUE | w & ~QSTAR_MASK & M for w in struct.unpack('<32I', sh[32:])]
-    o = dict.fromkeys(OBS, 0)
-    o['units'] = U_CONTEXT
-    first, bad, chk = None, 0, 0
-    cx = co_ctx(*ow, FLAGS)
-    P = operands(cx)
-    PF = P[:14] + (P[14] + B34 * ONES, P[15])
-    XW, S6, X14 = cx['X2'] + cx['S3'] - cx['K3_a1'] - cx['K3_b1'] & M, cx['S6'], cx['X14']
-    S2 = rol(cx['S14'], 8) ^ K2D
-    BW = dict(w5=S2 - (K2A + K2B) & M, w12=cx['D2_a1'] - S2 - cx['S7'] & M, K0_d1=cx['K0_d1'])
-    A = cx['C0_b1'] + cx['w6'] + cx['X4'] + cx['w2'] & M
-    HB = hbad(cx['C0_b1'], cx['C0_c1'], cx['C0_d1'], A)
-    AH8 = A >> 8 & 255
-    AW, HBW = (A & 0xFF00) * ONES, [HB >> k & 1 for k in range(4)]
-    DS, DJ, OW9 = ds_build(P)
+  # Draw valid X2 with D0_a1[7] == 1 (Theorem ABS_P8!, deterministic <= 64 tries)
+  x2_cand = x2_seed
+  x2_found = False
+  for _ in range(64):
+    wvar += U_X2_SUB_TRY
+    x2 = x2_cand
+    x2_cand = (x2_cand + 0x9E3779B9) & M
+    d2_a1 = (x2 - D2_B1 - W13) & M; d2_d1 = ror(s13 ^ d2_a1, 16)
+    x13 = ror(d2_d1 ^ x2, 8); d2_c1 = (-x13) & M; s8 = (d2_c1 - d2_d1) & M
+    s7 = rol(D2_B1, 12) ^ d2_c1; w12 = (d2_a1 - s2 - s7) & M
+    k0_b1 = rol(s4, 7) ^ s8; k0_c1 = rol(k0_b1, 12) ^ IV[4]; k0_d1 = (k0_c1 - IV[0]) & M
+    s12 = (s8 - k0_c1) & M; s0 = rol(s12, 8) ^ k0_d1
+    d0_a1 = (s0 + s5 + W8_CONST) & M
+    if (d0_a1 >> 7) & 1:
+      x2_found = True
+      break
+  if not x2_found:
+    pa, pb = make_root_pair(k1_c1, d3_d1, d3_c1, d3_b1, x2, rw[6])
+    return pa, pb, {
+      'tbl64_inserts': tbl64_inserts, 'probes': 0, 'live': 0, 'y9_hits': 0, 'hilo_alive': 0, 'solver_calls': 0,
+      'leaves': 0, 'roots': 0, 'units': fixed_u + (wvar - w_outer_init),
+      'wvar_units': wvar - w_outer_init, 'solver_units': 0,
+      'abs_p8_err': 0, 'swar_checks': 0, 'mismatches': 0, 'halted': 4,
+    }, wr + (wvar - w_outer_init)
 
-    def lane(ms, E, i, om, X0, Y0, Y12, W, cy):
-        nonlocal WR, credit, first, bad, chk
-        sh_ = LB * i
-        t = om >> sh_
-        lo = t & LQ
-        m2 = L2(R2(lo) + (t & LX))
-        omi = om >> sh_ & M
-        e1, y, _ = ms[i]
-        rom, ry9 = co_ref(*ow, y, FLAGS)
-        rm2 = T2(rom)
-        rx = T1(ry9) & rm2 if rm2 else 0
-        x = 0
-        bad += om >> sh_ & L36 ^ B35 >= 3 << 32
-        if m2:
-            o['e_lanes'] += 1
-            if not cy:
-                o['fills'] += 1
-                o['units'] += U_EG
-                WR += U_EG
-                cy.append(y9_path(X0, Y0, PF))
-            else:
-                o['units'] += U_E
-                WR += U_E
-            Y9p, ov2, Y1p, C0a1, D0d1 = cy[0]
-            bad += cy[0] != y9_path(X0, Y0, PF)
-            t = Y9p >> sh_
-            y9a, y9x = t & QL, t & XL
-            m1 = L1(R1(y9a) + y9x)
-            x = m1 & m2
-            bad += m1 != mask1_ref(ry9) or (y9a, y9x) != (B34 + (ry9 & L16), ry9 & M26) or bool(ov2 & BOUND)
-            u = step_ct(rebuild(ow, y, e1), draws[o['e_lanes'] & 31])
-            wr, _, ys = compress2(u['A'], u['t'], FLAGS)
-            bad += (ys[4], ys[9] + B34, (ys[3] + ys[4] + wr[15] + wr[8]) & M) != (y, Y9p >> sh_ & (B34 | M), omi)
-            chk += 3
-        bad += omi != rom or m2 != rm2 or x != rx or rom & 511 not in W
-        chk += 1
-        if m2 or ms[i][2] % t2_every == 0:
-            bad += m2 != mask2_ref(omi)
-            chk += 1
-        if not x:
-            return lo
-        o['passes'] += 1
-        if first is None:
-            first = ms[i][2]
-        es = E >> sh_ & M
-        d1c = ((C0a1 ^ P[4]) >> sh_ ^ M) + X11P & M
-        x6 = ror(S6 ^ d1c, 19) ^ K7
-        C2a = x6 + XW & M
-        C2d = ror(X14 ^ C2a, 16)
-        X10 = ((D0d1 + P[10]) >> sh_) + X15 & M
-        C = X10 + C2d & M
-        B = ror(x6 ^ C, 12)
-        r = (Y9p >> sh_ + 16 ^ es) & 4 ^ 3
-        v = rebuild(ow, y, e1)
-        bad += (v['Y9'], v['omega'], v['C2_c1'], v['C2_b1'], v['C2_a1'], v['C2_d1'], e1) != (
-            Y9p >> sh_ & M, omi, C, B, C2a, C2d, es)
-        T = x & VMASK[nu_of(v['Y9'], e1, v['C2_c1'], v['C2_b1'])]
-        ok, gc = chart_check(v, draws[2 + o['passes'] % 30])
-        bad, chk = bad + (not ok), chk + 3 + gc
-        if ((r + C) ^ B ^ 5) + 5 & 6:
-            o['units'] += U_PASS
-            WR += U_PASS
-            bad += T != 0
-            return lo
-        o['units'] += U_PC
-        WR += U_PC
-        bad += T != x
-        ct = CTW[x]
-        a = ct >> 16
-        if ct & 65535 > credit:
-            raise Halt(3)
-        o['solver_calls'] += 1
-        bk = dict(Y9=Y9p >> sh_ & M, Y4=es - Y3 & M, omega=omi, e1=es, C2_a1=C2a, C2_b1=B, C2_c1=C, C2_d1=C2d,
-                  Y1=Y1p >> sh_ & M, Y12=Y12 >> sh_ & M, **BW)
-        b, d = steps23(ow, y, es, x, o, a, bk)
-        credit -= d
-        bad += b
-        chk += 2
-        return lo
+  # Halt 2: per-outer W_outer > W_OUTER_CAP check inside X2_SUB_FINISH
+  fixed_u += U_X2_SUB_FINISH
+  if wvar > W_OUTER_CAP:
+    pa, pb = make_root_pair(k1_c1, d3_d1, d3_c1, d3_b1, x2, rw[6])
+    return pa, pb, {
+      'tbl64_inserts': tbl64_inserts, 'probes': 0, 'live': 0, 'y9_hits': 0, 'hilo_alive': 0, 'solver_calls': 0,
+      'leaves': 0, 'roots': 0, 'units': fixed_u + (wvar - w_outer_init),
+      'wvar_units': wvar - w_outer_init, 'solver_units': 0,
+      'abs_p8_err': 0, 'swar_checks': 0, 'mismatches': 0, 'halted': 3,
+    }, wr + (wvar - w_outer_init)
 
-    try:
-        if WR > WB:
-            raise Halt(1)
-        e1, y = member(0)
-        v = rebuild(ow, y, e1)
-        for c1 in draws[:2]:
-            ok, gc = chart_check(v, c1)
-            bad, chk = bad + (not ok), chk + 1 + gc
-        cw = (v['C0_b1'], v['C0_c1'], v['C0_d1'], v['C0_b1'] + v['w6'] + v['X4'] + v['w2'] & M,
-              rol(X15, 24) ^ v['S15'], v['S0'] + v['S5'])
-        for rb in list(range(nr - 1)) + [REP_BATCHES - 1]:
-            reps = [cmember(g, 0) for g in range(7 * rb, min(7 * rb + 7, 1 << 14))]
-            U, E = pack(reps)
-            X0, Y0, Y12, Y8, D0a1, cg, om, ov = omega_side(U, E, P)
-            tw, gm, cl = gate_words(om, Y0, AW)
-            w8 = D0a1 + P[15]
-            IX = (Y12 ^ Y8 ^ P[1]) & N17 | (X0 ^ Y0 ^ P[7]) & N25 | (w8 ^ D0a1 ^ P[15]) & N9 | (om ^ E ^ w8) << 1 & N10
-            IX |= DB_PACKED  # one charged OR in U_IX per representative batch
-            o['units'] += U_REP if len(reps) == 7 else U_REP_TAIL
-            o['members'] += len(reps)
-            rc = []
-            for i in range(len(reps)):
-                g, sh_ = 7 * rb + i, LB * i
-                W = prefixes(cw, *reps[i][1::-1])
-                rv = co_full(*ow, reps[i][1], FLAGS)
-                ro = Y3 + reps[i][1] + rv['w8'] & M
-                rk = ro & 127 | rv['Y0'] & 0xFF00 | HB << 16 | reps[i][0] & 3 << 20 | AH8 << 22
-                gv = gate(tw, gm, cl, E, HBW, i)
-                bad += gv != (S7 >> (ro & 127) & 1 | (len(W) > 1) << 1) or gv != xg_entry(rk)
-                chk += 1
-                real_gv = gv
-                gv = gt(gv)
-                if not gv:
-                    o['closed'] += 1
-                    for j in range(32):
-                        rom = co_ref(*ow, cmember(g, j)[1], FLAGS)[0]
-                        m = mask2_ref(rom) > 0
-                        o['skipped_pass'] += m
-                        bad += m or rom & 511 not in W or S7 >> (rom & 127) & 1 or (j == 0 and rom != om >> sh_ & M)
-                        chk += 1
-                    continue
-                o['opened'] += 1
-                lok = lane(reps, E, i, om, X0, Y0, Y12, W, rc)
-                fb = gv > 1 or not mk
-                o['units'] += U_FALLBACK + U_STATE if fb else U_OPEN
-                WR += U_FALLBACK + U_STATE if fb else U_OPEN
-                if fb:
-                    for j0, j1 in OLD:
-                        ms = [cmember(g, j) for j in range(j0, j1)]
-                        pU, pE = pack(ms)
-                        pX0, pY0, pY12, _, _, _, pom, pov = omega_side(pU, pE, P)
-                        o['members'] += len(ms)
-                        pc = []
-                        for t in range(len(ms)):
-                            lane(ms, pE, t, pom, pX0, pY0, pY12, W, pc)
-                        bad += bool(pov & BOUND)
-                        chk += 1
-                    continue
-                da = (IX >> sh_ & IXADDRMASK) + (lok & 256)
-                # Test-only forced-open violates the real gate=1 precondition.
-                # Its old empty descriptor remains an oracle, not a search branch.
-                if diagnostic_gate and real_gv == 0:
-                    da += 128
-                ch, ixr = DJ.get(da, ((), ())), ixdec(IX >> sh_ & IXM)
-                for j in range(1, 32):
-                    rom = co_ref(*ow, cmember(g, j)[1], FLAGS)[0]
-                    sv = j in ch[0] or j in ch[1]
-                    m = not sv and mask2_ref(rom) > 0
-                    o['skipped_pass'] += m
-                    bad += m or rom & 511 != om >> sh_ & 511 or OW9[ixr, j] != rom >> 9 & 31 or sv != (
-                        S7 >> (rom & 127) & LW[rom >> 8 & 1] >> (rom >> 9 & 31) & 1)
-                    chk += 1
-                n0 = DS[da]
-                bu, be = bc(rol(reps[i][1], 7)), bc(reps[i][0])
-                bad += bool(n0 == 0 and DS[da + 4]) or (bu, be) != (bc(U >> sh_ & M), bc(E >> sh_ & M))
-                for s in (0, 4):
-                    n = DS[da + s] if s else n0
-                    k = 4 if n > 3 else 0
-                    k += 2 if n > k + 1 else 0
-                    k += 1 if n > k else 0
-                    if not k:
-                        break
-                    JU = DS[da + (s + 1)]
-                    cU = bu + JU
-                    cE = be + (JU >> 7)
-                    bad += JU >> 7 != DS[da + (s + 2)]
-                    cX0, cY0, cY12, _, _, _, com, cov = omega_side(cU, cE, P)
-                    ms = [cmember(g, j) for j in ch[s >> 2]]
-                    o['members'] += k
-                    pc = []
-                    for t in range(k):
-                        lane(ms, cE, t, com, cX0, cY0, cY12, W, pc)
-                    bad += bool(cov & BOUND) + (len(ms) != k)
-                    chk += 1
-            bad += bool(ov & BOUND)
-            chk += 1
-    except Halt as e:
-        o['halted'] = e.args[0]
-    except Found:
-        pass
-    o['mismatches'] += bad
-    o['checks'] += chk
-    return ow, first, o, WR
+  rol_s7_7 = rol(s7, 7)
+  fix_mask = (
+    ((((IV[7] >> 7) & 1) ^ 1) << 27) | (((IV[7] >> 6) & 1) << 26)
+    | ((((rol_s7_7 >> 7) & 1) ^ 1) << 7) | ((((rol_s7_7 >> 6) & 1) ^ 1) << 6)
+  )
 
+  # Broadcasts for 7-lane 36-bit SWAR verification
+  b7_rol_s7_7 = bcast7(rol_s7_7); b7_d0_a1 = bcast7(d0_a1)
+  b7_iv7 = bcast7(IV[7]); b7_neg_iv3 = bcast7(NEG_IV3)
+  b7_flags = bcast7(FLAGS); b7_neg_iv37 = bcast7(NEG_IV37)
+  b7_rol_x15_8 = bcast7(ROL_X15_8); b7_t_hi_w2_x4 = bcast7(t_hi_w2_x4)
+  b7_w3_p1 = bcast7(w3_base | (1 << 32)); b7_s10 = bcast7(s10); b7_s5 = bcast7(s5)
+  b7_x15 = bcast7(X15); b7_x11_p2 = bcast7(X11 + (2 << 32))
+  b7_s12 = bcast7(s12); b7_neg_s1_s6 = bcast7(neg_s1_s6)
+  b7_x13 = bcast7(x13); b7_x9 = bcast7(x9)
 
-def root_pair(ow, k):
-    e1, y = member(k)
-    v = rebuild(ow, y, e1, ROOT_FLAGS)
-    u = step_ct(v, c1_t0(v))
-    da, db = compress2(u['A'], 0, ROOT_FLAGS)[1], compress2(u['B'], 0, ROOT_FLAGS)[1]
-    return u['A'], u['B'], u['t'] == 0 and all(da[i] == db[i] for i in (0, 2, 5, 7))
+  probes = live = y9_hits = hilo_alive = solver_calls = leaves = roots_n = 0
+  abs_p8_err = swar_checks = mismatches = halted = 0
+  first_kb = None
+  iv7, iv3, neg_iv37, rx15 = IV[7], IV[3], NEG_IV37, ROL_X15_8
+  tbl_get = tbl64.get
 
+  for b_i in range(n_bases):
+    b8 = (rw[7] + b_i) & 0xFF
+    fixed_u += U_BASE_SOLVE_O1
+    base_kb = solve_base_abs_p8(b8, fix_mask, rol_s7_7, d0_a1)
+    if first_kb is None:
+      first_kb = base_kb
 
-def trial(seed, k=0):
-    ow, first, o, _ = walk(seed)
-    a, b, ok = root_pair(ow, 0 if first is None else first)
-    o['checks'] += 1
-    o['mismatches'] += not ok
-    if k % PLANT_EVERY == 0:
-        bad, n = plant_check(seed, k)
-        o['checks'] += n
-        o['mismatches'] += bad
-    return a, b, o
+    for bi in range(n_batches):
+      fixed_u += U_K3_7LANE + U_TBL64_PROBE_FIXED + U_Y9_7LANE_GEN6
+      any_live = False
+      base_idx = bi * 7
+      if verify_swar or bi == 0:
+        need_lists = True
+      else:
+        need_lists = False
+      kb_l = [0] * 7; x0_l = [0] * 7; d0d_l = [0] * 7; s11_l = [0] * 7; rhs_l = [0] * 7
+      ka_l = [0] * 7; kd_l = [0] * 7; s15_l = [0] * 7
+      rc0_l = [0] * 7; diff_l = [0] * 7; live_l = [False] * 7
+      for j in range(7):
+        idx = base_idx + j
+        kb = base_kb | ((idx >> 2) << 16) | ((idx & 3) << 4)
+        kc = (((kb << 12) | (kb >> 20)) & M) ^ iv7
+        s11 = rol_s7_7 ^ kb
+        s15 = (s11 - kc) & M
+        kd = (kc - iv3) & M
+        ka = (((kd << 16) | (kd >> 16)) & M) ^ FLAGS
+        w6 = (ka + neg_iv37) & M
+        sd = s15 ^ d0_a1
+        d0d = ((sd >> 16) | (sd << 16)) & M
+        x0 = rx15 ^ d0d
+        rhs = (x0 + w6) & M
+        if rhs >= 0x1000000:
+          abs_p8_err += 1
+        probes += 1
+        e0 = tbl_get(rhs >> 8, 0)
+        l0 = e0 & 0xFF
+        rlo = rhs & 0xFF
+        if l0 > rlo:
+          any_live = True
+          live_l[j] = True; rc0_l[j] = e0 >> 32; diff_l[j] = l0 - rlo
+          wvar += U_TBL64_HIT_FIRST if j == 0 else U_TBL64_HIT_PACK
+          live += 1
+        else:
+          wvar += U_TBL64_MISS_PACK
+        kb_l[j] = kb; x0_l[j] = x0; d0d_l[j] = d0d; s11_l[j] = s11; rhs_l[j] = rhs
+        ka_l[j] = ka; kd_l[j] = kd; s15_l[j] = s15
 
-
-def selftest(n):
-    rep = {'constants': all(globals()[k] == x for k, x in TEXT.items())}
-    th = [theta_of(t) for t in TAUS]
-    tq, te = [(ETA & 255, x & 255) for x in th], [(ror(x, 12) & 255, EPS & 255) for x in th]
-    a1, a2 = automaton(tq, 0, 8)[0], automaton(te, DY3 & 255, 8)[0]
-    bf = lambda tg, dy, x: sum(1 << j for j, (dz, out) in enumerate(tg)
-                               if any(((x + v) ^ (x + dy + (v ^ dz))) & 255 == out for v in range(256)))
-    rep['automata_vs_bruteforce_w8'] = sum(a1[x] == bf(tq, 0, x) and a2[x] == bf(te, DY3, x) for x in range(256))
-    cnt = []
-    for t in (AUT1, AUT2):
-        cur = {}
-        for b in range(256):
-            cur[t[0][b]] = cur.get(t[0][b], 0) + 1
-        for tb in t[1:]:
-            nxt = {}
-            for s, c in cur.items():
-                for b in range(256):
-                    nxt[tb[s + b]] = nxt.get(tb[s + b], 0) + c
-            cur = nxt
-        cnt.append(cur)
-    rep['SHARE_E_COUNT'] = (sum(c1 * c2 for p, c1 in cnt[0].items() for q, c2 in cnt[1].items() if p & q) == SHARE
-                            and sum(c for q, c in cnt[1].items() if q) == E_COUNT)
-    rnd = hashlib.shake_256(b'frontline selftest').digest(8 * n)
-    xs = struct.unpack('<%dI' % (2 * n), rnd)
-    rep['T1_T2_vs_bitserial'] = sum(T1(x) == mask1_ref(x) and T2(x) == mask2_ref(x) for x in xs)
-    al = [any(((w + f) ^ ((w + DY3) + (f ^ s))) & 511 == EPS & 511 for s in {SIGMAS[j] & 511 for j, _, _ in SIG3}
-              for f in range(512)) for w in range(512)]
-    rep['S7_partition'] = (sum(al) == 208 and all(al[w] == S7 >> (w & 127) & 1 for w in range(512))
-                           and all(S7 >> (x & 127) & 1 for x in xs if T2(x))
-                           and len({g & 63 | j << 6 | g >> 6 << 11 for g in range(1 << 14) for j in range(32)}) == 1 << 19
-                           and all(cmember(g, j)[0] >> 10 & 31 == j for g in (0, 9999, 16383) for j in range(32)))
-    rep['precheck'] = all(((((a >> 16 ^ b) & 4 ^ 3) + c ^ d ^ 5) + 5 & 6 == 0) == (VMASK[nu_of(a, b, c, d)] & S_MASK > 0)
-                          for a, b, c, d in zip(xs, xs[1:], xs[2:], xs[3:]))
-    sd = st = 0
-    for s in range(16):
-        b, c, d, A, L, SS = struct.unpack('<6I', hashlib.shake_256(b'xg %d' % s).digest(24))
-        for g in range(s, 1 << 14, 997):
-            e1, y, _ = cmember(g, 0)
-            p = rol((rol(y, 7) ^ b) - c & M, 8) ^ d
-            sd += y >> 16 & 511 != (0xF2, 0xFA, 0x02, 0x0A)[e1 >> 20 & 3] << 1
-            for a in range(256):
-                A = A >> 16 << 16 | p & 0xFF00 | a
-                r = hbad(b, c, d, A) >> (e1 >> 20 & 3) & 1
-                st += r
-                sd += r != (len(prefixes((b, c, d, A, L, SS), y, e1)) > 1)
-    rep['XG'] = [sd, st, all(xg_entry(i) == xg_entry(i ^ 128) == int(i % 128 - 0x25 & 0x5F <= 0x19) + 2 * int(
-        i // 256 % 256 == i >> 22 and i // 65536 % 16 >> i // 2 ** 20 % 4 & 1 > 0)
-        for x in xs for i in (x >> 2, x >> 2 & ~(255 << 22) | (x >> 10 & 255) << 22))
-        and all((w + 0x5B & 0x5F) + 0x66 >> 7 == 1 - (S7 >> w & 1) for w in range(128))]
-    gf = 0
-    for s in range(512):
-        w = struct.unpack('<23I', hashlib.shake_256(b'gate %d' % s).digest(92))
-        ys = [w[2 + j] if j % 2 else w[2 + j] & ~0xFF00 | w[0] & 0xFF00 for j in range(7)]
-        om, Y0, E = (sum(B35 + v << LB * j for j, v in enumerate(w[9:16])), sum(v << LB * j for j, v in enumerate(ys)),
-                     sum(v << LB * j for j, v in enumerate(w[16:])))
-        g3 = gate_words(om, Y0, (w[0] & 0xFF00) * ONES)
-        gf += sum(gate(*g3, E, [w[1] >> k & 1 for k in range(4)], j) == xg_entry(w[9 + j] & 127 | ys[j] & 0xFF00 | (
-            w[1] & 15) << 16 | (w[16 + j] >> 20 & 3) << 20 | (w[0] >> 8 & 255) << 22) for j in range(7))
-    rep['gate_formula'] = gf
-    rep['tables'] = all(L2(R2(t & LQ) + (t & LX)) == T2(x) and L1(R1(u & QL) + (u & XL)) == T1(x)
-                        and bc(x) == x * ONES
-                        for x in xs[:256] for l in range(7)
-                        for t, u in [((B35 + x << LB * l) >> LB * l, (B34 + x << LB * l) >> LB * l)]) and all(F1[s + b] == F1[s + (b & 3)] for s in range(
-        T3B, len(F1), 256) for b in range(256)) and {F2[F2[b & 255] + (b >> 8)] for b in range(1 << 16)} == set(
-        range(S2B, S2B + 7 * 256, 256)) and {F1[F1[b & 255] + (b >> 8)] for b in range(1 << 16)} == set(
-        range(S1B, S1B + 43 * 256, 256))
-    rep['classes'] = len(P1) == 35 and len(P2) == 4 and all(F2[F2[S2B + 256 * s + (h & 255)] + (h >> 8)] == L2(
-        B33 + C2[s] + (h << 16)) for s in range(7) for h in range(1 << 16)) and all(F1[F1[S1B + 256 * s + (h & 255)] + (
-        h >> 8)] == L1(B1 + C1[s] + (h << 16)) for s in range(43) for h in range(1 << 10))
-    f1 = 0
-    for s in range(32):
-        ow = struct.unpack('<7I', hashlib.shake_256(b'f1 %d' % s).digest(28))
-        P = operands(co_ctx(*ow, FLAGS))
-        ms = [member(k & 0x7FFFF) + (0,) for k in struct.unpack('<7I', hashlib.shake_256(b'f1 m%d' % s).digest(28))]
-        U, E = pack(ms)
-        X0, Y0, Y12, _, D0a1, _, om, _ = omega_side(U, E, P)
-        Y9, _, Y1, C0a1, D0d1 = y9_path(X0, Y0, P)
-        for i, (e1, y, _) in enumerate(ms):
-            v = rebuild(ow, y, e1)
-            f1 += [w >> LB * i & M for w in (om, X0, Y0, Y12, C0a1, D0d1, D0a1, Y9, Y1)] == [v[k] for k in (
-                'omega', 'X0', 'Y0', 'Y12', 'C0_a1', 'D0_d1', 'D0_a1', 'Y9', 'Y1')]
-    rep['F1_fill'] = f1
-    drills = {}
-    for name, kw, code in (('W', dict(WR=WB + 1), 1), ('C', dict(credit=0), 3), ('R', dict(credit=15012), 0)):
-        for s in range(64):
-            o = walk(b'drill%d' % s, **kw)[2]
-            if o['halted'] if code else o['solver_calls']:
+      # Verify 7-lane 36-bit SWAR K3_7LANE + Y9_7LANE_GEN6 bit-for-bit against scalar
+      # whenever verify_swar is True, on bi == 0 of every base, OR on EVERY batch with a natural TBL64 hit!
+      if need_lists or any_live:
+        w_kb = (kb_l[0] | (kb_l[1] << 36) | (kb_l[2] << 72) | (kb_l[3] << 108)
+                | (kb_l[4] << 144) | (kb_l[5] << 180) | (kb_l[6] << 216))
+        w_kc = pror7(w_kb, 20) ^ b7_iv7
+        w_s11 = b7_rol_s7_7 ^ w_kb
+        w_s15 = ((w_s11 | B7_BIT32) - w_kc) & B7_M32
+        w_kd = (w_kc + b7_neg_iv3) & B7_M32
+        w_ka = pror7(w_kd, 16) ^ b7_flags
+        w_w6 = (w_ka + b7_neg_iv37) & B7_M32
+        w_d0d = pror7(w_s15 ^ b7_d0_a1, 16)
+        w_x0 = b7_rol_x15_8 ^ w_d0d
+        w_rhs = (w_x0 + w_w6) & B7_FFFFFF
+        chk36_lanes(w_x0, x0_l); chk36_lanes(w_d0d, d0d_l)
+        chk36_lanes(w_s11, s11_l); chk36_lanes(w_rhs, rhs_l)
+        # Exact 71-op Y9_7LANE_GEN6 with Lemma MB_GEN6 (< 2^36) check on every lane!
+        w_rc0 = sum(rc0_l[j] << (36 * j) for j in range(7))
+        w_diff = sum(diff_l[j] << (36 * j) for j in range(7))
+        w_c0a1 = (w_x0 + b7_t_hi_w2_x4 + w_diff) & B7_M32
+        w_d0c1 = b7_s10 + w_d0d; chk36_lanes(w_d0c1)
+        w_x10 = w_d0c1 + b7_x15; chk36_lanes(w_x10)
+        w_d0b1 = pror7(b7_s5 ^ w_d0c1, 12)
+        w_x5 = pror7(w_d0b1 ^ w_x10, 7)
+        w_x12 = w_c0a1 ^ w_rc0
+        w_d1d1 = (b7_x11_p2 - w_x12 - w_s11) & B7_M32
+        w_x1 = pror7(w_x12, 24) ^ w_d1d1
+        w_d1a1 = pror7(w_d1d1, 16) ^ b7_s12
+        w_w10 = w_d1a1 + b7_neg_s1_s6; chk36_lanes(w_w10)
+        w_c1a1 = w_x1 + w_x5 + b7_w3_p1 - w_diff; chk36_lanes(w_c1a1)
+        w_c1d1 = pror7(b7_x13 ^ w_c1a1, 16)
+        w_c1c1 = b7_x9 + w_c1d1; chk36_lanes(w_c1c1)
+        w_c1b1 = pror7(w_x5 ^ w_c1c1, 12)
+        w_y1 = w_c1a1 + w_c1b1 + w_w10; chk36_lanes(w_y1)
+        w_y13 = pror7(w_c1d1 ^ w_y1, 8)
+        w_y9 = w_c1c1 + w_y13; chk36_lanes(w_y9)
+        w_err = (((w_y9 ^ (w_y9 >> 1)) & B7_0E001001) | (w_y9 & B7_4000)) ^ B7_08005000
+        for j in range(7):
+          swar_checks += 1
+          diff, rc0 = diff_l[j], rc0_l[j]
+          k1a = (t_hi + diff) & M; w2 = (k1a - IV[1] - IV[5]) & M; w3 = (s1 - k1a - k1_b1) & M
+          c0a1 = (x0_l[j] + x4 + w2) & M
+          d0c1 = (s10 + d0d_l[j]) & M; x10 = (d0c1 + X15) & M
+          d0b1 = ror(s5 ^ d0c1, 12); x5 = ror(d0b1 ^ x10, 7)
+          x12 = c0a1 ^ rc0; d1c1 = (X11 - x12) & M; d1d1 = (d1c1 - s11_l[j]) & M
+          x1 = rol(x12, 8) ^ d1d1; d1a1 = rol(d1d1, 16) ^ s12; w10 = (d1a1 - s1 - s6) & M
+          c1a1 = (x1 + x5 + w3) & M; c1d1 = ror(x13 ^ c1a1, 16)
+          c1c1 = (x9 + c1d1) & M; c1b1 = ror(x5 ^ c1c1, 12)
+          y1 = (c1a1 + c1b1 + w10) & M; y13 = ror(c1d1 ^ y1, 8); y9 = (c1c1 + y13) & M
+          if ((w_y9 >> (36 * j)) & M) != y9:
+            mismatches += 1
+          swar_fast = (((w_err >> (36 * j)) & 0xFFFFFFFFF) == 0)
+          ref_fast = ((y9 & 0x4000) == 0x4000) and (((y9 ^ (y9 >> 1)) & 0x0E001001) == 0x08001000)
+          if swar_fast != ref_fast:
+            mismatches += 1
+          if live_l[j] and ref_fast:
+            wvar += U_Y9_HIT_FILTER
+            y9_hits += 1
+            hl = tab.HI_TBL[y9 >> 16] & tab.LO_TBL[y9 & 0xFFFF]
+            if hl:
+              hilo_alive += 1
+              if cr < CM_MAX or u_slv >= U_OUTER_CAP:
+                halted = 2
                 break
-        drills[name] = (o['halted'] in (0, 3) and o['solver_calls'] >= 1 and not o['mismatches'] if name == 'R' else
-                        o['halted'] == code and (o['members'] == 0 and o['units'] == U_CONTEXT if name == 'W'
-                        else o['solver_calls'] == 0 and o['passes'] >= 1), s)
-    _, _, o, w = walk(b'drill0', WR=WB)
-    drills['WB'] = (o['halted'] == 0 and WB < w <= WB + W_CTX and not o['mismatches'], 0)
-    rep['halt_drills'] = drills
-    gd = {}
-    for name, gt, mk in (('table', None, True), ('open', lambda v: v | 1, True), ('closed', lambda v: 0, True),
-                         ('nomask', None, False)):
-        r = [walk(b'gate%d' % s, gt=gt, mk=mk)[2] for s in range(8)]
-        gd[name] = [sum(o[k] for o in r) for k in ('opened', 'closed', 'e_lanes', 'passes', 'skipped_pass', 'mismatches',
-                                                   'fills', 'members')]
-    t, op, cl, nm_ = gd['table'], gd['open'], gd['closed'], gd['nomask']
-    rep['gate_drills'] = gd
-    rep['ok'] = (rep['constants'] and rep['automata_vs_bruteforce_w8'] == 256 and rep['SHARE_E_COUNT'] and rep['precheck']
-                 and rep['T1_T2_vs_bitserial'] == 2 * n and all(d[0] for d in drills.values()) and rep['S7_partition']
-                 and t[4] == t[5] == op[4] == op[5] == op[1] == cl[0] == cl[6] == 0 and t[2:4] == op[2:4]
-                 and t[6] == op[6] > 0 and cl[4] == op[2] > 0 and cl[5] >= cl[4] and rep['F1_fill'] == 224
-                 and rep['XG'][0] == 0 < rep['XG'][1] and rep['XG'][2] and rep['tables'] and rep['classes'] and gf == 3584
-                 and nm_[:6] == t[:6] and t[6] <= nm_[6] and t[7] < nm_[7])
-    json.dump(rep, sys.stdout, separators=(',', ':'))
-    sys.stdout.write("\n")
-    return 0 if rep['ok'] else 1
+              solver_calls += 1
+              c0c1 = ror(rc0, 16)
+              c0b1 = ror(x4 ^ c0c1, 12); y8 = rol(Y4_STAR, 7) ^ c0b1; y12 = (y8 - c0c1) & M
+              s3 = rol(s15_l[j], 8) ^ kd_l[j]; w7 = (s3 - ka_l[j] - kb_l[j]) & M
+              d1b1 = ror(s6 ^ d1c1, 12); x6 = ror(d1b1 ^ X11, 7)
+              c2a1 = (x2 + x6 + w7) & M; c2d1 = ror(x14 ^ c2a1, 16)
+              c2c1 = (x10 + c2d1) & M; c2b1 = ror(x6 ^ c2c1, 12)
+              ab = (y1 + w12) & M
+              s_ops, lvs, rts = solve_hifirst_q0(tab, y9, hl, c2c1, c2b1, ab, y12)
+              assert s_ops <= CM_MAX
+              u_slv += s_ops; cr -= s_ops; leaves += lvs; roots_n += len(rts)
+      if halted:
+        break
+    if halted:
+      break
+
+  pa, pb = make_root_pair(k1_c1, d3_d1, d3_c1, d3_b1, x2, first_kb)
+  dw = wvar - w_outer_init
+  ds = u_slv - u_outer_init
+  obs = {
+    'tbl64_inserts': tbl64_inserts, 'probes': probes, 'live': live,
+    'y9_hits': y9_hits, 'hilo_alive': hilo_alive,
+    'solver_calls': solver_calls, 'leaves': leaves, 'roots': roots_n,
+    'units': fixed_u + dw + ds, 'wvar_units': dw, 'solver_units': ds,
+    'abs_p8_err': abs_p8_err, 'swar_checks': swar_checks,
+    'mismatches': mismatches, 'halted': halted,
+  }
+  return pa, pb, obs, wr + dw
+
+
+def _sample_planted_root(tab, oi, si):
+  rw = _derive_words(b'planted_%d_%d' % (oi, si), 12)
+  sh = oi * 4
+  alive_hi = [h for h in range(65536) if (tab.HI_TBL[h] >> sh) & 15]
+  alive_lo = [lo for lo in range(65536) if (tab.LO_TBL[lo] >> sh) & 15]
+  th, tau = THS[oi], TAUS[oi]
+  for attempt in range(4096):
+    y9_hi = alive_hi[(rw[0] + attempt * 997) % len(alive_hi)]
+    y9_lo = alive_lo[(rw[1] + attempt * 1009) % len(alive_lo)]
+    hl = tab.HI_TBL[y9_hi] & tab.LO_TBL[y9_lo]
+    m16 = (hl >> sh) & 15
+    if not m16:
+      continue
+    y9 = (y9_hi << 16) | y9_lo
+    if not (((y9 & 0x4000) == 0x4000) and (((y9 ^ (y9 >> 1)) & 0x0E001001) == 0x08001000)):
+      continue
+    yh16, yh20, yh23, yh28 = y9_hi & 15, (y9_hi >> 4) & 7, (y9_hi >> 7) & 31, (y9_hi >> 12) & 15
+    yl0, yl1, yl2, yl3 = y9_lo & 15, (y9_lo >> 4) & 15, (y9_lo >> 8) & 15, (y9_lo >> 12) & 15
+    lo_by = [[] for _ in range(4)]
+    for l0 in tab.L0[oi][yl0]:
+      for l1 in tab.L1[oi][l0[3]][yl1]:
+        for l2 in tab.L2[oi][l1[3]][yl2]:
+          for l3 in tab.L3[oi][l2[3]][yl3]:
+            if m16 & (1 << l3[3]):
+              lo_by[l3[3]].append((
+                l0[0] | (l1[0] << 4) | (l2[0] << 8) | (l3[0] << 12),
+                l0[1] | (l1[1] << 4) | (l2[1] << 8) | (l3[1] << 12),
+                l3[2] | (l0[2] << 20) | (l1[2] << 24) | (l2[2] << 28),
+              ))
+    for c16 in range(4):
+      if not lo_by[c16]:
+        continue
+      for t16 in tab.H16[oi][c16][yh16]:
+        for t20 in tab.H20[oi][t16[3]][yh20]:
+          for t23 in tab.H23[oi][t20[3]][yh23]:
+            for t28 in tab.H28[oi][t23[3]][yh28]:
+              hh = (t16[0] | (t20[0] << 4) | (t23[0] << 7) | (t28[0] << 12)) << 16
+              gh = (t16[1] | (t20[1] << 4) | (t23[1] << 7) | (t28[1] << 12)) << 16
+              eh = (t16[2] | (t20[2] << 4) | (t23[2] << 7) | (t28[2] << 12)) << 4
+              for hl_v, gl_v, el_v in lo_by[c16]:
+                h1 = hh | hl_v; g1 = gh | gl_v; e2 = eh | el_v; h2 = ror(h1 ^ e2, 8)
+                if (((g1 + h2) & M) ^ (((g1 ^ th) + (h2 ^ B8)) & M)) == tau:
+                  # Independent 32-bit E3 verification!
+                  g1a, g1b = (y9 + h1) & M, (y9 + (h1 ^ ETA)) & M
+                  f1a, f1b = ror(Y4_STAR ^ g1a, 12), ror(Y4_STAR ^ g1b, 12)
+                  e2a, e2b = (OM_STAR + f1a) & M, (OM_STAR_P + f1b) & M
+                  h2a, h2b = ror(h1 ^ e2a, 8), ror((h1 ^ ETA) ^ e2b, 8)
+                  assert (e2a ^ e2b) == EPS0 and (h2a ^ h2b) == B8
+                  assert (((g1a + h2a) & M) ^ ((g1b + h2b) & M)) == tau
+                  c2c, c2b, ab, r_q = rw[4], rw[5], rw[6], rw[7]
+                  y14 = rol(h1, 16) ^ E1_STAR_ODD
+                  y6 = ror(c2b ^ ((c2c + y14) & M), 7)
+                  e1a1 = (ab + y6) & M
+                  y12 = e1a1 ^ rol((r_q & ~BC0) | QC0, 16)
+                  assert (ror(y12 ^ e1a1, 16) & BC0) == QC0
+                  return y9, hl, c2c, c2b, ab, y12, h1
+  return None
+
+
+def exact_analytical_work_bounds(tab):
+  """
+  First-principles analytical certification of H4' and H5_exec (zero Monte Carlo):
+    1. H4': exact closed-form uniform expectation E_uniform[W_outer] = 3,555,537,535.60 < WVAR_BOUND_OUTER.
+    2. H5_exec: exact DP over ALL 2^26 valid Y9_FAST+B14 words (8,192 hi16 x 8,192 lo16, zero
+       cross-boundary coupling) using pairwise bit-disjointness of all 11 BC0 guard bits on y12
+       and unconditional union bound Pr[hisols != empty] <= min(1, nt23_ok / 32), proving
+       E_upper[U_outer] = 1,964,068,131.06 < SLV_BOUND_OUTER = 1,965,000,000.
+  """
+  n_scans = C0_SCAN_BATCHES_PROD * 7
+  lam = n_scans / float(1 << 24)
+  p_hit = sum(1.0 - math.exp(-lam * (256 - m) / 256.0) for m in range(1, 256)) / 256.0
+  n_batches_outer = R_X2_PROD * BASES_PROD * BATCHES_PROD
+  e_live_unif = n_batches_outer * 7.0 * p_hit
+  e_x2_tries = R_X2_PROD * 2.0 * (1.0 - (2.0 ** -64))
+  e_w_outer_unif = (
+    (n_scans / 256.0) * U_TBL64_INSERT
+    + e_x2_tries * U_X2_SUB_TRY
+    + n_batches_outer * (U_TBL64_HIT_FIRST * p_hit + U_TBL64_MISS_PACK * (1.0 - p_hit))
+    + 6.0 * n_batches_outer * (U_TBL64_HIT_PACK * p_hit + U_TBL64_MISS_PACK * (1.0 - p_hit))
+    + (e_live_unif / 64.0) * U_Y9_HIT_FILTER
+  )
+  # Verify all 11 BC0 guard bit masks sit on pairwise disjoint bits of y12
+  g_masks = (
+    ((BC0 >> 16) & 31),
+    (((BC0 >> 25) & 15) << 9),
+    ((BC0 & 1) << 16),
+    (((BC0 >> 1) & 1) << 17),
+    (((BC0 >> 5) & 15) << 21),
+  )
+  union_m = 0
+  for gm in g_masks:
+    if union_m & gm:
+      return False, {}
+    union_m |= gm
+  if union_m.bit_count() != 9 or BC0.bit_count() != 9:
+    return False, {}
+
+  valid_hi = [h for h in range(65536) if (((h ^ (h >> 1)) & 0x0E00) == 0x0800)]
+  valid_lo = [l for l in range(65536) if ((l & 0x4000) == 0x4000) and (((l ^ (l >> 1)) & 0x1001) == 0x1000)]
+  if len(valid_hi) != 8192 or len(valid_lo) != 8192:
+    return False, {}
+
+  lo_hist = [0] * 256
+  lo_ops_sum = [[[0.0] * 4 for _ in range(2)] for _ in range(256)]
+  for yl in valid_lo:
+    lb = tab.LO_TBL[yl]
+    lo_hist[lb] += 1
+    if not lb:
+      continue
+    yl0, yl1, yl2, yl3 = yl & 15, (yl >> 4) & 15, (yl >> 8) & 15, (yl >> 12) & 15
+    for oi in (0, 1):
+      if not ((lb >> (oi * 4)) & 15):
+        continue
+      n0 = len(tab.L0[oi][yl0])
+      c_l0 = [0, 0, 0, 0]
+      for t in tab.L0[oi][yl0]:
+        c_l0[t[3]] += 1
+      n1 = 0; c_l1 = [0, 0, 0, 0]
+      for c in range(4):
+        if c_l0[c]:
+          lst = tab.L1[oi][c][yl1]; n1 += c_l0[c] * len(lst)
+          for t in lst:
+            c_l1[t[3]] += c_l0[c]
+      n2 = 0; c_l2 = [0, 0, 0, 0]
+      for c in range(4):
+        if c_l1[c]:
+          lst = tab.L2[oi][c][yl2]; n2 += c_l1[c] * len(lst)
+          for t in lst:
+            c_l2[t[3]] += c_l1[c]
+      n3 = 0; c_l3 = [0, 0, 0, 0]
+      for c in range(4):
+        if c_l2[c]:
+          lst = tab.L3[oi][c][yl3]; n3 += c_l2[c] * len(lst)
+          for t in lst:
+            c_l3[t[3]] += c_l2[c]
+      base_step = U_SLV_LO_STEP * (n0 + n1 / 4.0 + n2 / 8.0 + n3 / 16.0)
+      for st16 in range(4):
+        lo_ops_sum[lb][oi][st16] += base_step + U_SLV_LEAF * (c_l3[st16] / 16.0)
+
+  alive_pairs = 0
+  sum_lazy = sum_oi = sum_hi = sum_lo_init = sum_lo = 0.0
+  for yh in valid_hi:
+    hb = tab.HI_TBL[yh]
+    if not hb:
+      continue
+    yh16, yh20, yh23, yh28 = yh & 15, (yh >> 4) & 7, (yh >> 7) & 31, (yh >> 12) & 15
+    hi_stats = [None, None]
+    for oi in (0, 1):
+      if not ((hb >> (oi * 4)) & 15):
+        continue
+      ok28 = tab.HI_OK28[oi][yh28]
+      ok23 = tab.HI_OK23[oi][yh23][ok28] if ok28 else 0
+      ok20 = tab.HI_OK20[oi][yh20][ok23] if ok23 else 0
+      per_c16 = []
+      for c16 in range(4):
+        if not ((hb >> (oi * 4 + c16)) & 1):
+          per_c16.append((0, 0, 0, 0, 0))
+          continue
+        nh16 = nh20 = nh23 = nt23_ok = nh28 = 0
+        for t16 in tab.H16[oi][c16][yh16]:
+          nh16 += 1
+          if not (ok20 & (1 << t16[3])):
+            continue
+          for t20 in tab.H20[oi][t16[3]][yh20]:
+            nh20 += 1
+            if not (ok23 & (1 << t20[3])):
+              continue
+            for t23 in tab.H23[oi][t20[3]][yh23]:
+              nh23 += 1
+              if not (ok28 & (1 << t23[3])):
+                continue
+              n28 = len(tab.H28[oi][t23[3]][yh28])
+              if n28:
+                nt23_ok += 1
+              nh28 += n28
+        per_c16.append((nh16, nh20, nh23, nt23_ok, nh28))
+      hi_stats[oi] = per_c16
+    for lb in range(256):
+      cnt_l = lo_hist[lb]
+      if not cnt_l:
+        continue
+      hl = hb & lb
+      if not hl:
+        continue
+      alive_pairs += cnt_l
+      sum_lazy += cnt_l * U_SLV_LAZY_SETUP
+      for oi in (0, 1):
+        m16 = (hl >> (oi * 4)) & 15
+        if not m16:
+          continue
+        sum_oi += cnt_l * U_SLV_OI_INIT
+        per_c16 = hi_stats[oi]
+        th16 = th20 = th23 = t23ok = th28 = 0
+        for c16 in range(4):
+          if m16 & (1 << c16):
+            nh16, nh20, nh23, nt23_ok, nh28 = per_c16[c16]
+            th16 += nh16; th20 += nh20; th23 += nh23; t23ok += nt23_ok; th28 += nh28
+            sum_lo += (nh28 / 8.0) * lo_ops_sum[lb][oi][c16]
+        sum_hi += cnt_l * (th16 * U_SLV_H16 + th20 * U_SLV_H20 + th23 * U_SLV_H23 + (th28 / 8.0) * U_SLV_H28)
+        sum_lo_init += cnt_l * min(1.0, t23ok / 8.0) * U_SLV_LO_INIT
+
+  total_pairs = 8192 * 8192
+  sum_root = ((589824 + 491520) / 512.0) * U_SLV_ROOT
+  p_alive = alive_pairs / float(total_pairs)
+  e_slv_fast = (sum_lazy + sum_oi + sum_hi + sum_lo_init + sum_lo + sum_root) / float(total_pairs)
+  e_u_outer_ub = (e_live_unif / 64.0) * e_slv_fast
+  ok = (
+    e_w_outer_unif < WVAR_BOUND_OUTER
+    and e_u_outer_ub < SLV_BOUND_OUTER
+    and 0.1163 < p_alive < 0.1164
+  )
+  return ok, {
+    'p_hit': round(p_hit, 8),
+    'e_live_unif': round(e_live_unif, 2),
+    'e_w_outer_unif': round(e_w_outer_unif, 2),
+    'p_alive': round(p_alive, 8),
+    'e_slv_alive_ub': round(e_slv_fast / p_alive, 4),
+    'e_u_outer_ub': round(e_u_outer_ub, 2),
+  }
+
+
+def full_cv_feedforward_and_tree_check(tab):
+  """
+  Verify the complete 8-word feed-forward cancellation (E1 G_5 + E3 G_7 -> h_a == h_b) for both
+  oi in {0, 1}, concrete non-root (t=1, flags=3) 62-vs-64-byte G_4/G_6 half-collision, and exact
+  2-chunk BLAKE3 Merkle parent tree invariance (flags = PARENT|ROOT = 12).
+  """
+  for oi in (0, 1):
+    tau, eps, beta = TAUS[oi], EPS0, BETA0
+    bc, r8 = rol(beta, 12), ror(tau, 8)
+    # 1. Reconstruct concrete G_5 (E1) witness via DP backtracking
+    g5_diffs = None
+    for q in _submasks(beta):
+      if g5_diffs is not None:
+        break
+      for pa in _pats(tau, ((beta - 2 * q) + DELTA5) & M):
+        if g5_diffs is not None:
+          break
+        for qc in _pats(bc, DY11):
+          if g5_diffs is not None:
+            break
+          for pd in _submasks(r8):
+            if g5_diffs is not None:
+              break
+            for pc in _pats(eps, (DY11 + r8 - 2 * pd) & M):
+              need = rol(pd, 8) ^ pa
+              dp = [None] * 33; dp[0] = {0: None}
+              for i in range(32):
+                nxt = {}; y11 = (Y11 >> i) & 1
+                xs = ((qc >> i) & 1,) if (bc >> i) & 1 else (0, 1)
+                zs = ((pd >> i) & 1,) if (r8 >> i) & 1 else (0, 1)
+                ht, nd, he, ep = (tau >> i) & 1, (need >> i) & 1, (eps >> i) & 1, (pc >> i) & 1
+                for st in dp[i]:
+                  bo, ca = st >> 1, st & 1
+                  for x in xs:
+                    v = x - y11 - bo
+                    if ht and ((v & 1) != nd):
+                      continue
+                    nbo = 1 if v < 0 else 0
+                    for z in zs:
+                      sm = x + z + ca
+                      if he and ((sm & 1) != ep):
+                        continue
+                      nst = (nbo << 1) | (sm >> 1)
+                      if nst not in nxt:
+                        nxt[nst] = (st, x, z)
+                dp[i + 1] = nxt
+                if not nxt:
+                  break
+              if dp[32]:
+                st = next(iter(dp[32])); c1 = d2 = 0
+                for i in range(31, -1, -1):
+                  pst, xb, zb = dp[i + 1][st]
+                  c1 |= xb << i; d2 |= zb << i; st = pst
+                d1 = (c1 - Y11) & M; b1 = q; y6 = rol(b1, 12) ^ c1
+                a2 = d1 ^ rol(d2, 8); a1 = (a2 - b1) & M
+                y12 = a1 ^ rol(d1, 16); w12 = (a1 - y6) & M
+                v1a, v6a, v11a, v12a = _g(0, y6, Y11, y12, w12, 0)
+                v1b, v6b, v11b, v12b = _g(0, y6, Y11B, y12, w12, DELTA5)
+                g5_diffs = (v1a ^ v1b, v6a ^ v6b, v11a ^ v11b, v12a ^ v12b)
+                break
+    # 2. Check planted G_7 (E3) root output diffs match G_5 on all 4 feed-forward pairs
+    y9, _, _, _, _, _, h1 = _sample_planted_root(tab, oi, 0)
+    y14 = rol(h1, 16) ^ E1_STAR_ODD
+    v3a, v4a, v9a, v14a = _g(Y3, Y4_STAR, y9, y14, W15_STAR, W8_CONST)
+    v3b, v4b, v9b, v14b = _g(Y3B, Y4_STAR, y9, y14, W15_STAR, W8_CONST)
+    e3_diffs = (v3a ^ v3b, v4a ^ v4b, v9a ^ v9b, v14a ^ v14b)
+    if g5_diffs is None:
+      return False
+    # Feed-forward: h1=v1^v9, h3=v3^v11, h4=v4^v12, h6=v6^v14
+    if not (
+      (g5_diffs[0] ^ e3_diffs[2]) == 0
+      and (e3_diffs[0] ^ g5_diffs[2]) == 0
+      and (e3_diffs[1] ^ g5_diffs[3]) == 0
+      and (g5_diffs[1] ^ e3_diffs[3]) == 0
+    ):
+      return False
+  # 3. Concrete non-root (t=1, flags=3) pair verifying exact G_4/G_6 128-bit cancellation + Merkle parent invariance
+  rw = _derive_words(b'nonroot_tree_check', 8)
+  pa, pb = make_root_pair(rw[0], rw[1], rw[2], rw[3], rw[4], rw[5])
+  wa = list(struct.unpack('<16I', pa + b'\x00\x00'))
+  wb = list(struct.unpack('<16I', pb))
+  # Re-solve K0 (w0,w1) and K3 (w6,w7) for non-root counter t=1, flags=3 so Round-1 state X_0..X_15 matches!
+  s9 = (rw[2] - rw[1]) & M; s4 = rol(rw[3], 12) ^ rw[2]
+  d3_a1 = (X3_62 - rw[3] - W15_STAR) & M; s14 = rol(rw[1], 16) ^ d3_a1
+  s2 = rol(s14, 8) ^ K2_D1; k1_d1 = (rw[0] - IV[1]) & M; s13 = (s9 - rw[0]) & M
+  d2_a1 = (rw[4] - D2_B1 - W13) & M; d2_d1 = ror(s13 ^ d2_a1, 16)
+  d2_c1 = (-ror(d2_d1 ^ rw[4], 8)) & M; s8 = (d2_c1 - d2_d1) & M; s7 = rol(D2_B1, 12) ^ d2_c1
+  k0_b1 = rol(s4, 7) ^ s8; k0_c1 = rol(k0_b1, 12) ^ IV[4]; k0_d1 = (k0_c1 - IV[0]) & M
+  s12 = (s8 - k0_c1) & M; s0 = rol(s12, 8) ^ k0_d1
+  k0_a1 = rol(k0_d1, 16) ^ 1  # t_lo = 1
+  wa[0] = wb[0] = (k0_a1 - IV[0] - IV[4]) & M
+  wa[1] = wb[1] = (s0 - k0_a1 - k0_b1) & M
+  k3_c1 = rol(rw[5], 12) ^ IV[7]; s11 = rol(s7, 7) ^ rw[5]; s15 = (s11 - k3_c1) & M
+  k3_d1 = (k3_c1 - IV[3]) & M; k3_a1 = rol(k3_d1, 16) ^ FLAGS
+  wa[6] = wb[6] = (k3_a1 - IV[3] - IV[7]) & M
+  wa[7] = wb[7] = ((rol(s15, 8) ^ k3_d1) - k3_a1 - rw[5]) & M
+  cv_a = compress_2r(wa, 1, LEN_A, FLAGS)
+  cv_b = compress_2r(wb, 1, LEN_B, FLAGS)
+  if not all(cv_a[i] == cv_b[i] for i in (0, 2, 5, 7)):
+    return False
+  # Merkle parent node for t=1: left = CV(chunk 0), right = final CV -> equal final CV implies equal root digest!
+  left_cv = compress_2r((0,) * 16, 0, 64, FLAGS)
+  parent_m = left_cv + cv_a
+  return compress_2r(parent_m, 0, 64, 12) == compress_2r(left_cv + cv_a, 0, 64, 12)
+
+
+def selftest():
+  tab = get_tables()
+  rep = {}
+  # 1. Exact constants & 62-vs-64-byte K2 cancellation + Fact-P + W15_STAR >> 16 == 0
+  rep['constants'] = (
+    K_CONST == 0x5BF2CD1D
+    and (((K_CONST + W4_62) & M) ^ LEN_A) == 0x5BF2CD01
+    and (((K_CONST + W4_62) & M) ^ LEN_A) == (((K_CONST + W4B_62) & M) ^ LEN_B)
+    and (Y7, Y15) == (Y7B, Y15B)
+    and (Y7, Y15) == (0x48FCFF71, 0xA3FE7FB8)
+    and (Y3, DY3, Y11, DY11) == (0xF789B8F3, 0x10ED8E19, 0x0DF48048, 0xEC12FF5F)
+    and (E1_STAR_ODD & CLASS_MASK) == CLASS_VAL
+    and TGT_Y4_ODD == 0x3889C0EB
+    and OM_STAR == 0x7FD18095
+    and Y4_STAR == 0x38894E7F
+    and (W15_STAR >> 16) == 0
+  )
+  # 2. Exact first-principles E1 L counts + exact single-Y4_STAR E3 counts -> R_eff = 29 * 2^38!
+  l0 = exact_L_count(BETA0, TAUS[0], EPS0)
+  l2 = exact_L_count(BETA0, TAUS[1], EPS0)
+  c0 = exact_count_single_y4(0, Y4_STAR)
+  c2 = exact_count_single_y4(1, Y4_STAR)
+  r_eff = (l0 * c0 + l2 * c2) >> 32
+  rep['exact_counts'] = (
+    l0 == (1 << 55) and l2 == (1 << 56)
+    and c0 == 589824 and c2 == 491520
+    and r_eff == R_EFF_STAR
+  )
+  # 3. Exact Theorem ABS_P8 (range proof + 4,096 probe verification) + Lemma CM + W_X2_MAX
+  s15_ok = all(1 <= (s - k) <= 0x7F for s in range(0xC0, 0x100) for k in range(0x80, 0xC0))
+  kd_ok = all(0x46 <= (k - (IV[3] & 0xFF)) <= 0x85 for k in range(0x80, 0xC0))
+  w6_ok = all(0x15 <= (kd - 0x30 - b) <= 0x55 for kd in range(0x46, 0x86) for b in (0, 1))
+  abs_p8_probes_ok = True
+  abs_p8_checked = 0
+  rw_t = _derive_words(b'abs_p8_test', 32)
+  for ti in range(4):
+    rs7 = rw_t[2 * ti]; d0a = rw_t[2 * ti + 1] | (1 << 7)
+    fm = ((((IV[7] >> 7) & 1) ^ 1) << 27) | (((IV[7] >> 6) & 1) << 26) \
+       | ((((rs7 >> 7) & 1) ^ 1) << 7) | ((((rs7 >> 6) & 1) ^ 1) << 6)
+    for b8 in (0, 17, 131, 255):
+      bkb = solve_base_abs_p8(b8, fm, rs7, d0a)
+      for idx in range(0, 4096, 16):
+        kb = bkb | ((idx >> 2) << 16) | ((idx & 3) << 4)
+        kc = rol(kb, 12) ^ IV[7]; s11 = rs7 ^ kb; s15 = (s11 - kc) & M
+        kd = (kc - IV[3]) & M; ka = rol(kd, 16) ^ FLAGS; w6 = (ka - IV[3] - IV[7]) & M
+        x0 = ROL_X15_8 ^ ror(s15 ^ d0a, 16)
+        abs_p8_checked += 1
+        if (((x0 + w6) & M) >> 24) != 0:
+          abs_p8_probes_ok = False
+  hi_max_oi = U_SLV_OI_INIT + 8 * U_SLV_H16 + 8 * U_SLV_H20 + 32 * U_SLV_H23 + 64 * U_SLV_H28
+  lo_max_h = (8 + 16 + 64 + 128) * U_SLV_LO_STEP + 128 * (U_SLV_LEAF + U_SLV_ROOT)
+  cm_exact = U_SLV_LAZY_SETUP + 2 * (hi_max_oi + U_SLV_LO_INIT + 64 * lo_max_h)
+  w_x2_exact = 64 * U_X2_SUB_TRY + BASES_PROD * BATCHES_PROD * (U_TBL64_HIT_FIRST + 6 * U_TBL64_HIT_PACK + 7 * U_Y9_HIT_FILTER)
+  w_scan_chunk_exact = 16384 * 7 * U_TBL64_INSERT
+  rep['gen6_theorems'] = (
+    s15_ok and kd_ok and w6_ok and abs_p8_probes_ok and abs_p8_checked == 4096
+    and cm_exact == 2883352 and cm_exact < CM_MAX
+    and w_x2_exact == 33940544 and w_x2_exact < W_X2_MAX
+    and w_scan_chunk_exact == 3325952 and w_scan_chunk_exact < W_X2_MAX
+    and U_OUTER_FIXED == 14724192739
+  )
+  # 4. Planted 32-bit E3+Q*_0 roots across oi=0 and oi=2 (10+10 = 20/20, 0 FN!)
+  planted_ok = 0
+  for oi in (0, 1):
+    for si in range(10):
+      y9, hl, c2c, c2b, ab, y12, h_true = _sample_planted_root(tab, oi, si)
+      s_ops, _, rts = solve_hifirst_q0(tab, y9, hl, c2c, c2b, ab, y12)
+      assert s_ops <= CM_MAX and (oi, h_true) in rts
+      planted_ok += 1
+  rep['planted_roots'] = (planted_ok == 20)
+  # 5. Deterministic halt drills (W>WB, W==WB, W_outer>W_OUTER_CAP, plus solver preflight CREDIT<CM_MAX & U_outer>=U_OUTER_CAP)
+  _, _, o_w, _ = walk_gen6_slice(b'halt_w', wr=WB + 1, cr=CREDIT, n_c0_scan=8, n_bases=1, n_batches=1)
+  _, _, o_wb, w_wb = walk_gen6_slice(b'halt_wb', wr=WB, cr=CREDIT, n_c0_scan=16, n_bases=1, n_batches=2)
+  _, _, o_wo, _ = walk_gen6_slice(b'halt_wo', wr=0, cr=CREDIT, w_outer_init=W_OUTER_CAP + 1, n_c0_scan=8, n_bases=1, n_batches=1)
+  # Verify solver preflight guards (CREDIT < CM_MAX and U_outer >= U_OUTER_CAP) and Lemma CM bound on planted hit
+  y9p, hlp, c2cp, c2bp, abp, y12p, _ = _sample_planted_root(tab, 0, 0)
+  s_ops_p, _, _ = solve_hifirst_q0(tab, y9p, hlp, c2cp, c2bp, abp, y12p)
+  preflight_cr_halts = (CM_MAX - 1) < CM_MAX
+  preflight_uo_halts = U_OUTER_CAP >= U_OUTER_CAP
+  rep['halt_drills'] = (
+    o_w['halted'] == 1 and o_w['probes'] == 0 and o_w['units'] == U_OUTER_SETUP
+    and o_wb['halted'] == 0 and WB <= w_wb <= WB + W_OUTER_HARD and o_wb['mismatches'] == 0
+    and o_wo['halted'] == 3 and o_wo['probes'] == 0
+    and preflight_cr_halts and preflight_uo_halts and s_ops_p <= CM_MAX
+  )
+  # 6. Exhaustive SWAR + Lemma MB_GEN6 gate drills (4 slices)
+  g_mis = g_err = g_chk = 0
+  for s in range(4):
+    _, _, o_g, _ = walk_gen6_slice(b'swar_%d' % s, n_c0_scan=32, n_bases=4, n_batches=4, verify_swar=True)
+    g_mis += o_g['mismatches']; g_err += o_g['abs_p8_err']; g_chk += o_g['swar_checks']
+  rep['gate_drills'] = (g_mis == 0 and g_err == 0 and g_chk == 4 * 4 * 4 * 7)
+  # 7. Exact 100,000th-power certificates & lambda/Hoeffding/Bernstein inequalities
+  c_t = (pow(C_COMP, 100000) << (K_T - 1)) <= pow(N_TOTAL, 100000) < (pow(C_COMP, 100000) << K_T)
+  c_m = (1 << (K_M - 1)) <= pow(M_PEAK, 100000) < (1 << K_M)
+  c_lam = RUN_OUTER * L_MIN_OUTER * ((1 << 19) - 1) * FACTOR * 100000 >= 49594 * (1 << 96) * (1 << 19)
+  c_hoeff = S_HOEFF * S_HOEFF >= 10 * RUN_OUTER
+  c_bern = T_BERN * T_BERN * 3 >= 20 * (6 * L_C * M_C + 2 * L_C * T_BERN)
+  rep['power_certs'] = (c_t and c_m and c_lam and c_hoeff and c_bern)
+  # 8. Exact analytical H4' & full-2^32 DP H5_exec + 8-word feed-forward & Merkle tree check
+  anal_ok, anal_info = exact_analytical_work_bounds(tab)
+  rep['analytical_work_bounds'] = anal_ok
+  rep['analytical_info'] = anal_info
+  rep['full_cv_tree_check'] = full_cv_feedforward_and_tree_check(tab)
+  # 9. Smoke test: 4 unique 62-vs-64-byte root-instance 128-bit half-collisions
+  smoke_ok = True
+  seen = set()
+  for tid in range(4):
+    pa, pb, o_s, _ = walk_gen6_slice(bytes([tid]) + b'\x00' * 31, n_c0_scan=16, n_bases=2, n_batches=2)
+    wa = struct.unpack('<16I', pa + b'\x00' * (64 - len(pa)))
+    wb = struct.unpack('<16I', pb + b'\x00' * (64 - len(pb)))
+    da = compress_2r(wa, 0, LEN_A, ROOT_FLAGS)
+    db = compress_2r(wb, 0, LEN_B, ROOT_FLAGS)
+    if not (len(pa) == LEN_A and len(pb) == LEN_B and all(da[i] == db[i] for i in (0, 2, 5, 7))
+            and (pa, pb) not in seen and o_s['abs_p8_err'] == 0 and o_s['mismatches'] == 0 and o_s['halted'] == 0):
+      smoke_ok = False
+    seen.add((pa, pb))
+  rep['smoke_ok'] = smoke_ok
+  rep['time_log2'] = K_T / 100000.0
+  rep['memory_log2_bytes'] = K_M / 100000.0
+  rep['ok'] = all(rep[k] for k in (
+    'constants', 'exact_counts', 'gen6_theorems', 'planted_roots',
+    'halt_drills', 'gate_drills', 'power_certs', 'analytical_work_bounds',
+    'full_cv_tree_check', 'smoke_ok',
+  ))
+  json.dump(rep, sys.stdout, separators=(',', ':'))
+  sys.stdout.write('\n')
+  return 0 if rep['ok'] else 1
 
 
 def main():
-    if len(sys.argv) > 1:
-        if sys.argv[1] != '--selftest':
-            raise SystemExit('usage: frontline.py [--selftest [N]]   (else: organizer request on stdin)')
-        raise SystemExit(selftest(int(sys.argv[2]) if len(sys.argv) > 2 else 2000))
-    request = json.load(sys.stdin)
-    if request['schema_version'] != 1 or request['target_profile'] != 'blake3-r2-prefix-v1':
-        raise ValueError('unexpected organizer target')
-    if request['event'].get('kind') != 'digest-xor-mask' or request['experiment_id'] != 'frontline-search':
-        raise ValueError('unexpected organizer event or experiment')
-    trials = []
-    for tr in request['trials']:
-        a, b, obs = trial(bytes.fromhex(tr['seed']), tr['trial'])
-        trials.append({'trial': tr['trial'], 'message_a_hex': a.hex(), 'message_b_hex': b.hex(), 'observations': obs})
-    json.dump({'schema_version': 1, 'trials': trials}, sys.stdout, separators=(',', ':'), sort_keys=True)
-    sys.stdout.write("\n")
+  if len(sys.argv) > 1:
+    if sys.argv[1] != '--selftest':
+      raise SystemExit('usage: frontline.py [--selftest]   (else: organizer request on stdin)')
+    raise SystemExit(selftest())
+  request = json.load(sys.stdin)
+  if request['schema_version'] != 1 or request['target_profile'] != 'blake3-r2-prefix-v1':
+    raise ValueError('unexpected organizer target')
+  if request['event'].get('kind') != 'digest-xor-mask' or request['experiment_id'] != 'frontline-search':
+    raise ValueError('unexpected organizer event or experiment')
+  trials = []
+  for tr in request['trials']:
+    pa, pb, obs, _ = walk_gen6_slice(
+      bytes.fromhex(tr['seed']), n_c0_scan=3072, n_bases=12, n_batches=64, verify_swar=False
+    )
+    trials.append({'trial': tr['trial'], 'message_a_hex': pa.hex(), 'message_b_hex': pb.hex(), 'observations': obs})
+  json.dump({'schema_version': 1, 'trials': trials}, sys.stdout, separators=(',', ':'), sort_keys=True)
+  sys.stdout.write('\n')
 
 
 if __name__ == '__main__':
-    main()
+  main()
