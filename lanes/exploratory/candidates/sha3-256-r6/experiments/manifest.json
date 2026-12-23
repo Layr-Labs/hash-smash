@@ -1,29 +1,29 @@
 {
+  "schema_version": 1,
   "experiments": [
     {
-      "event": {
-        "expected_hex": "0000000000000000000000000000000000000000000000000000000000000000",
-        "kind": "digest-xor-mask",
-        "mask_hex": "ff0f000000000000000000000000000000000000000000000000000000000000"
-      },
-      "hypothesis": "The emitted programs reproduce the declared hashes, implement the checked chain and controller paths, and return pairs satisfying the declared projected event.",
-      "id": "exact-controller",
+      "id": "exact-witness-and-h2",
       "kind": "python-message-pairs-v1",
-      "program": "experiments/compact.py",
-      "scope": "Regenerate the r6 step and controller, check all hashes and packed-field boundaries, execute scalar equivalence and every controller path including the all-no-DP charged-limit halt, then return 12-bit projected pairs."
+      "program": "experiments/verify_r6.py",
+      "event": {
+        "kind": "digest-xor-mask",
+        "mask_hex": "ff0f000000000000000000000000000000000000000000000000000000000000",
+        "expected_hex": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "hypothesis": "The locked 40-passive-row period-32 trail 6cp_C -> 4cp_A4 satisfies exact DDT/ANF/W_166 invariants (w1=141, folded w2_rem=21 with qrank=21/21, w3=11, H_2=145.853797, H_inf>=133.923184), produces valid 271B A^(3) and A^(4)->W_166 witnesses, and yields salted 271B VOW 12-bit collision pairs (bits 0..11, plus fresh v5 C99 trail witness on trial 0) matching ideal random-mapping KS/coverage bounds.",
+      "scope": "Verify NIST 24r KATs, exact DDT/R0/folded-R2 ANF parities, live 144-eq B^(1) and Early-R2 survival, live R2->R3->dA4' and R3->B^(4)->W_166->H_6 amplification, 4 fresh v5 A^(3) and 2 production A^(4)->W_166 witnesses, and 256 salted 271B VOW 12-bit pairs on bits 0..11."
     },
     {
-      "event": {
-        "expected_hex": "0000000000000000000000000000000000000000000000000000000000000000",
-        "kind": "digest-xor-mask",
-        "mask_hex": "ff0f000000000000000000000000000000000000000000000000000000000000"
-      },
-      "hypothesis": "The comparator-F union lower bound is arithmetically at least 0.39 under the stated aggregate H1 premise.",
       "id": "success-certificate",
       "kind": "python-message-pairs-v1",
-      "program": "experiments/compact.py",
-      "scope": "Recompute Appendix A at 200-digit precision, check every outward interval and the adjacent-grid straddle, while rerunning the exact emitters and path checks."
+      "program": "experiments/verify_r6.py",
+      "event": {
+        "kind": "digest-xor-mask",
+        "mask_hex": "00f0ff0000000000000000000000000000000000000000000000000000000000",
+        "expected_hex": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "hypothesis": "The v5 self-charging <=1 MiB C99 engine satisfies all WordRAM256 primitive/counter overcharge bounds, exact 20,000th-power time_log2=103.24835 certificate, N=256 unseen virgin-seed UCB99 audit, freestanding ELF+stack <=1 MiB audit, 200-digit P_F>=0.393961>0.39 VOW certificate, and orthogonal 12-bit VOW KS/coverage tests (bits 12..23).",
+      "scope": "Verify vow_mix_dp bit-disjointness, packed 48-bit zero-eviction LP table, transpose64x256 zero-cross-limb, pruned M_1 R0/R5 bit-exactness, 15 WordRAM256/self-charging/fused-2-quad op ratios, exact power cert for 103.24835, N=256 Student-t & 10k-bootstrap audit, <=1 MiB ELF/stack audit, 200-digit P_F>=0.393961, and 256 salted 271B VOW 12-bit pairs on bits 12..23."
     }
-  ],
-  "schema_version": 1
+  ]
 }
