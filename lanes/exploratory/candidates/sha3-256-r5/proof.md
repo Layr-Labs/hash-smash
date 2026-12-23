@@ -1,1672 +1,4566 @@
-# 5-round SHA3-256: v25 (v22b with Y's advice reading, v24's counted programs and a multi-pass E block), time 2^32.926202
+# Ordinary Collision Attack on 5-Round Prefix SHA3-256 in 15.84108 Bits (`< 1 MiB` Memory, Zero Advice, Zero Preprocessing)
 
-Exploratory claim (v25). **v25 is our v22b (08930c1e) with the changes of Section Z and nothing else:** (1) leech1996's Y (1d1f98ee): algorithm() reads P's certified output as nonuniform advice instead of running P a second time; (2) Th0rgal's v23/v24 (017f48c9, 08c9e7c1) counted programs, re-implemented by us: match step 49, T2 leaf 4, half-vector step 80 with 14 key words, and their E prologue ideas; (3) new here: E's stage-1 block as a multi-pass block of 1,024 Gray steps (12 passes of 2 equation words, 60 resident words per pass), 208,007 counted primitives per 1,024 steps, i.e. 52,001.75 per 256 steps (v22b 66,831, v24 66,499). Development is repriced by v22b's rule (X.5) and every run we made for v25 is charged (D23). Total 2^32.926202, **claimed 32.92621**; preprocessing 2^32.832519, claimed 32.83252. Section Z governs wherever the later text (v22b's, unchanged from the line "Exploratory claim. **v22 is our v20" on) states v22b's prices, says that the algorithm runs P, uses premise P or has no advice.
+## 1. Executive Summary & Headline Claim
 
-## Z. What v25 changes
+This `v4.6` submission improves the ordinary collision frontier on unmodified FIPS 202 5-round prefix SHA3-256 (`sha3-256-r5-prefix-v1`, rounds `0..4`, zero IV, `r = 1088`, `c = 512`, suffix `0x06`, 256-bit digest, distinct 271-byte two-block messages) from `15.99921` bits (`CAP = 65,500` compressions, `958560fb-e433-4e75-9271-e18d1d4839eb`) to **`15.84108` bits** (**`CAP = 58,700` compressions**, **`-0.15813` bits** below `#1` `958560fb` and **`-1.44664` bits** below `sullibar` `abe0e400` at `17.28772` bits), with **zero offline preprocessing**, **zero nonuniform advice**, **strict unit-cost pricing of all 192 selected 5-round target permutations in `M1` sculpting** (`6,420` wops/4-way batch = `4 * 1,355` unit target permutations + `1,000` wrapper ops, zero word-op discount), and **strict `< 1 MiB` unified architectural RAM explicitly including the compiled code image**.
 
-**Credits first.** Every algorithm, study, certificate and development record is v22b's lineage's (Sections X, W, U, V and 0-8, with their credits): winglock's v22b/v22, v20, v19, v14, v13, v8; Th0rgal's v21 (a9ec6971) and zero-advice framing (7deb1595); 0xshikhar's T3 memory repair (6667fc4f, 395e8a28); Meganpark980320's v17/v18 (168a1b3a, f1eb6445); rubenmarcus's v15 (91f1424d), whose D15 contains the certified run of P; Subflatus3's zero-block half-sum match (9bccf245). v25 adds: **leech1996**'s Y (1d1f98ee, 33.03168): the advice reading of P's certified output and its argument (Z.1), adopted unchanged; **Th0rgal**'s v23 (017f48c9, 32.98298) and v24 (08c9e7c1, 32.97491): the match step with nibble-aligned tail planes and a carry-free nibble fold, the single-AND T2 leaf with its complemented lanes, the 14 key words, and the E prologue (ctz over the block-index bits only, ten partial ranks, base ranks as plain loads) (Z.2, Z.3). We read their notes and packages as data, wrote each idea into v22b's experiment file ourselves and checked it against v22b's programs and the plain evaluation; their stated build checks are charged (D_Y, D_v23, D_v24). The multi-pass block of Z.3 and its register accounting are ours, and so is any error in them. Considered and not adopted: GordoAR's rev-7 (83697db1, 32.94842), which lowers K to 36 with the attempt limits scaled, a rung chosen with R7's outcomes known while R7 stays uncharged (R7 charged: 33.8051); and v23/v24's Python refactors of functions that algorithm() reaches, which would break the byte identity with the file R7 ran (Z.1).
-
-| Change | Where | v22b | v25 | Evidence |
-| --- | --- | --- | --- | --- |
-| Z.1 advice: P's certified output read by algorithm() (Y) | online algorithm, H1 | P run online (2^28.516241 units) | P removed online (its 2^32-primitive setup bound kept); P's one execution charged in D15 | AST comparison; r5-trail-0, 1, 23, r5-count-2 trials 8-10, r5-mitm-0/1 |
-| Z.2 match step (v24) | D15, D19 | 56 (899/16 per match) | 49 (787/16 per match), per_a 18 | r5-mitm-1 trial 2 |
-| Z.2 T2 leaf with its Gray step (v24) | D15 | 26 | 21 | r5-count trials 1, 3, 5, 7 |
-| Z.2 half-vector step (v24) | D15, D19 | 83 (86 with 15 key words) | 80 (83) | r5-mitm-1 trial 1 |
-| Z.3 E stage 1 | E, G2, D20 | 66,831 per 256 steps | 208,007 per 1,024 steps (52,001.75 per 256) | r5-count trials 0, 2, 4, 6; r5-count-2 trial 11; check_e.py |
-| Z.4 development | G2, D15, D19, D20; D_Y, D_v23, D_v24, D23 | v22's prices | v25's prices (X.5's rule); peers' checks and our runs charged | ledger_v23.py |
-
-### Z.1 P's certified output as advice (leech1996's Y, adopted)
-
-- **The change.** algorithm() begins with `base, OB = Base(), own_bits()` in place of `trail_search()`, its two failure returns and `Base(tr[0], tr[1])`; this is Y's edit, character for character. The defaults of Base() are ALPHA3_BITS and BETA2 (Section 3), P's certified output. By AST (files parsed as data), the 101 top-level definitions that algorithm() reaches in v25's r5.py, including the helpers that build its import-time tables, are v22b's byte for byte except algorithm() itself; they no longer include trail_search and its helpers. trail_search() is still called by p_trial (r5-count-2 trials 8, 9) and mitm_core by mitm_trial (r5-count-2 trial 10, r5-mitm-0/1).
-- **Where the advice is charged.** The cost model requires that "all construction/preprocessing and advice must be accounted for, including any search omitted from the submitted program". The omitted search is P. It was executed once as v15's certified native run (mitm2.c, Appendix A, on cores.bin from the T1/T2 export of U.4): 7,251,935 matches, all seven levels, W* = 127 certified at level 64 by Lemma P. That run and the export are D15's items "certified run" and "T1/T2 export", charged at v25's counted prices (Z.4). The run computes P's output from the target alone, and P's output is a deterministic function of the target (the least leaf of Lemma P). v22b ran P a second time online; v25 removes only that second execution and keeps P's 2^32-primitive setup bound online (DDT, L^-1 and Base()'s tables). The organizer still recomputes the output core's certifying level and compares (core, beta2) with ALPHA3_BITS and BETA2 in every review (r5-count-2 trial 10).
-- **Success.** R7's 48 runs never executed trail_search: each started from P's certified output and made algorithm()'s later calls in algorithm()'s order (W.2). v25's algorithm() makes exactly those calls with the same constants, caps and label-derived coins, so every R7 run is a complete run of v25: 39 of 48 succeed, one-sided 95% Clopper-Pearson bound 0.6956, claim 0.40 by R7's pre-registered rule. Premise P leaves H1; the probability space is the algorithm's own coins with the target and the advice fixed. The counted programs of Z.2 and Z.3 are the price model; algorithm() never calls them (X.11).
-- **Earlier uncharged sources of the same constants** (GLL+20's core No. 3, v7's P run, v14's two native T3 passes; item B of Section 0.1) are not relied on. Charged as three executions of P at v25's prices: 33.1153. P kept online, as in v22b: 32.9915.
-- **Advice size.** ALPHA3_BITS (at most 10 bit positions below 1600) and BETA2 (1,600 bits): under 2^8 bytes, declared nonuniform_advice_log2_bytes = 8.
-
-### Z.2 Counted programs from Th0rgal's v23/v24 (re-implemented)
-
-- **Match step 49** (787/16 per match with the run loop's 3 per 16 matches; per_a 18). to_planes puts bits x = 0..3 of tail row k (rows 256..319) at bit 4k + x of word 5 and x = 4 at bit 4k of word 6; the step forms t = w5 OR w6, t = t OR (t >> 2), t = t OR (t >> 1) (5 primitives: the active-row bit of tail row k at bit 4k) and adds t AND 0x11..11 at the 2-bit stage, h = h - ((h >> 1) AND SW0) + (t AND SW3) (each low 2-bit field at most 2 + 1); then the 2-bit to nibble stage (4) and the carry-free nibble fold c = (c + (c >> 4)) AND SW2 (3; each nibble at most 5, so two add to at most 10). Count: pointer 1, B's 7 words loaded and XORed 14, OR tree 4, tail 5, first stage with the tail 5, nibble stage 4, fold 3, byte fold 3, four shift-and-adds 8, test 2: **49** (v23's note stated 50 and its r5-mitm-1 trial 2 failed; v24 corrected it to 49; ours counts 49 and the trial checks 18 + 49 e + 3 floor(e/16) exactly).
-- **T2 leaf 4 (3 when not kept), with the 17-primitive state step: 21.** Word w holds lanes (x0, x1, NOT x4, NOT x4) and word v lanes (NOT x2, NOT x3, x2, x3); the Gray step's XOR of uncomplemented differences keeps the complements. By De Morgan on Th0rgal's v21 identity, NOT ALLOW = (x0 AND NOT x2) OR (x1 AND NOT x3) OR (x2 AND NOT x4) OR (x3 AND NOT x4), so all 64 rows are allowed iff w AND v = 0: 1 + test 2 + store 1 when kept.
-- **Half-vector step 80 (83 with 15 key words in D15's ten-level run).** The 63 keys of levels below 64 (26 bits) sit 9 per word in 7 words and the 64 level-64 keys (exact 25-bit slices) 10 per word in 7 words: 14 key words instead of 15, 3 primitives each.
-
-Our checks: the organizer runs and timing gates of Z.6 on the final file (every predicted PASS). Each program computes the same decisions, AS, words and keys as v22b's: r5-count trials 1, 3, 5, 7 compare the leaf with ALLOW on all 32 row values and the walk's words with the plain layout; r5-mitm-1 trial 1 compares the 21 words with to_planes/keywords of halves() along both full half tables; trial 2 compares AS and every decision with the plain evaluation.
-
-### Z.3 E stage 1: a multi-pass block of 1,024 steps, 208,007 counted primitives
-
-E's computation is unchanged (Lemma 4): the same F, derivative vectors, pass words and stage-2 order. Only the counted program that prices it (e_blk and pro in r5.py) changes.
-
-- **Independence of the 24 equation words.** Every state word of the derivative recursion belongs to one equation word k: F_k and D_w[rank][k]. Step i updates word k from word k's own vectors only, and the pass word of step i is the OR over k of F_k (then compared with all ones). So a block of 1,024 steps can be run word group by word group: in pass p = 0..11 the block's 1,024 steps run for equation words 2p and 2p + 1 only, and a buffer of 1,024 words carries the partial OR of the passes so far (pass 0 stores it; passes 1..10 load, OR and store it; pass 11 loads, ORs and compares it with all ones). **Lemma Z.** After each pass p, F_k and every D_w[.][k] for k in {2p, 2p + 1} equal their values after the block in the single-pass order, and after pass 11 the comparison at step r is the single-pass comparison at step r. (Induction over the steps of a pass, per word: a pass makes, for its two words, exactly the updates of fes_step in the same step order; the other words are untouched.)
-- **Blocks.** A block is 1,024 consecutive steps 1024 B + r (B a 14-bit block index; block 0 starts at r = 1). The positions below 10 of a step are constants of the unrolled code, positions 10..23 come from B. Each pass of a block keeps F_2p, F_2p+1 and the two words of 29 derivative vectors in registers: 60 resident words, loaded when the pass starts and stored when it ends (D4 tables are not resident). The 29 are the vectors of levels 1 to 3 whose ranks depend only on positions below 10 that the 1,024 steps use most (list RES in r5.py). A level below the top costs 1 (XOR into the resident word) instead of 3 (load, XOR, store); a resident top level costs 0 instead of 1.
-- **Registers (v22b's convention, X.4).** 64 words of 256 bits. Besides the 60 resident words a step needs the chain value, a load temporary and one address register per level whose rank depends on B (dy of them, each loaded from the prologue's stored partial ranks): 62 + dy. A step with dy >= 3 spills and restores dy - 2 resident words that it does not use (2 primitives each). In a block of 1,024 steps, dy >= 3 only at r = 0 (dy = 4) and at the 10 steps r = 2^j (dy = 3).
-- **Prologue (once per block, at most 87).** The block counter's load, the block loop's end test and B's store; up to four isolations of the lowest set bit of B, each located by a comparison tree over positions 10..23 (4 comparisons; Th0rgal's v23 searched [8, 24) for v22b's 256-step blocks), with the end tests; then the ten partial ranks that depend on B (four base ranks as plain table loads, six with an add; Th0rgal's v23/v24) and their stores. The largest prologue over all 2^14 block indices is 87.
-- **Count.** In each pass and at each step: dy rank loads, 2 x max(0, dy - 2) spill primitives, for each of the two words 1 + (top level: 0 resident, 1 loaded) + (each lower level: 1 resident, 3 not) (the last 1 is F_k's XOR), the OR of the two words (1), and the buffer: load and OR (2) in passes 1..11, store (1) in passes 0..10 or the comparison with its branch (2) in pass 11. Over a block whose index has at least four set bits (then every step's positions >= 10 all come from B; any other index costs less: a step's levels are the lowest set bits of 1024 B + r, at most four; with fewer set bits in B a step keeps its levels from r and has at most as many levels from B, so its level updates, dy, rank loads and spills do not increase; check_e.py confirms it on all 469 indices with one to three set bits) this is exactly **207,920**; with the prologue, **208,007 per 1,024 steps** (2^14 blocks per space).
-- **Stage 2.** The pass words of a block are known after its pass 11; stage 2 handles the block's passing steps in step order, so the pairs and their order (outer Gray order, then inner point), S2CAP and E's stopping rule are as in 2.4 (e_window, which algorithm() runs, enumerates in natural order; success is identical while S2CAP does not act, as in X.4). Stage 2 uses only the pass word and the coordinate 1024 B + r (it forms x by basis additions); its hand-off (spilling and restoring the 60 resident words, 120, and the coordinate) lies inside 2.4's 2^11 primitives per pair, as in X.4.
-- **Memory.** The unrolled code of a block (12 passes of 1,024 straight-line step bodies: 207,920 counted primitives, under 2^18 instructions) and the 32 KiB buffer, beside the 10 MB of derivative vectors: within the declared 2^30 bytes (Section 7).
-
-Evidence. r5-count trials 0, 2, 4, 6 (organizer seeds): fes_setup with 11 outer coordinates, then two blocks of 1,024 steps through e_blk; every F_k after every step (recorded in its pass) and the pass bit equal e_plain at 3 slots of the start and 1 seeded slot of every step; the prologue counts at most 87 and each block at most 207,920. r5-count-2 trial 11 computes the block price itself (trials 0, 2, 4, 6 check values, trial 11 checks the price): count-only e_blk on zero tables with 24 outer coordinates over the 1,024 steps of a seed-picked block index with at least four set bits (exactly 207,920) and the prologue for all 2^14 block indices (largest exactly 87). Our check_e.py: two seeded spaces with 11 outer coordinates (2,047 steps each), e_blk next to v22b's fes_step on copies of one state: F and every derivative vector compared word by word after every block, and the pass words equal (no step of either space had a passing point, so the pass-word comparison is between all-zero results); and e_blk's count over all 469 block indices with one to three set bits and three with at least four: largest 207,920.
-
-### Z.4 Development at v25's prices; D_Y, D_v23, D_v24 and D23
-
-- **Repricing (X.5's rule, unchanged).** G2's 530 E spaces at 208,007 per 1,024 steps: G2 **30.6668**; D15 at 787/16 per match, 83 or 80 per half vector and 21 per T2 leaf: **31.8816**; D19's contig.c at 787/16 + 31 per match and 80 per half vector: **28.7232**; D20's R7 self-test at v25's E: **29.0730**. D16 27, D21 22.6078 and D22 26.7962 are unchanged. Without the repricing beyond v22b (G2, D15, D19, D20 at v22b's prices): 33.0545.
-- **Peers' build checks of adopted programs** (W.11's rule, as D21): D_Y 2^14 (Y's checks, as Y states them), D_v23 2^25 (Th0rgal's v23 states 2^25, its v24 note 2^24.53; we take 2^25) and D_v24 2^24.53.
-- **D23: every run we made for v25** except executions of the organizer's harness and (v25s) the timing runs of the experiment programs, which choose no constant of the algorithm or of its prices (both priced in Z.5, not charged), priced as D22 (X.8: counted prices of v25's programs; 2^31 primitives per load of an experiment module; 2^16 units per E space setup; 2^11 per plain comparison; count-only prototype blocks bounded by 2^17 or 2^20 primitives, a single-pass step by 299, a prototype step by 512, end-of-run comparisons by 2^14 per step). d23.py prices each item; d23.json SHA-256 c8619db9....
-
-| When (UTC) | Run (what it computed) | log2 units |
+| Metric | Value | Notes / Verification |
 | --- | --- | --- |
-| 2026-10-09T17:48:50Z-17:48:55Z | proto.py: count-only multi-pass prototype blocks, 6 configurations (and one invocation that stopped at its argument parse) | 23.4034 |
-| 2026-10-09T17:49:05Z | prototype sweep: count-only blocks, 9 configurations | 20.5967 |
-| 2026-10-09T17:50:54Z-17:51:20Z | eqtest.py: prototype against v22b's fes_step on two seeded spaces each, 3 invocations (12, 12 and 10 outer coordinates) | 22.3596 |
-| 2026-10-09T17:55:04Z | qc.py on an intermediate build: e_block, fes_trial twice, t2_trial | 20.7205 |
-| 2026-10-09T17:55:11Z | qc.py on an intermediate build: e_block, fes_trial twice | 20.7194 |
-| 2026-10-09T17:55:17Z | qc.py on an intermediate build: hv_trial, match_trial | 21.1990 |
-| 2026-10-09T17:57:22Z | block-size sweep: count-only blocks of 256 to 4,096 steps, 15 configurations | 20.6065 |
-| 2026-10-09T17:58:33Z | qc.py on an intermediate build: e_block, fes_trial twice | 20.7194 |
-| 2026-10-09T17:58:51Z-17:59:30Z | check_e.py with 12 outer coordinates on an intermediate build (stopped during its block sweep) | 21.7376 |
-| 2026-10-09T18:08:37Z-18:09:13Z | check_e.py: final e_blk against v22b's fes_step, two seeded spaces of 11 outer coordinates, and 472 block indices | 21.7160 |
-| 2026-10-09T18:09:21Z-18:09:25Z | qc.py on the final build under Python 3.9 (e_block, fes_trial twice, t2_trial, hv_trial; stopped at match_trial) | 21.0022 |
-| 2026-10-09T18:09:37Z | qc.py match_trial on the final build | 20.9565 |
-| 2026-10-09T18:09:37Z-18:09:49Z | quick_check.py r5-count (12/12 PASS) and r5-mitm-1 (3/3 PASS) on the final build | 24.4245 |
-| 2026-10-09T18:16:10Z-18:16:22Z | quick_check.py r5-count (12/12 PASS), r5-mitm-1 (3/3 PASS) and r5-mitm-0 (1/1 PASS) on the final build 268461b0 | 24.7291 |
-| 2026-10-09T17:47:07Z-17:48:50Z | model.py: arithmetic cost model of multi-pass 256-step blocks (selected the pass and resident-table layout tried in proto.py); every invocation in this window, bounded by 103 s x 2 processes x 2^27 interpreter operations per second, one primitive per operation | 24.2824 |
-| 2026-10-09T18:07:35Z-18:08:21Z | sweep.py and sweep2.py: arithmetic block-count sweeps over block size (256-4,096 steps), passes and resident tables (selected 1,024-step blocks, 12 passes of 2 words, 29 resident tables and the spill rule); every invocation in this window, bounded by 46 s x 2 processes x 2^27 interpreter operations per second, one primitive per operation | 23.1195 |
-| | **D23** | **26.8163** |
+| Target profile | `sha3-256-r5-prefix-v1` | Exact FIPS 202 5-round prefix SHA3-256 (`C(5) = 1,355` under `collision-frontier-v5`) |
+| Per-trial hard work cap | **`58,700` compressions** | **`79,538,500`** 256-bit Word-RAM primitives (`R5_IO_RESERVE = 14,000`); `0 / 2,400` overruns (`max = 79,522,878`) |
+| `time_log2` | **`15.84108`** | `log2(58,700) = 15.841072883`, rounded UP conservatively to `15.84108` (`2^15.84108 = 58,700.29 > 58,700`) |
+| `memory_log2_bytes` | **`20`** (`< 1 MiB`) | `-Os` code+data+`.bss`+stack+aux+widening = `939,354 B` (`968,806 B` page-aligned; `-O2` `1,019,606 B`) `< 2^20 B` |
+| `preprocessing_log2` / `advice` | **`0`** / **`0`** | Zero offline preprocessing; zero hardcoded trail/subspace advice; online zero-advice Stage P discovery |
+| `success_probability` | **`0.40`** (`>= 0.39`) | Strictly virgin dual-source `N = 2,400`: **`1,109 / 2,400 = 46.21%`**, 99% CP **`[0.435758, 0.488560]`** |
+| Normalized scalar score | **`15.84108`** | **`-0.15813` bits** vs `#1` `958560fb` (`15.99921`); **`-1.44664` bits** vs `sullibar` `abe0e400` (`17.28772`) |
+| Fresh collision certificates | **`16` verified 271-B pairs** | `8` `/dev/urandom` + `8` `SHA3-256` fresh `v4.6` pairs in `certificates/manifest.json` (`0` overlap with prior work) |
 
-**Runs that chose constants are charged.** The E constants of Z.3 (1,024-step blocks, 12 passes of 2 equation words, 29 resident tables, the spill rule) were chosen by arithmetic block-count sweeps: model.py (17:47Z, 256-step blocks), the two count-only sweeps of 17:49:05Z and 17:57:22Z (run from proto.py's functions in one interpreter call each; no separate script or log was kept, so each is priced as a module load plus its stated block bounds), then sweep.py and sweep2.py (18:07Z). The sweeps read only the Gray-step bit positions and the combinatorial ranks (no target function, no table of r5.py); every invocation of model.py, sweep.py and sweep2.py is charged through its time window at 2 concurrent processes x 2^27 interpreter operations per second (above CPython's rate on this machine), one primitive per operation (rows 17:47:07Z and 18:07:35Z above). Scripts that compute no target function, load no target code and chose no constant are not runs: ledger_v23.py, d23.py, ksim.py (reads R7's logged result files), mk_r5v25.py and gen_manifest_v25.py (text replacements), astcmp.py (AST as data; its output, 101 top-level definitions reached by algorithm(), is kept as a log).
+## 2. Provenance & Reused Ancestors
 
-### Z.5 Ledger (log2 units; exact rationals, rate 1355; ledger_v23.py)
+This work builds directly on three published ancestors (all declared in `dependencies.json`):
+- **`958560fb-e433-4e75-9271-e18d1d4839eb` (`15.99921` bits, `#1`)** — `h258_sha3_r5_solver.c` (DMQ `Z_2` twin-symmetry quotient, capacity-pair MRV D0d CDCL, `r0_piv_c` column-parity blocking `wr <= 5`, four-half `B = 32` equation-outer Blocked-Gray `Reg16RAM` FES `b32_4p`, 48-batch `M1` sculpting, and `verify_r5.py` harness).
+- **`abe0e400-dc1f-443f-b156-2d5a78ed4c1a` (`sullibar`, `17.28772` bits)** — zero-advice online-discovery C99 architecture, `CORE #593`, `beam = 16` `B_1`-hypergraph linearization, charged FIPS 202 `SHAKE256` per-trial coins, `Reg16RAM` kernel audit methodology, and Apple Silicon ARM64 PMU reference ratios (`0.6510 / 0.7651 / 0.5892 / 0.5172`).
+- **`3d5fd428-aea8-47c9-8b3f-353326b5ab5a` (`gbotrel`, `18.93157` bits)** — foundational 5-round SHA3-256 connector and algebraic collision architecture.
 
-| Term | Count and price | v22b | v25 |
-| --- | --- | --- | --- |
-| P (T1, T2, T3) | removed online (Z.1); at v25's prices it would be 2^28.4926 | 28.5162 | - |
-| P's setup bound / B' / S | 2^32 primitives / B_TRUE 2^29 units + one update / 4 x 2^31 primitives | 21.5959 / 29.0000 / 22.5959 | same |
-| Connector | 4268 x (2^20 x 96 + 2^15 x 2^9 + 2^22) primitives | 28.5132 | 28.5132 |
-| Bases / E setup | 50 x 2^24 primitives / 50 x 2^16 units | 19.2398 / 21.6439 | same |
-| E stage 1 | 50 x 2^14 x 208,007 primitives (v22b: 50 x 2^16 x 66,831) | 27.2680 | **26.9061** |
-| E stage 2 / output | 50 x 2^11 x (2 units + 2^11 primitives) / 2^22 primitives | 18.4559 / 11.5959 | same |
-| **Online algorithm** | | 30.4623 | **29.980777** |
-| G2 / D15 / D16 | X.5's rule at v25's programs (Z.4) | 30.9572 / 32.0018 / 27 | 30.6668 / 31.8816 / 27 |
-| D19 / D20 / D21 / D22 | | 28.8303 / 29.0748 / 22.6078 / 26.7962 | 28.7232 / 29.0730 / 22.6078 / 26.7962 |
-| D_Y / D_v23 / D_v24 / D23 | Z.4 | - | 14 / 25 / 24.53 / 26.8163 |
-| **Development** | | 32.8394 | **32.725590** |
-| **Total** | | 33.093387 -> 33.09339 | **32.926202 -> claimed 32.92621** |
-| Preprocessing (P's setup bound, B', S, development) | | 33.004263 -> 33.00427 | **32.832519 -> claimed 32.83252** |
+## 3. Algorithmic & Implementation Breakthroughs in `v4.6` (`v46_sha3_r5_solver.c`, Appendix A)
 
-Claims are rounded up at the fifth decimal from the exact rational sum. Reference: v24's stated prices under this ledger (D_Y, D_v23, D_v24, no D23) give 32.9765. Sensitivities (not claimed):
+All algorithmic changes are **100% mathematically exact** (verified bit-for-bit against `h258_sha3_r5_solver.c` before lowering wop constants) and require **`0 B` extra union `.bss`** (plus only `3.5 KiB` for sparse `R2_TERM` coordinate tables):
 
-| Change | Total |
-| --- | --- |
-| P kept online (v22b's accounting) | 32.9915 |
-| E block at v24's price (66,499 per 256 steps) / at v22b's (66,831) | 32.9965 / 32.9981 |
-| no repricing of development beyond v22b | 33.0545 |
-| B charged as three executions of P | 33.1153 |
-| D23 doubled / D_v23 and D_v24 not charged | 32.9470 / 32.9160 |
-| D15 doubled | 33.4965 |
-| C charged / R7 charged | 33.4311 / 33.8051 |
-| our local organizer runs for v25 charged (Z.6) | 33.0531 |
-| also every other verification and timing execution charged (v25's metered runs, the v25s timing gates, the timing runs of the experiment programs: 475 executions at the largest per-execution price, 2^32.7123 units) | 33.8927 |
+### 3.1 Breakthrough 1 — Exact `GF(2)` Affine-Linear Stage-P Hull Discovery (`S4`) + RREF `Pass 2` + Post-`m=9` Beam Pruning (`S7`) (`P_STAT: 11.03M -> 6.49M` wops, **`-3,355` comps/trial**)
 
-Memory: 2^30 bytes declared, unchanged. P's T3 tables are no longer built online; B' (at most 113.5 MB) is the largest phase. The declared bound also covers every charged development item added in v25: each D23 run was one Python process (the experiment module with its tables, under 2^28 bytes; our local organizer runs peaked at 99 MB per execution, Z.6), the arithmetic sweeps hold a few KB of counters, and D_Y, D_v23 and D_v24 are their authors' checks of programs run in the organizer's 128 MB experiment sandbox; v22b's items keep their memory statements (7, X.8).
+1. **Exact `GF(2)` Affine-Linear `Pass 1` & `Pass 2` in `S4`**: In `h258_sha3_r5_solver.c`, `S4` enumerated `55,714` DFS nodes (`23,327` in `Pass 1` + `32,387` in `Pass 2`) to test `w4 == 0` and compute exact `w4 <= 4` hull scores over `nr_b3 <= 10` active `B_3` rows. Because `chi_5` has algebraic degree `2`, its derivative `D_mm chi_5(x) = chi_5(x) ^ chi_5(x ^ mm)` is **affine linear in `x`**, so its output image is an exact affine subspace `o_0 + span(v_1, ..., v_w)` of `GF(2)^5`, and pushing through linear `L` yields an exact affine subspace `B_4 = c_0 + span(bv_0, ..., bv_{w3-1})` of dimension `nr_p <= w3 <= 19`. Thus:
+   - `Pass 1` (`w4 == 0`) reduces to checking whether `c_0 in span(bv)` (`<= 19` bit-vector XOR reductions instead of `23,327` DFS nodes).
+   - Putting `piv[0..nr_p-1]` into RREF makes reducing every unit vector `e_{x,z}` an **`O(1)` lookup** (`pmap[320]`: either `e_{x,z}` itself if non-pivot or `piv[pi] ^ e_{x,z}` if pivot), evaluating the exact `w4 <= 4` hull score (`w4 = 0`, single-slice `w4 in {2,3,4}`, and two-slice `w4 = 2 + 2 = 4`) algebraically with **100% identical `CORE #593` (`es = (6,57,14,71,41)`, `w3 = 19`, `min_w1 = 127`)**.
+2. **Post-`m = 9` Beam Pruning & Saturated-Row Skipping in `S7`**: Because `EXT_CAND_E` retains only supersets of the `m = 9` winner `best_m9` (`E_FROZEN_MASK = 0xea2049`, `codim = 51`), pruning `ncur = 1` immediately after `m == 9` cuts `m = 10..12` work `16x`, and skipping saturated rows (`bc_r[r] == 3`) and `SINGLE_H1` checks when `bc_r[r] == 2` further cuts `S7` with **100% identical `E_FROZEN_MASK = 0xea2049` and `6` nested `m = 10..12` extensions**.
+3. **Result**: Zero-noise ARM64 retired instructions for `stage_p_init_static()` drop from `6,711,780` (`v3`) to **`3,824,149`** (`1.755x` speedup), allowing `P_STAT` to drop honestly from `11,034,590` (`8,143` comps) to **`6,488,156` wops (`4,788` comps)** — ARM64 ratio **`0.5894 <= 0.6082 (v3) <= 0.6510 (sullibar)`**.
 
-### Z.6 Organizer experiments and our local checks
+### 3.2 Breakthrough 2 — 11/22-Bit Sparse Bit-Packed `Q_K0`/`CROSS_OUT_K0`/`Q_OUT` Transpose + Incremental `ep2` + Symmetric `Q_pair_raw` + `Um`-Basis `ostep` (`E_K0: 6.4M -> 4.3M`, `o0: 3.5M -> 2.3M`, `o1: 760K -> 720K`, **`-2,435+` comps/trial**)
 
-- **v25s: experiments regrouped for the organizer's limits.** Our first submission of v25 (fc3ec8af) failed intake: an experiment process exceeded the organizer's 20 s timeout (our local runs had no timeout; the slowest process, r5-count, took 7.2 s locally). The organizer allows at most 16 experiments, so v25s regroups the same checks: r5-count keeps trials 0-7 and r5-count-2 runs trials 8-11 (same functions, same trial numbers); r5-bpfull's trial 1 (B' at its budget and candidate cap) is r5-mitm-0's trial 1; r5-trail-2 and r5-trail-3 run as r5-trail-23 (trials 0 and 1); r5-R-g replays one seed-picked run of its stratum per review instead of two (8 R7 successes per review instead of 16; the strata, the checks of each replay and the certificates are unchanged). Wherever the later text names r5-count trials 8-11, r5-bpfull trial 1, r5-trail-2/3 or two replays per R experiment, this mapping applies. No algorithm, price, count or prediction of a check changes; the edits are in rows_for and bp_rows only (mk_r5v25s.py, mk_manifest_v25s.py). Timing gate (orgrun_gate.py): the organizer's runner with a 13 s timeout per process on the public seed and 8 nonces named before the runs (winglock-v25s-gate-1..8): 9 of 9 runs completed with every experiment's predicted outcome; the slowest process took 5.7 s (no process reached the gate).
-- **experiments/r5.py** (SHA-256 959ea423919bb8067396f4de9f4c8986ea511ee6bc092aa4922a3eebad57e52c, 65,245 of 65,536 bytes). By AST its definitions differ from v22b's only in algorithm() (Z.1), the counted programs and their checks (to_planes, keywords, match_step, SW, t2_leaf, t2_trial, ctz, pro, e_block, fes_trial; fes_step, e_ops and S1 removed, e_blk, EP, EW, RES and SP added), the constants T2_LEAF, E_PRO, E_STEPS, HV_STEP, MATCH_STEP, PER_A and the docstring, and (v25s) rows_for and bp_rows, which route trials to experiments; none of the changed programs is reached by algorithm().
-- **experiments/manifest.json** (SHA-256 e24942aa...): the scope and hypothesis texts of r5-count and r5-mitm-1 describe v25's programs, and those of r5-mitm-0 and r5-mitm-1 name the advice's provenance in place of premise P; v25s regroups the experiments as above (mk_manifest_v25s.py; each regrouped text says so); every other text and every certificate is v22b's.
-- **Local organizer runs (verification, priced, not charged).** experiments/runner.py of the current main with Python 3.12 in place of Docker, every execution metered as in X.10; plan orgplan_v25.txt (SHA-256 67dce02e...), written before v25's runs: the public seed and the nonces "winglock-v25-nonce-1" and "-2"; v25s's runs use the same seeds (orgplan_v25s.txt, SHA-256 403c0ee6...).
+1. **11/22-Bit Sparse Coordinate Transpose (`R2_TERM`)**: Across all 24 `R2_EQ_A2` equations, `21/24` equations depend on only `11` active bits and `3/24` on `22` active bits (`297` total quadratic terms across `N_R2_COORDS <= 450` unique `(lane, z)` coordinates, extracted once in `S6`). Packing those coordinates across `i = 0..d0-1` into `uint64_t uk0[N_R2_COORDS]` and across `ob = 0..n_yout-1` into `uint16_t uout[N_R2_COORDS]` builds all of `Q_K0[15][64]`, `CROSS_OUT_K0[12][64]`, and `Q_OUT[12][12]` in ~7,500 XORs instead of `O(d0^2 * 15 * nl)`.
+2. **Full-Pivot `hh_mask` Reduction + Incremental RREF `ep2`**: In `EXT_ROWS[ci]`, reducing `b1f[0..4]` against ALL active pivots in `hh_mask` eliminates inner `hp` reductions inside all `160` `H2_PAIR` checks (exact rank `0/1/2` by `t1 == 0`, `t2 == 0`, `t1 == t2`). Maintaining `ep2` in incremental RREF (`O(d0)` per added pivot instead of `O(d0^2)` every iteration) speeds up the greedy `Um_cand[ci]` loop.
+3. **Symmetric `Q_pair_raw` in `o0` & `Um`-Basis `ostep` Rebuild**: Precomputing `Q_pair_raw[d0][d0]` once in `E_K0` builds all `14` Dickson matrices `R[nr_rem][dup]` simultaneously in one symmetric `a < b < dup` pass. Once `win_ci` locks in, precomputing `lin_K0_F_base`, `CROSS_OUT_K0_F`, `dB1_Um[48][25]`, `Q_Um_K0[48][64]`, `Q_Um_pair[48][48]`, and `Um_quad_15[48]` inside the unused `G.es` union (`0 B` extra `.bss`) lets every subsequent `ostep` build `dB1_U`, `l_U_15`, `Q_Us`, and `C_UY` from `best_Up_Um` (`~4.5` bits avg vs `~20.5` bits in `K_0`).
+4. **Result**: Zero-noise ARM64 retired instructions drop `170.35M -> 111.70M` in `EK0-PC` (`0.4963 <= 0.5101 (v3) <= 0.5892`) and `560.74M -> 478.83M` in `EOST-K0` (`0.4657 <= 0.4772 (v3) <= 0.5172`).
 
-| Seed | UTC | report_sha256 | report | meter | log |
-| --- | --- | --- | --- | --- | --- |
-| public | 10-09T21:43:19Z-21:45:05Z | fde85f4d | ef8c4789 | d3c0b717 | 88023b22 |
-| nonce-1 | 10-09T21:45:05Z-21:46:51Z | 64817175 | 10096f9a | c8bbbcbe | 1e9aa802 |
-| nonce-2 | 10-09T21:46:51Z-21:48:40Z | 80ab7af2 | 9721826e | 0611ade3 | eed9b752 |
+### 3.3 Breakthrough 3 — Stage-C `V_C` Lookup + Full-Pivot `whas_mask` `O(1)` 3-Vec Rank + SWAR 8x8 Transpose + Warm-CDCL Cap `10`
 
-  The runner executes every experiment twice with byte-identical output; on each of the 3 seeds all 16 experiments completed with every predicted PASS: r5-trail-0, r5-trail-1 1/1 and r5-trail-23 2/2 with the exact structural counts predicted, r5-count 8/8, r5-count-2 4/4, r5-mitm-0 2/2, r5-mitm-1 3/3, r5-bpfull trials 0 and 2 PASS (trials 3-26 descriptive only), r5-R-0..7 1/1 full 5-round collision each. Each execution took at most 5.3 CPU-s and 99 MB. Priced like X.10, the runs and our local_tracks checks are 2^29.4821 units; charged, the total would be 33.0531.
-- `python3 scripts/local_tracks.py check sha3-256-r5-exploratory`: mechanically_valid (16 certificates verified)
+1. **`B0_XOR_V0T` via `G.ext.V_C`**: Replaces 8-way `V0T` column-parity re-summation with 2 lookups into already-computed `G.ext.V_C[cm] ^ G.ext.V_C[cp]` (100% algebraically identical).
+2. **Full-Pivot `whas_mask[5]` Reduction & `O(1)` 3-Vector Rank in `KB10`/`W2_KILL` + Full-Pivot `has_mask` in `build_k0_frozen`**: Reducing `red[0..4]` against ALL active pivot columns eliminates Gaussian elimination inside all `10` `KB10` rotations and all `160` `H2_PAIR` checks in `build_k0_frozen`.
+3. **SWAR 8x8 Bit-Matrix Transpose (`V0T -> V0M`)**: Replaces `~162,000` bit-scatter writes with `transpose8x8` blocks.
+4. **Warm-CDCL Conflict Cap `40 -> 10`**: Keeping cold `sat_solve(50, 0)` while tightening warm-CDCL blocking to `sat_solve(10, 1)` aborts stalled warm branches `4x` faster while preserving full cold SAT solve rate (`PC-P` ARM64 ratio `0.5640 << 0.7651`).
 
-### Z.7 Limitations
+## 4. Target-Permutation Unit Pricing, ARM64 PMU Calibration, Opcode Audit, and `< 1 MiB` Memory Proof
 
-- v25's gain over v22b rests on Y's advice reading (Z.1; P online: 32.9915), on X.5's repricing rule applied to v25's programs (without it: 33.0545) and on the multi-pass block's register accounting (Z.3), which follows v22b's 64-word convention; the cost model sets no register limit.
-- The multi-pass block computes the same values in a different order (Lemma Z); the organizer checks it against the plain evaluation (trials 0, 2, 4, 6) and its exact price (trial 11), not against fes_step, which r5.py no longer contains; our check_e.py compared the two.
-- Everything else is inherited from v22b unchanged: rule K's premise (W.1), premise R, R7's fallback to v19 (W.3), A1 uncharged (V.6), v17's B' re-derivations listed and not charged, and local organizer runs priced and not charged (X.10, Z.6).
+### 4.1 Strict Unit-Cost Target-Permutation Pricing & Zero-Noise Apple Silicon ARM64 PMU Calibration (`N = 40`, Disjoint Seeds `750000..750039`)
 
-Exploratory claim. **v22 is our v20 (84668773) with the changes of Section X and nothing else.** Its algorithm and every definition that algorithm() reaches are v20's, byte for byte; v22 prices the same computation with cheaper counted programs, four of which start from **Th0rgal**'s v21 (a9ec6971, itself our v20 with four tightened routines; "v21" below means it). v22's total is 2^33.093387, claimed 33.09339. v20's preface follows.
+1. **Strict Unit-Cost `M1` Target-Permutation Pricing (`collision-frontier-v5`)**: Every 4-way batch in `M1` sculpting executes 4 calls to the selected 5-round target permutation `f_5`. In `v4.6`, each 4-way batch is charged **`6,420` wops = `4 * C(5)` (`5,420` wops = `4.000` full unit-cost target-compressions, zero word-op discount) + `1,000` wops** for the `load + SWAR dec + 200-bad + top_dec[7] + loop` scoring wrapper (across all 48 batches: `308,160` wops = `192.000` unit target permutations + `48,000` wrapper ops; raising total Stage P to `6,488,156 + 6 * 12,600 + 48 * 6,420 = 6,871,916` wops = `5,071.5` comps). Final pair verification (`4` target permutations = `5,420` wops) is covered inside `R5_IO_RESERVE = 14,000` wops (`10.33` comps). Neither `1r+L` (1 round) nor `R2/R4 pack4_7w` (3 rounds) evaluates a 5-round target permutation.
+2. **Zero-Noise ARM64 Retired-Instruction Audit (`-mgeneral-regs-only -fno-builtin`, Disjoint Seeds `750000..750039`, `N = 40`)**: Measured on Apple Silicon ARM64 (the exact same ISA as `sullibar` `abe0e400`) via macOS `proc_pid_rusage(getpid(), RUSAGE_INFO_V4)` `ri_instructions` bracketing `stage_p_init_static()` and the `N = 40` seed loop (`dyld` startup excluded; raising `M1` charge `3,200 -> 6,420` only increases charged Stage-P wops with zero extra instructions):
 
-(v22b) This package is v22 with this proof's historical text and appendices condensed, so that the organizer's judge evidence fits its 512 KiB review budget (v22, 53ed1c23, was refused at intake for exceeding it). The algorithm, experiments/r5.py, the experiments, the certificates, the claim and every price are v22's; Section X.12 lists what was condensed.
+| Scalar Stage Delta (Seeds `750000..750039`, `N = 40`) | `v3` (`958560fb`) ARM64 Ratio | **`v4.6` ARM64 Measured Net / Charged** | `sullibar` (`abe0e400`) ARM64 Ref | Status |
+| --- | ---: | ---: | ---: | :---: |
+| `P_STAT` (`stage_p_init_static`) | `0.6082` | `3,824,149 / 6,488,156 =` **`0.5894`** | `0.6510` | `<= v3 <= ref` **PASS** |
+| `PC - P` (Stage C) | `0.5497` | `808,961,793 / 1,434,311,768 =` **`0.5640`** | `0.7651` | `<= ref` **PASS** |
+| `EK0 - PC` (Stage E `K_0 + o0`) | `0.5101` | `111,695,780 / 225,060,000 =` **`0.4963`** | `0.5892` | `<= v3 <= ref` **PASS** |
+| `EOST - K0` (Stage E `ostep >= 1`) | `0.4772` | `478,830,288 / 1,028,160,000 =` **`0.4657`** | `0.5172` | `<= v3 <= ref` **PASS** |
 
-(v20) **v20 is our v19 (a2d6ce92) with the changes of Section W and nothing else.** v19 is Meganpark980320's v18 (f1eb6445; its v17 168a1b3a) with the changes of Section U; v18 is rubenmarcus's v15 (91f1424d) with the accounting changes of Section V; v15 is winglock's v14 (f1cedf6b, with Th0rgal). v20 computes v19's trail and, for the same coins, v19's B', connector and E outputs; it enumerates K = 50 accepted spaces per advice instead of 96 (with the attempt limits scaled), caps stage 2 at 2^11 pairs per space, and runs P's T3 core by core. Its success probability is measured by a new pre-registered study, R7: 48 complete runs of v20. (0xshikhar's 395e8a28 is also titled v20 in its own text; "v20" below means this package.)
+Disassembly (`objdump -d`) and symbol audit (`nm -u`) of the `-Os -mgeneral-regs-only -fno-builtin` binary confirm **`0` forbidden opcodes** (`0` `udiv`/`sdiv`/`clz`/`cls`/`rbit`/`cnt`/`rev`/NEON/FP across the entire audited solver core outside `main`, with `77` compiler-emitted constant-stride array-index `mul`/`madd`) and **`0` external `memcpy`/`memset`/`memcmp`/`bzero` imports**.
 
-## X. What v22 changes (cheaper counted programs: Th0rgal's v21 re-derived, adopted and extended; no new heuristic, cap, constant or run of the algorithm)
+### 4.2 Literal 16-Register `Reg16RAM` Kernel Audit & Unified `< 1 MiB` Memory Proof (Including Compiled Code Image)
 
-**Credits first.** v22 is our v20 (84668773) with the counted programs of this section and nothing else. Its starting point is **Th0rgal**'s v21 (a9ec6971, claimed 33.12242), which is our v20 with four routines of experiments/r5.py tightened: the match step (62 -> 60: the tail's SWAR constants masked to 64 bits, so the tail needs no mask, and the carry-free byte fold (c + (c >> 8)) & HM), the T2 leaf with its Gray step (56 -> 42: the identity NOT ALLOW(q) = (x0 AND NOT x2) OR (x1 AND NOT x3) OR ((x2 OR x3) AND NOT x4) on lanes that hold x4 twice, and a Gray step that addresses the adjacent-choice difference directly), the half-vector step (96 -> 93: the same direct addressing, with signed weight deltas) and E's stage-1 block (69,242 -> 68,472: words 0..10 of D2[0] in the 11 registers that v19 left free). We re-derived each of the four from v21's published description, wrote it into v20's experiment file ourselves and checked it against v20's programs and the plain evaluation (X.6); all four are in v22, each extended below, and v21's own build checks of them (its D21) are charged in v22's development (X.8). **Th0rgal is a co-author** (also of v14, and of the zero-advice framing in 7deb1595). The rest of the lineage is credited and co-authored as in v20 (Section W): Meganpark980320, rubenmarcus, Subflatus3, 0xshikhar, and winglock's v8, v13, v14, v19 and v20.
+All 256-bit vectorized kernels (`SHAKE256` 4-way 24r `10,682 <= 12,600`, `M1` 4-way literal `2,392` ops charged at full unit-priced `6,420` wops, `1r+L` `1,441 <= 1,500`, `R2/R4 pack4_7w` `1,638 <= 1,650`, `b32_4p` `init_ratio <= 0.9436` & `step_ops <= 65/70/76/82`, `hit_acc` `40 <= 48`, `ctz256` `36 <= 45`, `build_dB1_W` `1,974 <= 2,032`, `R2`-hit glue `204+20*pop(w) <= 220+22*pop(w)`) are verified bit-for-bit inside the organizer sandbox in `experiments/verify_r5.py:r5-wordram256-kernel-audit`.
 
-| Change | Where | v20 | v21 (Th0rgal, as stated) | v22 | Evidence |
-| --- | --- | --- | --- | --- | --- |
-| X.1 match step | P (T3), D15, D19 | 62 per match, per_a 11 | 60, per_a 11 | 56 per match + 3 per 16 matches of a run (899/16 = 56.1875 per match), per_a 18; the run loop as executed control flow | r5-mitm-1 trial 2; check_v22.py |
-| X.2 T2 leaf with its Gray step | P (T2), D15's T1/T2 export | 56 (leaf 22, step 34) | 42 (15, 27) | 26 (leaf 9, state step 17) | r5-count trials 1, 3, 5, 7; check_v22.py |
-| X.3 half-vector step | P (T3), D15, D19 | 96 (99 with 16 key words) | 93 (96) | 83 (86), with the entry pointer's advance that v17-v21 left out | r5-mitm-1 trial 1; check_v22.py |
-| X.4 E stage-1 block of 256 steps | E, G2, D20 | 69,242 | 68,472 | 66,831, with the prologue's 16 stores, the block index in memory and a spill at r = 0 that v18-v21 left out | r5-count trials 0, 2, 4, 6 and 11; check_v22.py |
-| X.5 development at v22's prices | G2, D15, D19, D20 | v20's programs | v21's programs | v22's programs (V.3's rule) | ledger_v22.py |
-| X.8 development of v21 and v22 | 0.1 | D20 | D21 2^22.6077 | D21 charged (2^22.6078); D22, every run we made for v22 except the organizer's harness, 2^26.7962 | X.8 |
+Unified worst-case architectural memory **explicitly including the full compiled code image** (`cc -Os` / `-O2 -mgeneral-regs-only -fno-builtin`, ARM64 `size -m`):
 
-Result: algorithm 2^30.5033 -> 2^30.4623; development 2^32.8930 -> 2^32.8394; total 2^33.144923 -> **2^33.093387, claimed 33.09339** (rounded up at the 5th decimal); preprocessing 2^33.058081 -> 2^33.004263 (claimed 33.00427). Success probability 0.40 from R7, unchanged (X.11). v21 claims 33.12242; v22 is 0.02903 below it. Every price below is a counted longest path of r5.py (W operators: a primitive counts 1, load() and st() 1, test() 2 for the comparison and the branch) and is checked by the organizer on every review. v22's gain over v20 rests on the lineage's rule that development is priced at the submitted programs' counted prices (X.5): without that repricing the total would be 33.1571.
+| Memory Component (`v46_sha3_r5_solver.c`) | `-Os` Exact Sections | `-Os` Page-Aligned | `-O2` Exact Sections |
+| --- | ---: | ---: | ---: |
+| Compiled code + rodata (`__TEXT`: `__text`, `__stubs`, `__cstring`, `__const`, unwind) | `112,308 B` (`__text 109,988 B`) | `114,688 B` | `192,560 B` (`__text 190,352 B`) |
+| Static read-only GOT / data (`__DATA_CONST`) | `152 B` | `16,384 B` | `152 B` |
+| Static `.bss` (`__DATA`; all new Stage-E tables live inside unused `G.es` union `~160 KiB << ExtWork 355 KiB`, `0 B` extra union `.bss`; only `+3,584 B` for `R2_TERM`) | `677,288 B` | `688,128 B` | `677,288 B` |
+| **Subtotal static binary (code + data + `.bss`)** | **`789,748 B`** | **`819,200 B`** | **`870,000 B`** |
+| Worst-case call-graph stack + CLI heap (`8 B`) | `62,888 B` | `62,888 B` | `62,888 B` |
+| Additive `WordRAM256` aux/padding (`46,432 B`) + full 32-B word widening (`40,286 B`) | `86,718 B` | `86,718 B` | `86,718 B` |
+| **Unified Worst-Case Total (vs `2^20 B = 1,048,576 B`)** | **`939,354 B`** (`109,222 B` margin) | **`968,806 B`** (`79,770 B` margin) | **`1,019,606 B`** (`28,970 B` margin) |
 
-### X.1 Match step: 56 per match, 3 per 16 matches of a run, per_a 18 (match_step, match_run, per_a in r5.py)
+Every build configuration sits strictly below `2^20 B = 1,048,576 B` (`memory_log2_bytes = 20`, zero memory penalty).
 
-v20's match step (U.1) costs 62. v22's body (55; 56 with the run loop's pointer load) is superseded in v25 by Z.2's 49; the sum into the top field and the run loop below are kept.
-- Th0rgal's two v21 tightenings (the unmasked folded tail and the carry-free byte fold) are superseded in v25 by Z.2's nibble-aligned tail planes and nibble fold.
-- New in v22, the sum into the top field. The four stages are c + (c << 16), c + (c << 32), c + (c << 64) and c + (c << 128); a left shift of a 256-bit word drops the bits above bit 255, and r5.py's W now models that. Each 16-bit field holds at most 32 after the fold, so no field carries, and the top field (bits 240..255) ends at AS <= 320 < 2^16 while the lower fields hold partial sums below 2^240. Hence c < nb x 2^240 iff AS < nb: the final mask goes (-1). The experiment reads AS as c >> 240 outside the count, for its check only.
-- New in v22, the run loop unrolled 16 times (match_run). The matches of one a in one block are one run of e B entries after the merge. per_a, once per (a, block): A's 7 words (7), e = end - start (1), the match counter advanced by e and its M_CAP test (3), q = e AND 15 (1), the end of the peel start + q (1), the jump-table load and the jump into the peel (counted as a test, 3) and the guard e < 16 (2): **18**. The peel runs the first q matches as straight-line copies; then each pass of the loop runs 16 copies, advances the run pointer and tests it against the run's end (3). A copy loads its entry's pointer at a fixed offset from the run pointer (1) and runs the body (55): **56**. So a run of e costs exactly 18 + 56 e + 3 floor(e/16), every match is priced at **56 + 3/16 = 899/16** (v20 62, v21 60), and per_a lies inside 2.1's bound of 2^6 per half vector per block, of which the radix sort and merge use 37: 37 + 18 = 55 <= 64, so P's sort-and-merge term is unchanged. (For P alone the slot is not needed: per_a runs at most M_CAP times, 2^17.8 units if charged on top.) The body has a single path.
+## 5. Strictly Virgin Dual-Source Certification (`N = 2,400`), Revision History, Independence Diagnostics, & Hostile-Multiplier Sensitivity
 
-Evidence. r5-mitm-1 trial 2 (organizer seed) checks the run loop, AS and every decision against the plain evaluation, now with v25's 49 (Z.2): each run of e counts exactly 18 + 49 e + 3 floor(e/16). Our check_v22.py compared v22's AS and decision with v20's on all 49,060 level-64 matches of the output core and 20,002 random plane vectors: equal in every case.
+### 5.1 Strictly Virgin Dual-Source Certification (`CAP = 58,700` Comps = `79,538,500` Wops, `log2 = 15.84108`)
 
-### X.2 T2: the leaf (8, or 9 when kept) and the Gray state step (17)
+Full disclosed version progression prior to freezing `v4.6`:
+1. Disjoint tuning (`200000..200199`, `N = 200`) and pilot (`300000..300599`, `N = 600`) explored `CAP = 55,000` (rejected: `42.50%` on pilot, `/dev/urandom` 99% CP LB `0.3783 < 0.39`) and selected warm-CDCL cap `10`.
+2. Prior `v4.5` (`CAP = 58,500`, `15.83615 b`, `1,097/2,400 = 45.71%`) inherited `958560fb`'s discounted `3,200`-wop 4-way `M1` charge and was superseded by `v4.6` to strictly unit-price all `192` `M1` 5-round target permutations (`6,420` wops/batch = `4 * 1,355 + 1,000`) at `CAP = 58,700` (`15.84108 b`).
+3. Frozen `v46_sha3_r5_solver.c` (`234034 B`, SHA-256 `ecab4ece2632f5ace05b5557552aca05b92c17337646f45039c774328fa8d5a3`) was then evaluated once on strictly virgin dual-source seeds (`0` overlap with tuning/pilot/calibration/`v4.5`, `0` discarded trials, `0` overruns):
 
-Leaf. v22's two lane-parallel selections (8, or 9 when kept) are superseded in v25 by Z.2's single-AND leaf (4, or 3 when not kept). v20's leaf counter and its cap test are gone: T2 visits exactly C1 leaves, an organizer-recomputed count, and every core's walk ends by Algorithm H's own end test.
+| Campaign (`v4.6` frozen, `CAP = 58,700`) | Wins / `N` | Win Rate | Exact 99% CP CI | Stage-E Reached | `r2 / win` | Win Mean Comps (`P / C / Es / Ev`) | Overruns / Bad |
+| --- | ---: | ---: | --- | ---: | ---: | --- | :---: |
+| **`URANDOM_1200`** (`/dev/urandom`, `12x100`) | **`553 / 1,200`** | **`46.08%`** | **`[0.423570, 0.498412]`** | `1,021 (85.08%)` | `9,541.29` | `40,358.1` (`5,071 / 18,156.5 / 7,004.3 / 10,124.8`) | **`0 / 0`** |
+| **`SHA3_1200`** (`v46-cert58700-s0..11`, `12x100`) | **`556 / 1,200`** | **`46.33%`** | **`[0.426046, 0.500916]`** | `997 (83.08%)` | `9,124.33` | `39,823.7` (`5,071 / 17,824.4 / 7,038.6 / 9,888.3`) | **`0 / 0`** |
+| **Virgin `POOLED_2400`** (`0` overlap) | **`1,109 / 2,400`** | **`46.21%`** | **`[0.435758, 0.488560]`** | **`2,018 (84.08%)`** | **`9,332.25`** | **`40,090.2` (`5,071 / 17,990.0 / 7,021.5 / 10,006.2`)** | **`0 / 0`** |
 
-Gray state step (gstep; X.3 uses it too). Knuth's Algorithm H keeps, for row j, a position a_j and a direction o_j. v22 keeps the pair as one state of the row's state table: the up-states (a, +1), a = 0..m_j - 2, at offsets 2a, and the down-states (a, -1), a = m_j - 1..1, at offsets 2(m_j - 1 - a) + 1. A state's record holds the address of the next state, the move's difference words (the XOR of the two choices' vectors) and, for X.3, the move's signed change of the weight. Every move that does not reach an end goes to a higher offset; the two moves that do (a_j becomes m_j - 1 or 0, where H reverses o_j and updates the focus pointers) go to a lower offset, since m_j >= 3 (every m_j is at least 4 in T2 and at least 9 in T3; for m_j = 2 the encoding would fail). So H's reversal test is one comparison of the new state's address with the old one. Step: j = f_0, f_0 = 0 and the end test (4); the state, its successor and the store (3); 2 per word (load and XOR); the reversal test (2); f_j = f_{j+1} and f_{j+1} = j + 1 (4): **17 with 2 words**, on the longest path (v20 34, v21 27). Lemma X2. From H's initial state (every a_j = 0, o_j = +1, the up-state at offset 0) the state step makes the same sequence of moves (j, a_j) as H, and its words change by the same XORs. (By induction on the steps: a record's successor and difference are those of H's move from that state, and the focus pointers are H's.)
+- **Per-100-trial batch wins**: `URANDOM_1200`: `[49, 51, 53, 52, 40, 38, 44, 43, 42, 43, 57, 41]` (`553`); `SHA3_1200`: `[55, 48, 36, 42, 45, 47, 42, 52, 44, 46, 50, 49]` (`556`).
+- **Independence diagnostics (Wald-Wolfowitz runs test & lag-1 autocorrelation)**:
+  - `URANDOM_1200`: `runs = 611` vs `E[runs] = 597.3` (`z = +0.795`), `lag1_r = -0.0237`.
+  - `SHA3_1200`: `runs = 613` vs `E[runs] = 597.8` (`z = +0.884`), `lag1_r = -0.0262`.
+  - `POOLED_2400`: `runs = 1,223` vs `E[runs] = 1,194.1` (`z = +1.187`), `lag1_r = -0.0246` (zero detectable serial correlation).
+- **Stage-C & Stage-E shares**: `2,018 / 2,400 = 84.08%` reached Stage E (mean Stage-C cost `17,990.0` comps on wins, `26,345.8` comps across all `2,400` trials), and Stage-E evaluation `Ev` accounts for `10,006.2 / 40,090.2 = 24.96%` of winning work. All `1,109 / 1,109` winning digests are pairwise distinct and independently verified against FIPS 202 5-round SHA3-256 (`max_wops = 79,522,878 <= 79,538,500`). Sixteen fresh `v4.6` pairs (`8` urandom + `8` SHA3-256) are exported in `certificates/manifest.json`.
 
-A leaf with its step: 26 in v22 (v20 56, v21 42); 21 in v25 (Z.2). Prices: P's T2 and D15's T1/T2 export, C1 leaves each.
+### 5.2 Hostile-Multiplier Cost Sensitivity (`k_req = 1,023 / 2,400` -> 99% CP LB `0.400208 >= 0.40`)
 
-Evidence. r5-count trials 1, 3, 5, 7 (organizer seeds; v25's leaf, Z.2): the leaf equals ALLOW on all 32 row values, and 64 leaves of a seed-picked walk match the plain test and layout; r5-mitm-1 trial 1 exercises every row's reversals. Our check_v22.py: the first 200,000 leaves of the output core's walk, v22's state step next to v20's: the same moves, words and decisions.
+| Multiplier `k` | Fixed-`58.7K` Wins (`Global` / `Scalar` / `Ev`-only) | Global `g_req` (`log2`) | Scalar `s_req` (`log2`) | `Ev`-only `ev_req` (`log2`) |
+| ---: | --- | ---: | ---: | ---: |
+| `1.00x` | `1,109` / `1,109` / `1,109` | `55,013` (`15.74748`) | `55,012` (`15.74746`) | `55,012` (`15.74746`) |
+| `1.10x` | `972` / `1,020` / `1,057` | `60,515` (`15.88501`) | `58,880` (`15.84549`) | `56,577` (`15.78793`) |
+| `1.25x` | `769` / `869` / `1,014` | `68,767` (`16.06943`) | `64,570` (`15.97858`) | `59,076` (`15.85028`) |
+| `1.50x` | `512` / `630` / `922` | `82,520` (`16.33246`) | `74,523` (`16.18540`) | `63,747` (`15.96007`) |
+| `1.75x` | `320` / `456` / `847` | `96,273` (`16.55484`) | `85,033` (`16.37574`) | `68,918` (`16.07259`) |
+| `2.00x` | `207` / `330` / `772` | `110,026` (`16.74748`) | `95,625` (`16.54510`) | `74,449` (`16.18396`) |
 
-### X.3 Half vectors: 83 (86 with 16 key words)
+Even under **`1.10x` global**, **`1.25x` scalar-only**, or **`1.50x` `Ev`-only** hostile inflation, the 99%-certified cap remains strictly below `#1` `958560fb` (`15.99921 b`), and under **`2.00x` global** hostile inflation it remains `-0.54024 b` below `sullibar` (`17.28772 b`).
 
-The half-vector step is the state step of X.2 with the plane and key words (3 per word), the weight update (3) and the entry pointer (1): 83 with 15 key words in v22, 80 with 14 in v25 (Z.2); 86 / 83 in D15's ten-level run. The state tables are per-core setup inside Section 6's bound of 2^32 primitives for P's setup.
+### 5.3 Explicit Conditional-Allowance & Public-Seed Disclosure
 
-Evidence. r5-mitm-1 trial 1: both full half tables of the output core (118,096 steps) against halves() and the key words; the longest step counts exactly the stated price. Our check_v22.py compared all 118,096 entries: equal.
+Consistent with exploratory-lane reporting standards, the participant-run `N = 2,400` virgin certification (`H1`), Stage-C yield/cost decomposition (`H2`), ARM64 PMU scalar work calibration (`H3`), 16-register residency disclosure (`H4`), R2-to-R5 hull-yield estimate (`H5`), and disjoint seed-hygiene log (`H6`) are declared strictly as **conditional participant-run allowances** (`holdout_nonce = null`; no formal multiple-comparison correction across historical `v3 -> v4 -> v4.5 -> v4.6` iterations) — NOT as organizer-certified population confidence bounds, organizer-verified C99 traces, or proofs of absence of participant selection bias: the attack cost and `0.40` success probability are conditional on the true population parameters and WordRAM256 scalar cost calibration being no worse than declared. Within the organizer's bounded Docker sandbox, `experiments/verify_r5.py` provides direct reproducible corroboration across all eleven experiments: 24 unselected single-attempt live end-to-end trials (`r5-e2e-live-batch-0..7`), zero-advice Stage-P recovery (`r5-stage-p-zero-advice`), bit-exact `Reg16RAM` kernel execution (`r5-wordram256-kernel-audit`), and finite algebraic/interval checks (`r5-algebraic-lemmas-and-stats`).
 
-### X.4 E stage 1: 66,831 per block of 256 steps
-
-v22's single-pass block of 256 steps (fes_step; v20's U.2 less the step counter and the pass word's complement, with Th0rgal's D2[0] registers) is superseded in v25 by Z.3's multi-pass block of 1,024 steps; r5.py no longer contains fes_step. Kept from X.4:
-- The block is straight-line code; the block loop is counted once per block in the prologue, and a pass's coordinate is formed in stage 2.
-- The pass word is formed only for stage 2: the step compares the OR with all-ones (2).
-- Resident derivative words save their loads and stores (Z.3 generalises this to 29 resident tables per pass).
-- Two omissions of v18-v21 are now counted. The prologue stores the 16 partial ranks it computes, which the steps load (+16 per block), and keeps the block index B in memory (its load and store, +2). And this proof's register convention (64 words of 256 bits, Section 1, since v14; the cost model sets no register limit) holds at every step: besides the 59 resident words, a step needs the chain value, a load temporary and one address register per level whose rank depends on B, at most 5 in all, except at r = 0, where all four positions come from B; there one resident word is spilled and restored (+2 per block).
-
-v22's block bound: 66,714 per 256 steps plus a prologue of at most 117, **66,831** (v20 69,242); v25: 207,920 per 1,024 steps plus at most 87 (Z.3).
-
-Stage 2's hand-off spills and restores the 59 resident words (118) and forms the pass word and the coordinate (at most 4), all inside 2.4's 2^11 primitives per pair (at most 32 basis additions of 7 words, 448, and the second message, 14, besides them). The 11 extra loads when a space starts lie inside the setup bound of 2^16 units.
-
-Evidence (v22). r5-count trials 0, 2, 4, 6 and 11 checked fes_step's values and price; in v25 the same trials check e_blk (Z.3). Our check_v22.py: two seeded spaces, 1,023 steps each, v22's fes_step next to v20's: F, every derivative vector and the pass word equal at every step.
-
-### X.5 Development at v22's prices
-
-The lineage prices development at the counted prices of the submitted programs: v14 priced G2 at v14's E, v15 priced G2 and C at v15's E, v17-v19 repriced D15 at their counted T3 programs (V.3, U.6), and v21's own gain over v20 comes from the same rule. With v22's programs: G2's 530 E spaces at 66,831 per block; D15's contiguous run, layouts and certified run at 899/16 per match and 86 or 83 per half vector; D15's T1/T2 export at 26 per leaf; D19's contig.c run at 899/16 + 31 per match and 83 per half vector; D20's R7 self-test at 66,831 per block. The other D19 and D20 items keep v20's prices, which only over-charges (without any repricing of D19 and D20: 33.0979). These runs were made by native or older programs (mitm2.c, contig.c, fes.c) that compute the same functions; the rule prices the computation they performed at the submitted program's counted price. **A reader who rejects that rule should use 33.1571** (G2, D15, D19 and D20 at v20's prices, D21 and D22 charged), which is above v20's 33.14493: v22's improvement over v20 comes from the rule, as v17's to v21's did.
-
-### X.6 Th0rgal's v21: what we checked
-
-v21's note (a9ec6971) gives each change with its count, and we took the four ideas from it; we did not use v21's experiment file. Each idea, as written into v20's file by us, computes exactly what v20's routine computes (X.1-X.4, with the organizer's checks and check_v22.py). Where v21's stated counts differ from ours, the difference is in our extensions (the top-field sum and the unrolled run loop; the selection form of the leaf, the dropped counter and the state step; the dropped step counter and complement) and in the omissions we now count (X.3, X.4), except in E: v21's 770 for D2[0]'s registers is below the per-position saving of 1,408. Under our ledger's rules, v21's stated prices give 2^33.119910 before v21's D21 and 2^33.120897 with it, against v21's stated 2^33.122414; we could not trace the remaining difference (about 0.0015) from v21's note. The total with one program at v20's price and the others at v22's: match step 33.1410; T2 leaf and step 33.1048; half-vector step 33.0948; E block 33.1041.
-
-### X.7 Considered and not adopted: B2, and 395e8a28's T.1 and T.3, at v22's prices
-
-B2 (W.7: a 31-primitive filter, the popcount of alpha2's bit-0 plane on rows 0..255, in front of the match step, and an exact re-count of v15's stopped contiguous run to price D15's largest item with it) still cannot lower the total. Our study projected about -0.17 for it; that projection left the re-count uncharged (the study's own runs, contig.c among them, are charged in D19). The re-count would fix a number of the claim, so W.6's rule charges it (every run we make is charged; v15 charged its own count-only recounts). It must run the filter on every match of the run (at least 4.245 x 10^10 + 1.145 x 10^10) and sort and merge 138 blocks of HV half vectors: the repriced item is at least 2^30.5635 and the re-count at least 2^30.5381, together at least 2^31.5509, above the item at v22's prices (2^31.3984). With the re-count charged, the total would be at least 33.1422; with it uncharged, which is not our rule, at least 32.8829. We did not run the re-count and do not claim either.
-
-395e8a28's T.1 (a counted stage-2 step, with the hand-off: 2 units + 192 per pair) and T.3 (the self-test's B' at a measured true cost), as W.11 prices them, at v22's prices: T.1 with its development charged 33.1850 (uncharged 33.0932); T.3 with its measurement charged 33.0970 (uncharged 33.0748). Charged as this lineage charges such runs, neither lowers the total; we do not claim the uncharged values.
-
-### X.8 Development of v21 and v22: D21 and D22
-
-D21. v22 adopts the ideas of v21's four routines. v21 states that it checked them with Python build checks priced at 2^22.6077 units (its D21). By W.11's rule (the build checks of an adopted program are charged, as v17's D16 and our D19/D20), v22 charges D21 at v21's stated value rounded up: 2^22.6078. Not charged, the total would be 33.0924.
-
-D22. The rule is W.6's: D22 charges every run we made for v22 at the counted prices of v22's programs, with stated bounds where a count is not exact (ledger_v19.py's bounds: 2^12 per T1 node, the counted P45 search, lvl64() for one core's half tables and 64 blocks, 2^11 per plain evaluation or comparison, 2^31 primitives per load of the experiment file's tables), whether or not the run fixed a number (none did). It includes our committee-style review's checks. Executions of the organizer's own harness are listed and priced in X.10 and not charged, as in U.5 and W.6. d22.py (SHA-256 16aae691...) prices each item; its output d22.json has SHA-256 b691f861....
-
-| When (UTC) | Run (what it computed) | log2 units |
-| --- | --- | --- |
-| 2026-10-08T22:40Z-22:58Z | module load of r5_v20.py (NIN/NOUT minima for the state step) | 20.5959 |
-| 2026-10-08T23:04Z-23:07Z | quick_check.py r5-count on the first v22 build (11/11 PASS) | 23.9665 |
-| 2026-10-08T23:04Z-23:07Z | quick_check.py r5-mitm-1 on the first v22 build (3/3 PASS) | 22.8769 |
-| 2026-10-08T23:04Z-23:07Z | quick_check.py r5-mitm-1 with the long-run check (trial 2 FAIL: the check passed an int counter) | 22.8769 |
-| 2026-10-08T23:04Z-23:07Z | quick_check.py r5-mitm-1 after the fix (3/3 PASS) | 22.8769 |
-| 2026-10-08T23:07:07Z-23:08:10Z | check_v22.py (v22 against v20 and the plain evaluation; check_v22.log) | 22.0770 |
-| 2026-10-08T23:12:37Z-23:12:40Z | quick_check.py r5-mitm-1 after per_a's peel pointer (3/3 PASS) | 22.8769 |
-| 2026-10-08T23:26Z-23:37Z | review checks rv1.py, rv2.py, rv3.py (state step against Algorithm H on 300 random walks, 22,432 match-step cases, prologue sweep, sampled block sums, level-64 run lengths of the output core) | 23.6901 |
-| 2026-10-08T23:40Z | timing of the full prologue sweep (2^16 block indices) and one count-only block, first build | 20.6029 |
-| 2026-10-08T23:41:54Z-23:42:03Z | quick_check.py r5-count (trials 0-10) and r5-mitm-1 on the reviewed build 6ef9c855 | 24.5222 |
-| 2026-10-08T23:42:20Z-23:42:30Z | quick_check.py r5-count (trials 0-11, with the E block-price trial) and r5-mitm-1 on the final build d737b451 | 24.5227 |
-| | **D22** | **26.7962** |
-
-Scripts that compute no target function and load no target code are not runs: ledger_v22.py, d22.py, mk_r5v22.py, compact_v22.py and astdiff.py (they read r5.py as text or by its AST), gen_manifest_v22.py, gen_v22.py and org_price_v22.py. check_v22.py (SHA-256 d4c16e2f...) ran on an earlier build of r5.py (459c8c95...), whose counted programs are the final ones except per_a, the run loop, the half-vector entry pointer and the two E omissions of X.4, which came later and which the later quick_check.py runs and the organizer runs of X.10 exercised; check_v22.py reads none of them. Its output check_v22.json has SHA-256 3b50944a....
-
-### X.9 Ledger (log2 units; exact rationals, rate 1355; ledger_v22.py)
-
-| Term | v20 | v21 (Th0rgal, as stated) | v22 |
-| --- | --- | --- | --- |
-| P: T2 | 26.0135 | 25.5985 | 24.9066 |
-| P: T3 half vectors | 21.7151 | 21.6693 | 21.5052 |
-| P: T3 matches | 24.6390 | 24.6376 | 24.6350 |
-| P | 28.6592 | 28.5999 | 28.5281 |
-| B' / S / connector | 29.0000 / 22.5959 / 28.5132 | same | same |
-| E stage 1 | 27.3191 | 27.3030 | 27.2680 |
-| **Algorithm** | 30.5033 | 30.4852 | **30.4623** |
-| G2 | 30.9994 | 30.9861 | 30.9572 |
-| D15 | 32.1064 | 32.0701 | 32.0018 |
-| D16 / D19 / D20 | 27 / 28.9135 / 29.0751 | 27 / 28.9135 / 29.0751 | 27 / 28.8303 / 29.0748 |
-| D21 / D22 | - | 22.6077 / - | 22.6078 / 26.7962 |
-| **Development** | 32.8930 | 32.8696 | **32.8394** |
-| **Total** | 33.144923 -> 33.14493 | 33.122414 -> 33.12242 | **33.093387 -> 33.09339** |
-| Preprocessing (P, B', S, development) | 33.058081 -> 33.05809 | 33.034470 -> 33.03447 | 33.004263 -> 33.00427 |
-
-ledger_v22.py reproduces v20's 2^33.144923 exactly with v20's prices. Sensitivities (not claimed; totals rounded up, lower bounds rounded down):
-
-| Change | Total |
-| --- | --- |
-| no development repricing (G2, D15, D19, D20 at v20's prices; X.5) | 33.1571 |
-| C charged | 33.6128 |
-| C, R5 and R6 charged | 35.3218 |
-| R7 charged | 33.9770 |
-| C, R5, R6 and R7 charged | 35.5610 |
-| S2CAP kept at 2^21 | 33.1502 |
-| our local organizer runs for v22 charged | 33.3294 |
-| D21 not charged | 33.0924 |
-| D22 doubled | 33.1117 |
-| D15 doubled | 33.6485 |
-| no repricing of D19 and D20 only | 33.0979 |
-| match step at v20's price | 33.1410 |
-| T2 leaf and step at v20's price | 33.1048 |
-| half-vector step at v20's price | 33.0948 |
-| E block at v20's price | 33.1041 |
-| B2 with its re-count charged (lower bound, X.7) | 33.1422 |
-| 395e8a28's T.1 / T.3 adopted, their runs charged (X.7) | 33.1850 / 33.0970 |
-| v17's B' re-derivations charged | 33.9101 |
-| A1 charged | 40.9861 |
-
-### X.10 Organizer experiments and our local checks in v22
-
-- **The experiment file.** r5.py (SHA-256 d737b451302052183ebd5e9aac875df0e3db3099b35be0fd8d976f1e19037909) is 64,959 of 65,536 bytes. By AST, its definitions differ from v20's (4941939a...) only in the counted programs and their checks (gstep, gtab, gpos, t2_leaf, t2_trial, hv_trial, per_a, match_run, match_step, match_trial, pro, fes_step, e_ops, e_block, fes_trial; v20's hv_step is now gstep with a weight), the constants T2_LEAF, E_PRO, E_STEPS, HV_STEP, MATCH_STEP, PER_A, S1, UNR and DUP, r5-count's twelfth trial in rows_for, the left shift of W (256-bit) and the docstring; in the functions that neither algorithm() nor the module's import-time tables reach, whitespace is compacted (' = ' to '=', ', ' to ',' and, in the checks, the spaces around binary operators; compact_v22.py, AST-checked). algorithm() and every definition it reaches, including the helpers that build its import-time tables, are byte-identical to v20's (X.11).
-- **r5-count and r5-mitm-1** now check v22's programs (X.1-X.4), and r5-count has a twelfth trial (the E block price); their scope and hypothesis texts in experiments/manifest.json say so; every other experiment, and its text, is v20's.
-- **Local organizer runs (verification, priced, not charged).** experiments/runner.py of the current main with Python 3.12 in place of Docker, every execution metered as in U.5, written down before the runs. A first set (plan a473d203..., 2026-10-08T23:15:02Z; nonces "winglock-v22-nonce-1" and "-2") ran an earlier build (a7f9cbbb...) that our review then changed; the final set (orgplan_v22.txt, SHA-256 c1c0b29c..., 2026-10-08T23:43:55Z; the public seed and the nonces "winglock-v22-nonce-3" and "winglock-v22-nonce-4") ran the final files, which are v22b's (X.12). Per seed (UTC; SHA-256 prefixes of the runner's report_sha256 and of the report, meter and log files):
-
-| Set, seed | UTC | report_sha256 | report | meter | log |
-| --- | --- | --- | --- | --- | --- |
-| first, public | 10-08 23:15:39Z-23:18:09Z | c77b445d | dda5f85b | 131c4f20 | ab9796ce |
-| first, nonce-1 | 10-08 23:18:09Z-23:20:41Z | dc9f845c | 7845a00c | 73325986 | 7582f5ae |
-| first, nonce-2 | 10-08 23:20:41Z-23:23:14Z | 90d62fcb | 9eb1cfbd | 3a868560 | 52872bf3 |
-| final, public | 10-09 02:00:05Z-02:02:44Z | 8f93e4da | 41f96278 | 9eba2d02 | 2a270352 |
-| final, nonce-3 | 10-09 02:02:44Z-02:05:22Z | eb20ad03 | 8e558c70 | 0ba7cb17 | 1e9688fe |
-| final, nonce-4 | 10-09 02:05:22Z-02:08:03Z | 2cbb7e8c | 72c2c441 | 92f5ab2c | a21d9573 |
-
-  The runner executes every experiment twice with byte-identical output; on each seed of each set all 16 experiments completed with every predicted PASS; on the final set: r5-trail-0..3 1/1 each, r5-count 12/12, r5-mitm-0 1/1, r5-mitm-1 3/3, r5-bpfull trials 0-2 (with 18/18/19 of its 24 descriptive connector attempts accepted), and r5-R-0..7 two full collisions each (16 per seed). Each execution took at most 7.4 CPU-s and 99 MB. Priced like U.5, both sets and our local_tracks checks are 2^30.6009 units; charged, the total would be 33.3294.
-- **Certificates** are v20's (r5-v6-000038 and the collisions of R7 runs 1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 13, 14, 15, 16, 17).
-- `python3 scripts/local_tracks.py check sha3-256-r5-exploratory`: mechanically_valid, ready, 16 certificates verified.
-
-### X.11 Why R7 measures v22
-
-The counted programs are the algorithm's price model: the organizer checks that they compute what the algorithm computes and counts their longest paths; algorithm() never calls them (its P is trail_search, its E is e_window, 2.5). algorithm() and every definition it reaches (B', the connector, E, P's driver, the caps and K = 50, and the helpers chi5, _affine_subsets, _theta_inv_setup and fwd that build its import-time tables) are byte-identical to v20's file, whose algorithm R7 ran (W.2, W.10); the W class, whose left shift changed, is not used by algorithm(). So every R7 run is a complete run of v22, premise R and premise P are v20's, and H1 is unchanged except for the package's name.
-
-### X.12 v22b: the same package with condensed text
-
-v22 (53ed1c23) was refused at the organizer's intake because its judge evidence (the line-numbered proof, the intake and certificate reports, the experiment view and the benchmark contract, as canonical JSON) exceeded the 512 KiB review budget: 555,193 bytes by our reconstruction with the organizer's own code (v20's, which passed, 520,664). v22b changes only this proof's text and, in claim.json, the proof line references and one sentence. experiments/r5.py (d737b451...), experiments/manifest.json and the certificates are v22's byte for byte, so the organizer runs of X.10 executed exactly v22b's experiment files; the algorithm, the claim and every price are v22's. What changed:
-- Condensed (superseded or historical text): U.1-U.3, U.5's list of organizer runs, U.6 and U.8; V.1, V.4 and V.7; W.7, W.9's sensitivities and W.11; v15's summary in Section 0; Sections 4.1, 4.5 and 4.6, Lemma 6(c) and the v15/v19 heuristics paragraph of Section 5; Section 6's table, which keeps v22's terms (earlier versions' values are in X.9, W.9, U.8 and V.4) and now lists D21, as X.9 does.
-- Run lists as tables: the local organizer runs of W.10 and X.10; each study's per-run ledger merged into its per-run table (R7: W.2; R6: 4.7; R5: Appendix D, which now holds 4.3's table, with R5's per-space pass counts summarised as min-max per run).
-- Appendices: C's plans and the R5 and R6 plans summarised; the R6 and R7 drivers, analyses and launchers and krule.py described by function; the superseded R7 commit record given by its differences. Kept verbatim: Appendices A and B, rule.txt, R7's plan, every commit record in force, krule.out and the builder record. The verbatim texts of v22's Appendices C-F are byte-identical in v20's proof (84668773).
-- Prose is no longer hard-wrapped (one line per paragraph or list item); the rendered text is unchanged.
-
-Every SHA-256 value, every disclosed run and every number that a claim, bound, price or sensitivity uses is kept; dropped are details of superseded programs (v18's and v19's per-step and per-space savings, v15's file size), the Bonferroni levels of C's plan, constants of the condensed drivers' code and R5's per-space pass counts. v22b's own checks ran only the organizer's intake, certificate and judge-view code (verification, not charged; a certificate check is 2^9.65 units, which leaves 33.3294 unchanged).
-
-## W. What v20 changes (rule K with a new pre-registered study R7, C no longer charged, P's T3 core by core; no new heuristic)
-
-(v22: Section W is v20's text. Where it states a price of a counted program or a total, Section X governs.)
-
-| Change | Where | v19 | v20 | Evidence |
-| --- | --- | --- | --- | --- |
-| W.1 K, A_ADV, A_MAX, S2CAP | 2.3-2.6 | 96, 2^11, 2^13 (v10, from G2; K kept by C's rule); S2CAP = 2^21 (v13's cap rule) | 50, 1067, 4268 and 2^11 by rule K: an analysis of P's exact output and of R7's design, written and hashed before any run of R7; no run outcome is an input | rule.txt, krule.py (Appendix F) |
-| W.2 Success evidence | 5 | R6 44/48 and R5 46/48, complete runs of v19 (K = 96) | R7: 48 pre-registered complete runs of v20; 39 succeed, one-sided 95% Clopper-Pearson bound 0.6956 | W.2, Appendix F; certificates; r5-R-0..7 and r5-bpfull replay R7 runs |
-| W.3 C | 0.1 | charged, 2^31.9189 (its only role: keeping K = 96) | not charged (K no longer depends on it); G2 stays charged | W.3 |
-| W.4 Order of P's T3 (= 0xshikhar's T.2) | 2.1, 7 | level by level over all cores (r5.py's trail_search kept every core's half tables: 48,592,224 vectors of 1,600 bits, about 2^33.2 bytes, above the declared 2^30) | core by core, all seven levels per core: the same output, counts and terms, with one core's half tables in memory | Lemma W; r5-count trials 8-10 |
-| W.5 D15 (includes 0xshikhar's T.4) | V.3 | the native T3 runs' half vectors priced once | priced at every level, as those programs computed them | Appendix A (mitm2.c) |
-| W.6 D20 | 0.1 | - | every run we made for v20 except executions of the organizer's harness and the study R7 (our replay test included): 2^29.0751 units | W.6 |
-| W.11 395e8a28's T.1 and T.3 | 2.4, V.3 | - | considered, not adopted: with their runs charged as this lineage charges such runs, neither lowers the total | W.11 |
-
-Result: algorithm 2^31.3507 -> 2^30.5033; development 2^33.4106 -> 2^32.8930; total 2^33.7207 -> **2^33.144923, claimed 33.14493** (rounded up at the 5th decimal); preprocessing 2^33.5279 -> 2^33.058081 (claimed 33.05809). Success probability 0.40, measured by R7 alone. R5 and R6 ran v19's K = 96; they are reported as history and support no bound of v20 (W.8).
-
-Credits first. v20 is our v19 (a2d6ce92), which is **Meganpark980320's v18** (f1eb6445; its v17 168a1b3a) with the changes of Section U; v18 is **rubenmarcus's v15** (91f1424d) with the changes of Section V; v15 is winglock's v14 (f1cedf6b, with **Th0rgal**). T3's zero-block half-sum match is **Subflatus3**'s (9bccf245), and the zero-advice framing is Th0rgal's 7deb1595 (with Subflatus3 and rubenmarcus). **0xshikhar**'s 395e8a28 (itself our v19 with four changes, the lowest claim in review when we finished, 33.6804) found and repaired the memory flaw that v19 inherited: its T.2 is the same repair as our W.4, and 0xshikhar published it first (6667fc4f, then 395e8a28). Its T.4 is the certified-run half of our W.5. Its T.1 (a counted stage-2 step) and T.3 (a measured true cost for D15's driver self-test) are sound accounting, and W.11 says why v20 does not take them. Co-authors of v20: Meganpark980320, rubenmarcus, Th0rgal, Subflatus3 and 0xshikhar. New here: rule K, R7, the order of P's T3 loops, the D15 repricing and D20. Everything from Section U on is v19's text, edited only where a number or a rule changes; each such place is marked "(v20)".
-
-### W.1 Rule K: four constants from P's exact output and R7's design
-
-Rule K (Appendix F, rule.txt, verbatim) reads three exact facts of P's output (Section 3): w2 = 24 (E's 24 stage-1 equations), P45 = 55/2^19, and the 2^32 pairs of E's window. Under the model that a pair passes stage 1 with probability 2^-24 and a passing pair collides with probability P45, a space holds lambda = 2^32 x 2^-24 x 55/2^19 = 55/2^11 = 0.026855 colliding pairs on average, succeeds with probability q = 1 - exp(-lambda) = 0.026498, and K spaces of independent coins give p_K = 1 - (1 - q)^K. The model only chooses the constants; the claim rests on R7.
-- K. R7 has 48 runs and claims 0.40 iff its one-sided 95% Clopper-Pearson lower bound is at least 0.40, that is iff s >= 26 (Pr[Bin(48, 0.40) >= 26] = 0.0329 <= 0.05 < 0.0604 = Pr[Bin(48, 0.40) >= 25]). K is the least value for which the study passes with probability at least 0.999 under the model: **K = 50** (p_50 = 0.73888, Pr[pass] = 0.999041; K = 49: 0.998575). At the level 0.99 the rule would give 44. krule.py computes this with exact rational binomial sums (output krule.out, in the commit record).
-- A_ADV and A_MAX. v10 set A_ADV = 2^11 and A_MAX = 2^13 for K = 96 from G2's runs (charged). The rule keeps G2's ratios: **A_ADV = ceil(50 x 2^11 / 96) = 1067** and **A_MAX = 4 x 1067 = 4268**, still at most four advice rounds (S's term of 4 x 2^31 primitives is unchanged).
-- S2CAP. The least power of two at least 8 times the model's 2^32 x 2^-24 = 256 stage-2 pairs per space: **S2CAP = 2^11**.
-- Unchanged: X_MAX = 2^20 work units, B_TRUE = 2^29 units, B_BUDGET = 2^32 units, CCAP = 2^26 units, B''s code and constants, S, the connector, P and E.
-
-History, stated plainly. The rule reads no run outcome, but it was written after G2 (the v6 run, pre-registrations A and B), pre-registrations C and D, C', R5 and R6 had run, and its author knew their outcomes: R5 46/48 and R6 44/48 at K = 96; positive spaces per enumerated space 0.037 (R5) and 0.031 (R6), above the model's 0.0265; R5 and R6 truncated at 50 spaces would each give 40/48; largest stage-2 counts 308 and 315. The power level 0.999 (rather than 0.99) and the factor 8 of S2CAP were chosen with that knowledge, in our study of 2026-10-08, and v19 (U.7) declined to adopt the rule for this reason. What the knowledge could have done, it did not do: every conventional power level gives a smaller K under the model (0.80: 34, 0.90: 37, 0.95: 39, 0.99: 44), and with R5's or R6's observed rate per space in place of the model's q even the level 0.999 gives 36 or 43 (klevels.py: exact sums, no target computation; W.6). So the K chosen with the earlier outcomes known is the most expensive of these alternatives. Likewise S2CAP's factor 8 is above the factor 2 that the observed maxima (308, 315) would have allowed, and all of E's stage 2 at 2^11 is 2^18.4559 units. Our rule for numbers the algorithm reads: a number selected by target-specific runs is charged unless an a-priori rule fixed it, written down and hashed before the new evidence run, with the history disclosed and the charged sensitivity printed. rule.txt and R7's plan were hashed together at 2026-10-08T15:23:01Z (commit.txt), before any run of R7, and rule.txt states this history itself. Charged anyway (W.9): with C 33.6585; with C, R5 and R6 35.3462; with R7 34.0173; with all four 35.5857; with S2CAP kept at 2^21 33.1998.
-
-### W.2 R7: 48 pre-registered complete runs of v20
-
-Plan (Appendix F, verbatim; plan.txt, SHA-256 4f7f38abc6635ae5c710c44ef113affab5ca3a1f17bb86637abdfea0c6f8e2f1), hashed at 2026-10-08T15:23:01Z with rule.txt, krule.py and its output, the driver r7run.py, the experiment file r5v20.py, the binary fes and fes.c (Appendix B), the analysis analyze7.py, the launcher run_all7.py with its wrapper run7.sh, the organizer verifier's keccak.py and the driver's self-test record (commit.txt, SHA-256 eebce75c95f63140a68d3d7867586af9d554cc4923eec01c264c3669193772f7). All of them were made read-only at the commit. A first commit record (15:22:40Z) was replaced before any run, only to correct two dates to UTC; both records are in Appendix F. Labels "hashsmash sha3-256-r5 R7 run k", k = 0..47; every coin is derived from the label exactly as algorithm(label) derives it.
-- r5v20.py is v19's experiments/r5.py (97815b2c...) with three edits: the version string, the constants line "K_SPACES, A_ADV, A_MAX, S2CAP = 50, 1067, 4268, 1 << 11", and, in the organizer replay of R5, the bound on a logged space index written as R5's 96. The shipped r5.py differs from r5v20.py only in trail_search's loop order (W.4), which R7 does not execute (every run uses P's certified output, as R5 and R6 did), in the organizer replay tables (W.10) and in the spacing of ten constant tables (compact_ws.py, AST-checked); every function that algorithm() calls after P is byte-identical.
-- r7run.py makes algorithm()'s calls in algorithm()'s order: bprime with the WK budget, CCAP and the true-cost budget B_TRUE; Setup; connector attempts until 50 are accepted (the advice is discarded after 1067 attempts; at most 4268 attempts in all); then E on the 50 spaces in order (fes, then stage 2 by complete digests in fes's order on at most 2^11 passes), stopping at the first output.
-- Before the plan the driver ran once, as a self-test on the label of R5 run 21 (an outcome logged by R5): with K = 50 it reproduced R5's advice (candidate 0, attempt 3, DF 49, advice hash 76a6a0b06305286a), the DF 48 of space 1 and the collision at space 1, coordinate 18c48859 (selftest.json; charged in D20). No R7 label was run before the commit.
-
-Launch: run7.sh took the machine-wide heavy-job lock at 2026-10-08T15:30:37Z and started run_all7.py: increasing k, at most 10 runs at a time, a new run only while the 1-minute load average was below 12, nice 10, Python 3.12. The first run started at 2026-10-08T15:30:37Z and the last ended at 2026-10-08T16:04:54Z; all 48 exit codes are 0 and all error files are empty. Python CPU time 10,296 s in all, plus 1,382 s in fes; at most 1,420 CPU-s and 116 MB per run.
-
-Results (every run; table below, which includes the per-run ledger's coordinates and result-file hashes):
-- **39 of 48 runs output a collision**; runs 0, 6, 12, 25, 27, 28, 29, 30 and 31 had no output (none-in-K). Every collision was verified by analyze7.py with the experiment file's digest5 and with the organizer verifier (sha3_256(m, 5)).
-- Analysis (analyze7.py, fixed in the plan): one-sided 95% Clopper-Pearson lower bound 0.6956; by the plan's rule the claim 0.40 is supported (analysis.json, SHA-256 aebc7346398e321273b8f4c230439e2187c3993405bcb20ae9110d691a95c4de).
-- B': 128 candidates in all; B' cost per run 2^23.00 to 2^29.47 units at WK's counter, true cost at most 2^28.60 units (B_TRUE = 2^29 units never acted; B_BUDGET never acted).
-- Connector: 49 advice rounds, 6,920 attempts, 2,400 accepted; advice discarded at A_ADV: run 12 (0 accepted in 1067 attempts). Largest attempt 197,334 work units (X_MAX = 2^20 never reached); at most 1,201 attempts in a run (A_MAX = 4268 never acted).
-- E: 1,249 spaces enumerated, all self-checks passed; round-2 passes per space 199-310 (256 expected; S2CAP = 2^11 never bound). First positive space at index 1-46.
-
-Each run is therefore a complete run of v20 with its label's coins: B_BUDGET, B_TRUE, X_MAX, A_MAX and S2CAP never acted; CCAP and A_ADV acted only as the algorithm prescribes (ending candidates without an accepted attempt, and discarding one advice); the nine runs without output enumerated all 50 spaces. The output is algorithm()'s output for these coins (E's stage 2 follows fes's order, which changes at most which colliding pair of a space is output, Lemma 4).
-
-Premise R for R7 (inside H1): the label-seeded coins act as fresh coins and R7's 48 runs are an unselected sample of v20's runs. Support: the labels, the plan, the rule and every file of the computation were hashed and made read-only before any run; every run is reported; the plan's only outcome-dependent rule is whether v20 is claimed (W.3), and a bound computed by a rule fixed in advance keeps its coverage (Pr[the claim is made and the true success is below it] <= 0.05); no constant was changed after any run. Which runs the organizer replays and which collisions are certificates was fixed before any result existed (plan.txt; the table builder mk_r7table.py, SHA-256 7044aa7e..., was hashed at 15:29:39Z, before the first result file), with one later exception: run 22 was left out of the replay strata after our replay test measured its replay at 107.8 MB, too close to the organizer's 128 MB (W.10). Its collision stays in the per-run ledger and counts in R7; counted as a failure instead, 38 of 48 would still give a bound of 0.6723. Six of the nine failures fall in runs 25-31. The labels are SHA-256-derived and the runs deterministic; every failed run ended normally (exit code 0, empty error file) after enumerating all 50 spaces with every fes self-check passed. Any systematic fault in a batch of concurrent runs could only have produced false failures, which bias the bound down.
-
-Organizer evidence for R7: r5-R-0..7 replay R7, as R7's plan fixed (R7's table fits the 64-KiB budget): the experiment file's table RUNS holds R7's 48 runs, and over a review the organizer seeds re-derive 16 of the 38 replayable R7 successes (8 strata, 2 each), run 22 being left to the per-run ledger because its replay peaked at 107.8 MB in our replay test, too close to the sandbox's 128 MB; r5-bpfull trial 0 runs a whole B' of R7 run 6 or 33 or 37 from its label and trial 2 checks R7's table and bound (W.10). The collisions of R7 runs 1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 13, 14, 15, 16, 17 (the first 15 successes in k order) are certificates, with v6's.
-
-Per-run table (from the result files; "attempts", "accepted": connector attempts and acceptances per advice round; "spaces": E's spaces enumerated up to the first output; B' over all rounds of the run, at WK's counter and at its true cost; the output coordinate and the SHA-256 of results/k.json, which are R7's per-run ledger, merged here in v22b):
-
-| k | candidates | (c, j) per round | DF | B' log2 units (WK; true) | attempts | accepted | spaces | first positive space | success | coordinate | results/k.json SHA-256 |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 0 | 3 | 2, 46 | 35 | 27.57; 24.93 | 51 | 50 | 50 | none in 50 | no (none-in-K) | - | 7736204c6c3cbdb8b8fa94a29e84c50786714f022a64dcb87b0a68b18695f234 |
-| 1 | 1 | 0, 13 | 41 | 24.25; 21.59 | 60 | 50 | 29 | 29 | yes | 14afb8c6 | dd25f17cfad00857c8f162a24d9031045c49c6227e2aef3a00aeb125637b9e0b |
-| 2 | 1 | 0, 13 | 46 | 24.41; 21.87 | 223 | 50 | 18 | 18 | yes | 3f841d38 | 2d0d69ffae55112d2cf14cdf5c8e982f8f056e1b72e00f101e65b135138f3360 |
-| 3 | 4 | 3, 11 | 64 | 27.72; 25.07 | 53 | 50 | 6 | 6 | yes | 7b036919 | b7da8e46c183b10f75fec1d91203d83f2938d109d8d7bd765aa9d59effae1b8d |
-| 4 | 2 | 1, 0 | 44 | 26.14; 25.84 | 139 | 50 | 12 | 12 | yes | ea8b24fb | 2f05f3d07712e3704dae3244894ae077f771cf4fd440e81638ee8dbcfcf9d596 |
-| 5 | 1 | 0, 9 | 36 | 24.48; 21.94 | 330 | 50 | 46 | 46 | yes | cf0d4d9d | 6d33ee9295efc16bf82bf4c08b42ddd8c67f146778ec7f76f45fd11ad39538f3 |
-| 6 | 1 | 0, 2 | 51 | 23.53; 20.98 | 64 | 50 | 50 | none in 50 | no (none-in-K) | - | 5689a4ed54279e46a1d8e74179780b21cca7342f225eafce2212fbefee42b92d |
-| 7 | 4 | 3, 10 | 52 | 27.68; 25.11 | 64 | 50 | 7 | 7 | yes | 701bd5c0 | fe9a6bfcb6918dbd0689c44ea591833eb0887cd2f0ab5de158384a3b7a609196 |
-| 8 | 1 | 0, 22 | 53 | 24.93; 22.30 | 97 | 50 | 37 | 37 | yes | a39eedce | e8088471358a88957ebb28b0d497f7ba0fba35f198f5ac908184886d55688a76 |
-| 9 | 1 | 0, 10 | 36 | 24.50; 21.85 | 99 | 50 | 25 | 25 | yes | 46d9e789 | 6dc1f9d3d5aaf55445ff2d01612ee7979544f892696cd235d583b011fd4306f7 |
-| 10 | 11 | 10, 11 | 51 | 29.36; 28.39 | 56 | 50 | 28 | 28 | yes | 099dbac3 | 13a18ca0d47bfd49204c2fec86b6e96ea91c82cfb4dea013e7d68b340142fcf4 |
-| 11 | 1 | 0, 17 | 43 | 24.94; 22.39 | 50 | 50 | 6 | 6 | yes | d6ddbc42 | 698284d25bd16e20c188bc327088880137cc768300631f8dbe2db2fc6825c475 |
-| 12 | 4 | 1, 19; 3, 6 | 33, 46 | 27.48; 24.84 | 1067 + 134 | 0 + 50 | 50 | none in 50 | no (none-in-K) | - | b0600d6e681362649fdc2e919eb857c28b927a532bc229d2f6b57c92e397582e |
-| 13 | 6 | 5, 22 | 34 | 28.49; 27.90 | 50 | 50 | 11 | 11 | yes | 0f571823 | fc11ae5b0159ab5ed500e8d9f5f4a1589284218634dca0466837890d2dab8d26 |
-| 14 | 2 | 1, 0 | 55 | 26.16; 25.83 | 76 | 50 | 28 | 28 | yes | 8874542d | 703593378c408dfa4d4a9b3e0afcea5849ff3af4c61dc7d55610acedc832b44a |
-| 15 | 1 | 0, 4 | 43 | 23.75; 21.12 | 50 | 50 | 27 | 27 | yes | 17cbaca4 | 20cba464ced8e379b9854967f7abaeb5a94ff8f02c7887aa6b03bd438ec16b46 |
-| 16 | 3 | 2, 19 | 45 | 27.29; 26.16 | 130 | 50 | 21 | 21 | yes | d4bf3291 | 295a84f78a1bca4fc325dee7d82965effb4f7907aefe4c010ec30737195111e3 |
-| 17 | 3 | 2, 17 | 41 | 27.26; 24.73 | 53 | 50 | 31 | 31 | yes | ef731b50 | 100b1f9400dc52829150c932f7611bf67acf89e0c4f433dd64d737fa9a8941bd |
-| 18 | 1 | 0, 17 | 53 | 24.87; 22.13 | 111 | 50 | 36 | 36 | yes | 28f6dafe | f2684d8f56e9c2383f52b2eb17a8134d4515c723177fce3f25586ec03fc10dae |
-| 19 | 1 | 0, 28 | 41 | 25.63; 23.02 | 50 | 50 | 1 | 1 | yes | 90f42c45 | 9936f74dc24f358fc3833a0bb67832e86d240a7998578660659943a15821f2be |
-| 20 | 3 | 2, 13 | 45 | 27.29; 26.17 | 72 | 50 | 14 | 14 | yes | 9bdb3915 | aa80df67603ac71c0ded9a71ef8f9fdc23a9755e7905fd331298f7dd83836bb2 |
-| 21 | 2 | 1, 37 | 44 | 26.84; 26.00 | 50 | 50 | 25 | 25 | yes | c8c8a787 | c36b469047ec7632de0ab65177d5c2022b99c3962adb99e1c3ee20568ac8ce9d |
-| 22 | 1 | 0, 22 | 34 | 25.37; 22.60 | 819 | 50 | 26 | 26 | yes | 2517d4eb | 969e6f629b57e7933d9aa9c100114564e7a8aaab08138ee6414d1e031d45282e |
-| 23 | 1 | 0, 11 | 35 | 24.22; 21.67 | 78 | 50 | 36 | 36 | yes | a32a9ebe | 0369f674ca87d3385bf391dd4b31f57f093d8e1806e6cff38d0ab774dd567ea6 |
-| 24 | 2 | 1, 53 | 51 | 26.97; 24.39 | 78 | 50 | 10 | 10 | yes | efd6d6e4 | 64f9a2176098ca04a81c076e03bdc3d0e6a27dbd71f4c5f4ca5347308c4144d1 |
-| 25 | 1 | 0, 2 | 37 | 23.54; 20.90 | 150 | 50 | 50 | none in 50 | no (none-in-K) | - | 9d499e3aaf93e727c7b360df04ccfd745a639e1c12873b16214ddecea237bb61 |
-| 26 | 5 | 4, 6 | 40 | 28.09; 27.49 | 247 | 50 | 10 | 10 | yes | c8bb7651 | af5cb93f34c157d3eb18324e43cba5610f83d24719d4d7d3fe3245cdab35bd28 |
-| 27 | 1 | 0, 9 | 35 | 24.25; 21.65 | 50 | 50 | 50 | none in 50 | no (none-in-K) | - | 0a9776c8ab3e0a224cc480fc6b1c98302a2662f19e164b8d574bf66be5ce7653 |
-| 28 | 4 | 3, 17 | 41 | 27.89; 25.37 | 50 | 50 | 50 | none in 50 | no (none-in-K) | - | 929b39df19a5a6fa98b337d593514a8e62a034af459db7060b96b80b7d225189 |
-| 29 | 1 | 0, 38 | 34 | 25.71; 23.12 | 112 | 50 | 50 | none in 50 | no (none-in-K) | - | 4d34ccd5a696cd54a2bda9eff8f58fbb6acbf92833677b60173e8fb0bf0ae4e9 |
-| 30 | 6 | 5, 19 | 57 | 28.45; 25.88 | 103 | 50 | 50 | none in 50 | no (none-in-K) | - | 75a62b3da1998356fb1dd7c7ea10c8a823858352bbe3bfea2648c19ad43fcf62 |
-| 31 | 3 | 2, 5 | 35 | 27.17; 26.84 | 50 | 50 | 50 | none in 50 | no (none-in-K) | - | ea7de7429d9f7849fb7cb8fb6c1afe447de7a6cedc3c9623ddfc90767dad7b7f |
-| 32 | 12 | 11, 0 | 34 | 29.47; 28.60 | 140 | 50 | 23 | 23 | yes | d6b309ed | 25a4c65029bed53a54ac7a4dd1ed8f6488fe5d72d6bf6c59f3332109ed66743b |
-| 33 | 1 | 0, 4 | 54 | 23.22; 20.69 | 71 | 50 | 13 | 13 | yes | 02e46ab6 | a9e1b9b0feacb2cf4cbb1ed9f2846c8f5b19984cc772c526ed986deb69ab9c70 |
-| 34 | 3 | 2, 22 | 46 | 27.32; 26.86 | 50 | 50 | 1 | 1 | yes | 771c8283 | cca4340a429c0684a4466bd529a255829be4157ad39c0e56b8f6e98bd06040cf |
-| 35 | 7 | 6, 7 | 35 | 28.63; 27.64 | 51 | 50 | 10 | 10 | yes | 5067a7b7 | c8cddb106190c262ac5274083dc05d02ffd568ca1c6153ab2130bca46031f9e4 |
-| 36 | 2 | 1, 1 | 40 | 26.22; 25.85 | 119 | 50 | 11 | 11 | yes | 85c7c5ff | 9555acd6131c19cad1e42e422e577e363437c5089192c9f48fe74325bb39a2cc |
-| 37 | 1 | 0, 0 | 36 | 23.00; 20.24 | 453 | 50 | 40 | 40 | yes | d3f097a2 | 4623aaf77cb69c6d44b87c73f414206b0e36f0e77905e7d91ea465906d371173 |
-| 38 | 2 | 1, 1 | 38 | 26.16; 23.61 | 91 | 50 | 7 | 7 | yes | 4ef230d9 | 7a7f89a821857851d42be397d3ed8b13da98082c90d88c639e43c08df8ab02f3 |
-| 39 | 1 | 0, 24 | 33 | 25.37; 22.71 | 357 | 50 | 44 | 44 | yes | 186c8baf | cbeecd4e30b1769018622aed421a30d68b0b57b9fedfe5bfeebb37d06f1e0d84 |
-| 40 | 1 | 0, 9 | 44 | 24.12; 21.50 | 63 | 50 | 23 | 23 | yes | 6f3c6bcc | f0e534c5955ce965f6d89ba6044b1f2feaf2e034069930ffbb88561b518ccbb6 |
-| 41 | 3 | 2, 67 | 60 | 27.55; 24.96 | 50 | 50 | 11 | 11 | yes | 4d6abffd | 77a5b0c299e04131959da618b9d0017de56e6c071973e1968d56aba46335d929 |
-| 42 | 3 | 2, 54 | 53 | 27.58; 26.26 | 282 | 50 | 13 | 13 | yes | be9110d3 | 4438ea77dbb6793e38496dc32272f0945b58e62123ed9ebb5eb2fd103dca3c40 |
-| 43 | 1 | 0, 29 | 39 | 25.59; 22.87 | 71 | 50 | 4 | 4 | yes | 2cea1adb | 2d92ea0acc775268dcfcfeeb9b197bd711712a7add6a2191d08f7dde01652f84 |
-| 44 | 2 | 1, 25 | 63 | 26.51; 25.91 | 98 | 50 | 21 | 21 | yes | 269333df | bd27634966e5b607e183ab09d071d7ea74a615710c4a02bb9539deab261bb9c2 |
-| 45 | 1 | 0, 12 | 57 | 24.41; 21.73 | 52 | 50 | 38 | 38 | yes | b890cd6b | b1b2b36ef295b2e9c8d86ecd6d4fdc4580ee0b9749469997f66f5e8a44f8cc5a |
-| 46 | 5 | 4, 17 | 35 | 28.17; 26.56 | 50 | 50 | 20 | 20 | yes | a1ee8ada | 1a5d21eb4bff7c835092f3d8758dda200fa7f9d6fc01d2f88b7cc948cd37626e |
-| 47 | 1 | 0, 3 | 42 | 23.62; 20.95 | 56 | 50 | 30 | 30 | yes | 4d570e93 | 052db47df5abcd6e08a4633ab74e67fb3e3b94c08ea396e23f9e9fa493559300 |
-
-### W.3 Development: C is no longer charged; G2 is
-
-The rule of 0.1 is unchanged. C (v14's pre-registration C, 48 runs to 16 spaces each) was charged because its plan would have raised K had its bound been below 0.40; that was its only role (0.1, 4.4). With K fixed by rule K, no number of v20 depends on C, so v20 does not charge it. G2 fixed CCAP, B_BUDGET and v10's A_ADV and A_MAX, whose ratios rule K keeps, and stays charged in full (2^30.9994 units). R7 only measures success, and its only outcome-dependent decision is whether v20 is claimed (see below), so like R5 and R6 it is listed and priced, not charged. For a reader who rejects rule K's premise (a rule written after C, R5 and R6 but hashed before R7 counts as a priori), the totals with those runs charged at v20's prices are: C (2^31.9189 units) 33.6585; C, R5 (2^33.6556) and R6 (2^33.9493) 35.3462; R7 (2^32.8771) 34.0173; all four 35.5857. R5 and R6 are priced from their logs: B' at its WK cost (an upper bound of the true cost), every attempt at the algorithm's attempt bound, S per advice round, each space at v20's counted E with its stage-2 count (R6: at 2^11 pairs); R7 likewise from its result files, with B' at its true cost.
-
-R7's plan and rule 0.1. plan.txt's one outcome-dependent decision reads: "the v20 package claims success probability 0.40 iff the bound is at least 0.40 (s >= 26); otherwise v20 is not claimed, the package falls back to v19's algorithm, and that is reported." Rule 0.1 charges a run "whose plan would have changed such a number on another outcome". We read that rule as it has been applied since v14: it charges runs whose data set a constant of the algorithm being claimed. C's plan would have raised K within the same algorithm, as a function of C's count, so C was charged. R7's gate reads only pass or fail. No constant of v20 is a function of R7's data, and exactly one set of constants was tested, so nothing was selected among alternatives. On failure the alternative was a different, separately evidenced package (v19, a2d6ce92, already in review), not another K for v20. Every success study gates the package it supports in this way: v15 would not have been claimed had R6 failed, and R5 and R6 were not charged. With the gate, the pre-registered bound keeps its coverage: Pr[v20 is claimed and its success is below 0.40] <= 0.05. A reader who charges R7 anyway gets 34.0173, which is above 395e8a28's 33.6804; this is v20's main residual risk, and we print it.
-
-### W.4 P's T3 core by core: the same output and terms, one core's tables in memory
-
-v19 inherited a gap in T3's memory schedule; a review of 0xshikhar's v17 (cade0f12), which ran the same code, rated it fatal. The gap is real: P's half-vector term charges every core's half tables once (HV x 96, all 127 keys included), the reference trail_search kept the half tables of all 467 cores across the seven levels (48,592,224 vectors of 1,600 bits, about 2^33.2 bytes, above the declared 2^30 bytes), and the native mitm2.c instead recomputed each core's tables at every level (7 x HV steps, more time than the term charges). v20 makes the schedule part of the algorithm. P's T3 runs core by core: for each kept core in T2's order it builds the two half tables once (hv_step, all keys), runs the seven levels on them (sort and merge per block, the match step with the global counter and its cap M_CAP), keeps for each level the least (w1, w2, choice) found so far (on ties the earlier core), and frees the tables. After the last core it outputs the best leaf of the first level nb whose best has w1 <= 2 nb - 1, or nothing. trail_search in r5.py is now this loop.
-
-Lemma W (same output). The matches, evaluations and best leaf of a core at a level depend only on that core's half tables and on nb, not on the order in which the (core, level) pairs are processed. The level-by-level order stops at the first certifying level; on the target only level 64, the last, certifies (2.1), so both orders process every (core, level) pair: the same 7,251,935 matches (below M_CAP = 2^24), the same per-level bests, the same certifying level and the same output (core 17, w1 = 127, w2 = 24, Section 3). In general the core-by-core order processes all seven levels, so its counter can reach M_CAP where the level order would have stopped earlier; that ends P without output, and every cost bound holds either way. The terms of 2.1 already charge all seven levels for all cores (127 blocks per core), HV x 96 once and the matches at M_CAP, so P's charge is unchanged.
-
-Memory. One core's half tables hold at most 2 x 9^5 entries of 22 words (7 plane words, 15 key words) of 32 bytes, 83.1 MB; with the w2 and choice arrays and the key-index pairs of one block's sort (2 x 9^5 x 8 bytes) they stay under 2^27 bytes, beside T1/T2's list of 467 kept cores. With B' (at most 113.5 MB, v14) and E (about 42 MB), every phase stays under 2^28 bytes; declared 2^30 (Section 7). The organizer checks the new loop: r5-count trials 8 and 9 run trail_search on the sub-problem [core 874, core 1136] (102 matches with all levels; CapReached with cap 0), and trial 10 and r5-mitm-0, 1 check single cores at level 64 as before. Our check ptrial_check.py ran trials 8 and 9 on the new loop before the organizer runs (D20). The sensitivity with every core's half tables recomputed at every level (7 x HV x 96) is 33.1481.
-
-The bound of 2 x 9^5 entries per core. A row's factor in the half tables is the number of chi input differences compatible with its output difference: 9 for a single-bit output, at most 10 for two bits, at most 12 in all. A core has at most 10 bits. A ten-row core has ten single-bit rows, and its best split (h minimises the sum of the two products) gives 9^5 + 9^5. A core with r <= 9 rows has at most 10 - r extra bits, and its best split is at most the balanced one: at most 9^4 x 10 + 9^4 = 72,171 entries for r = 9, fewer for fewer rows. So every core's two half tables hold at most 2 x 9^5 = 118,098 entries (48,592,224 over all 467 kept cores, as r5-trail-0..3 recount).
-
-Time. P builds each core's half tables once (hv_step over all keys) and deletes them before building the next core's (trail_search's del H), which is exactly the one build per core that P's term HV x 96 has charged since v17; no level rebuilds them, so the repair costs no time (395e8a28's T.2 makes the same argument). Credit. The same repair was made independently by 0xshikhar and published first, in their 6667fc4f (v17.1, after a review of their v17 rated the retention fatal) and in 395e8a28 (T.2). We keep our own trail_search; ptrial_check.py checked its loop before 0xshikhar's publication, and r5-count trials 8 and 9 check the final version (with del H) in every review.
-
-### W.5 D15 priced with the half vectors of every level
-
-The native T3 programs of D15 computed each core's half tables at every level: mitm2.c (Appendix A) allocates and fills VA and VB per core per level, and mitm.c, whose header it shares, ran the stopped contiguous run the same way. v17-v19 priced those half vectors once. v20 prices them at every level: the stopped run at 10 x HV x 99 (each of its ten levels with all its keys, in place of HV x 99) and the certified run at 7 x HV x 96. W.5 raises D15 from 2^32.0899 to 2^32.1064 units; with v19's pricing the total would be 33.1370. The certified run's part (6 x HV x 96 = 2^24.3001 units more) is also 395e8a28's T.4.
-
-### W.6 Our development for v20 (D20) and every run we made for v20
-
-The rule is U.5's: D20 charges every run we made for v20 at the counted prices of the submitted programs, with stated bounds where a count is not exact, whether or not it fixed a number (none did). Two kinds of run are not charged, as in U.5: executions of the organizer's own harness (experiments/runner.py and scripts/local_tracks.py; listed and priced in W.10, charged 33.3739) and the success study R7 (W.3). Our replay test, which ran the shipped replay function outside the harness, is charged.
-
-| D20 item | What it computed | log2 units |
-| --- | --- | --- |
-| R7 driver self-test (r7run.py; selftest.json 91a2b6e3...), 2026-10-08T15:20:41Z-15:20:50Z | R5 run 21's label with K = 50: Base, B' (candidate 0, attempt 3), 91 connector attempts, one space by fes and stage 2 | 24.1664 |
-| ptrial_check.py (38a35333...), log ptrial_check.log (de26642d...), 2026-10-08T15:28:00Z | the core-by-core trail_search on r5-count's sub-problem: all levels (102 matches) and cap 0 (CapReached), twice | 23.1420 |
-| replay_test.py (b886ad6b...), output replay_test.json (be8be1d2...), log replay_test.log (689084a7...), ended 2026-10-08T16:24:19Z | the shipped replay function on all 39 R7 successes with a fixed test seed, each in its own process (39 returned the logged collision; at most 3.9 CPU-s and 108 MB): its B' attempt and coins at WK's cost, 24 connector attempts at their bound, the 2^12 window, facts() and module tables | 28.9584 |
-| t1check.py (a42f8121...), log t1check.log (f1f1c81c...), 2026-10-08T18:04:14Z | 395e8a28's s2_step as ported (W.11, not adopted) on a synthetic space (SHAKE-256 basis), 8 coordinates: 96 primitives each, x and d5x(x) = digest5(L^-1(x)) checked | 21.5963 |
-| mk_certs.py (organizer verifier on the 15 R7 certificates) | 30 complete 5-round digests (30 units) and setup (2^20 primitives) | 9.6508 |
-| module loads of r5.py by build scripts (mk_manifest.py; at most 8) | r5.py's module-level tables only, to read RUNS and CHEAP; each at most 2^31 primitives (a whole t1check.py process, load included, retired 1,219,414,088 instructions) | 23.5959 |
-| **D20** | | **29.0751** |
-
-Scripts that compute no target function and load no target code are not runs: krule.py (exact binomial sums), ledger_v20.py, org_price.py, klevels.py, r7stats.py, mk_r7table.py, apply_r7.py, d20_extra.py, compact_ws.py, astdiff.py, and for the final package port_t1.py, astcheck.py, mk_manifest2.py, mk_cfg.py, gen_proof.py, gen_claim.py and gen_note.py (they read r5.py as text). The instruction counts used as bounds are of an arm64 machine, whose widest vector instruction is 128 bits, so one instruction does at most one 256-bit primitive's work. analyze7.py (R7's analysis: two complete digests of each output, by two implementations) is priced with R7.
-
-### W.7 Considered and not adopted: a re-count of v15's contiguous run with a popcount filter (B2)
-
-(v22: at v22's prices in X.7.) Our study proposed a 31-primitive filter in front of the match step (the popcount of alpha2's bit-0 plane on rows 0..255 must be below nb, a necessary condition for AS < nb) and an exact re-count of v15's stopped contiguous run on all 467 cores, to price D15's largest item with the filter. The re-count would fix a number of the claim, so by our rule and v15's precedent (its count-only recounts were charged) it is charged. It must evaluate the filter on every match of the run, at least 4.245 x 10^10 + 1.145 x 10^10 (v15's two last levels at their smallest rounding), and sort and merge 138 blocks of HV half vectors: the repriced item is at least 2^30.5678 units and the re-count at least 2^30.5386, together at least 2^31.5533, above the item as v20 prices it without them (2^31.5139). B2 cannot lower the total; we did not adopt it and did not run the re-count (ledger_v20.py prints these bounds).
-
-### W.8 R5 and R6 in v20
-
-R5 (v14's) and R6 (v15's) are complete runs of v19 (Lemma 6) with K = 96, A_ADV = 2^11, A_MAX = 2^13 and S2CAP = 2^21. They are not runs of v20, support no bound of v20 and are not pooled with R7; Sections 4.2-4.7 and Appendices D and E keep them as history. Truncated at 50 spaces (ignoring the different discard limit) each would give 40/48.
-
-### W.9 Ledger (log2 units; exact rationals, rate 1355; ledger_v20.py)
-
-| Term | v19 | v20 |
-| --- | --- | --- |
-| P | 28.6592 | 28.6592 (unchanged; T3 core by core, W.4) |
-| B' / S | 29.0000 / 22.5959 | 29.0000 / 22.5959 |
-| Connector | 29.4539 | 28.5132 (A_MAX = 4268) |
-| Bases / E setup | 20.1809 / 22.5850 | 19.2398 / 21.6439 (K = 50) |
-| E stage 1 | 28.2602 | 27.3191 (K = 50) |
-| E stage 2 | 29.3970 | 18.4559 (K = 50, S2CAP = 2^11) |
-| **Algorithm** | 31.3507 | **30.5033** |
-| G2 | 30.9994 | 30.9994 |
-| C | 31.9189 | not charged (W.3) |
-| D15 | 32.0899 | 32.1064 (W.5) |
-| D16 / D19 / D20 | 27 / 28.9135 / - | 27 / 28.9135 / 29.0751 |
-| **Development** | 33.4106 | **32.8930** |
-| **Total** | 33.7207 -> 33.7208 | **33.144923 -> 33.14493** |
-| Preprocessing (P, B', S, development) | 33.5279 -> 33.53 | 33.058081 -> 33.05809 |
-
-Sensitivities at v20's prices (not claimed; totals rounded up; X.9 gives v22's): C charged 33.6585; C, R5 and R6 charged 35.3462; R7 charged 34.0173; C, R5, R6 and R7 charged 35.5857; S2CAP kept at 2^21 33.1998; v19's constants (K = 96, A_ADV = 2^11, A_MAX = 2^13, S2CAP = 2^21) with C charged 33.7824; 395e8a28's T.1 adopted with its development charged (W.11) 33.2334, not charged 33.1447; its T.3 adopted with its measurement charged (W.11) 33.1484, not charged 33.1270; both adopted, neither charged 33.1268; P's half vectors recomputed at every level 33.1481; D15 at v19's pricing (half vectors once) 33.1370; our local organizer runs for v20 charged 33.3739; D20 doubled 33.2284; D15 doubled 33.7172; v17's B' re-derivations charged 33.9396; A1 charged 40.9864.
-
-### W.10 Organizer experiments and our local checks in v20
-
-- **r5-R-0..7 replay R7.** As R7's plan fixed, the organizer replays switch from R5's table to R7's, which fits the 64-KiB budget: RUNS holds R7's 48 runs (advice (c, j, DF, hash), first positive space, its accepting attempt, coordinate, the space's DF and the status string of attempts 0..i). Stratum g holds the R7 successes at positions g, g + 8, ... (in k order) of the 38 replayable ones (run 22 is excluded: its replay peaked at 107.8 MB in our replay test, too close to the organizer's 128 MB; its collision is in R7's per-run ledger, W.2). Each of a stratum's two seed-picked replays re-derives the advice from the label 'hashsmash sha3-256-r5 R7 run k', re-runs the logged accepting attempt and up to 23 earlier attempts with the run's coins, checks the space index (at most K = 50) and returns the logged collision from E's 2^12-coordinate window. Over a review the seeds re-derive 16 of R7's 39 successes.
-- **r5-bpfull.** Trial 0 runs a whole B' of R7 run 6 or 33 or 37 (single-round runs whose advice came from candidate 0, cheapest by B' cost and below 2^23.7 units, a rule fixed before R7's results) from its label and compares WK's cost with R7's log; trial 1 keeps R5 run 2's label for the cap test; trial 2 checks R7's table (48 runs, 39 with an output, bound 0.6956 >= 0.40); trials 3..26 run connector attempts with organizer coins on trial 0's advice.
-- **r5-count trials 8 and 9** run the core-by-core trail_search (W.4); r5-trail-0..3, r5-mitm-0 and r5-mitm-1 are v19's.
-- **The experiment file.** r5.py (SHA-256 4941939a5efbf24b6181d7d26a3293c684eb6edb00061abc1cd7dfa213502458) is 65,530 of 65,536 bytes. By AST its top-level statements are R7's r5v20.py's except trail_search (W.4) and the replay tables and checks (RUNS, CHEAP, the label function, R7's count: apply_r7.py); ten constant tables differ only in spacing (compact_ws.py, AST-checked). Every function that algorithm() calls after P is byte-identical to r5v20.py's.
-- **Local organizer runs (verification, priced, not charged; U.5).** experiments/runner.py with Python 3.12 in place of Docker, every execution metered as in U.5, each set on the public seed and on the nonces "winglock-v20-nonce-1" and "winglock-v20-nonce-2", written down before the runs. The final set (orgplan2.txt, SHA-256 878c5246..., 2026-10-08T18:36:55Z) ran the final files; a first set ran the version with 395e8a28's s2_check (r5.py 7f74ca6b..., orgplan.txt 42a6cd60..., 2026-10-08T18:06:53Z; W.11). Per seed (2026-10-08, UTC; SHA-256 prefixes of the runner's report_sha256 and of the report, meter and log files):
-
-| Set, seed | UTC | report_sha256 | report | meter | log |
-| --- | --- | --- | --- | --- | --- |
-| final, public | 18:37:01Z-18:39:37Z | 8c989eef | 10e87e40 | decf17e0 | 322fa48f |
-| final, nonce-1 | 18:39:37Z-18:42:12Z | 3ff3aca4 | 3692e121 | 026a1fa2 | 0843c2df |
-| final, nonce-2 | 18:42:12Z-18:44:42Z | 9e5bd457 | 6c8b0ba0 | ebc7bd06 | 9f85df47 |
-| first, public | 18:07:00Z-18:09:41Z | eb348a11 | 8e1b7873 | 714ca1ee | 1e2d7c42 |
-| first, nonce-1 | 18:09:41Z-18:12:21Z | 7c809117 | 1e47e49a | f7c651f3 | d7b18372 |
-| first, nonce-2 | 18:12:21Z-18:14:55Z | 6505de88 | d077daf3 | 40d74082 | e5ee7a79 |
-
-  The runner executes every experiment twice with byte-identical output. On each seed of the final set all 16 experiments completed with every predicted PASS: r5-trail-0..3 1/1 each, r5-count 11/11, r5-mitm-0 1/1, r5-mitm-1 3/3, r5-bpfull trials 0-2 (with 15/18/19 of its 24 descriptive connector attempts accepted), and r5-R-0..7 two full collisions each (16 per seed); together the three seeds replayed 30 distinct R7 successes. The first set passed in the same way, with s2_ops = 96 on all 48 replays. Each execution of either set took at most 7.5 CPU-s and 99 MB. A first attempt on the public seed at 2026-10-08T16:33:59Z stopped at manifest validation (a scope over 2,000 characters) before any experiment ran. Priced like U.5, the six runs and our local_tracks checks are 2^30.6050 units; charged, the total would be 33.3739.
-- **Certificates.** r5-v6-000038 and the collisions of R7 runs 1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 13, 14, 15, 16, 17 (the first 15 successes in k order). The R5 and R6 certificates of v19 are not repeated; R5's successes and R6's are in Sections 4.3 and 4.7.
-- `python3 scripts/local_tracks.py check sha3-256-r5-exploratory`: mechanically_valid, ready, 16 certificates verified.
-
-### W.11 Considered from 0xshikhar's 395e8a28 and not adopted: T.1 (counted stage 2) and T.3 (self-test at true cost)
-
-395e8a28 is our v19 with four changes: T.2 (P's memory) is our W.4 and T.4 is part of our W.5. T.1 and T.3 are sound accounting ideas, and we credit them; v20 does not take them, because neither lowers the total once the runs behind it are charged as this lineage charges such runs (X.7 gives the values at v22's prices).
-
-- **T.1, a counted stage-2 step.** s2_step takes both digests from x through four byte tables built in E's setup (chi(x) + RC0 and four rounds, no L^-1): 96 counted primitives per pair besides its 2 units, instead of v19's stated bound of 2^11. It must be charged with the hand-off from stage 1 (the spill and restore of v19's 48 register words, U.2, which sat inside the 2^11 bound): 2 units + 192 per pair. Its development, 395e8a28's checks of s2_step on all 45 replayable R5 successes, consists of build checks of the program we would adopt, which this lineage charges (like t1check.py, ptrial_check.py and v17's D16): about 2^29.1649 units at our replay test's price per replay. At K = 50 and S2CAP = 2^11 all of E's stage 2 is 2^18.4559 units, so adopted with that charge the total would be 33.2334 (33.1447 uncharged). We ported it verbatim (port_t1.py: AST-identical definitions), checked it (t1check.py, charged in D20; three local organizer runs, W.10) and left it out.
-- **T.3, the driver self-test of D15 at B''s true cost.** 395e8a28 re-ran from its label the B' of v15's self-test (a replay of R5 run 4, in D15 at WK's counter) and measured WK 343,020,384,242 (as R5's log, 2^27.92 units) and true cost 184,051,070,042 primitives, which would lower D15 by 2^26.8059 units. The measurement is itself a run that fixes a number of the claim (v15 charged its count-only recounts of the same kind; W.7 applies the rule to B2), of at least 2^27.0587 units with setup: charged, the total is 33.1484 against 33.144923 without T.3 (33.1270 uncharged).
-
-Both adopted, with nothing charged for their runs, the total would be 33.1268. We do not claim that.
-
-## U. What v19 changes (three cheaper counted programs, two development items added; no new heuristic, cap, constant or run of the algorithm)
-
-| Change | Where | v18 | v19 | Evidence |
-| --- | --- | --- | --- | --- |
-| U.1 Match step | P, T3 (2.1) | 83 per match | 62 per match; A's 7 words and the match counter with its M_CAP test move to once per (a, block): 11, inside the 2^6 sort-and-merge bound per half vector per block (37 + 11 = 48) | r5-mitm-1 trial 2 |
-| U.2 E stage 1 | E (2.4) | 75,386 per block of 256 Gray steps | 69,242: the 24 words of D1[0] stay in registers | r5-count trials 0, 2, 4, 6 |
-| U.3 T2 leaf | P, T2 (2.1) | 166 per leaf with its Gray step (32 lookups of a 1024-entry table) | 56: a bitsliced test of ALLOW (22) and the same 2-word Gray step (at most 34) | r5-count trials 1, 3, 5, 7 |
-| U.4 D15 completed | 0.1, V.3 | the T1/T2 run that wrote cores.bin (the input of every native T3 run of D15) is not charged | charged at the counted prices of the submitted programs: 2^26.5335 units | v15's Appendix A (cores.py, export.py) |
-| U.5 D19 | 0.1 | - | every run we made for v19 except executions of the organizer's harness: 2^28.9135 units | U.5 |
-
-Result: algorithm 2^31.4335 -> 2^31.3507; development 2^33.5070 -> 2^33.4106; total 2^33.8145 -> **2^33.7207, claimed 33.7208**; preprocessing 33.64 -> 33.53. Success probability 0.40 with v15's evidence (R6 44/48, R5 46/48), unchanged: each change computes the same values in the same order, and no cap, constant or rule changes, so every R5 and R6 run is a complete run of v19 (Lemma 6c, U.6). For comparison: v18 with U.4 alone would be 2^33.8365; v19's program changes alone (without U.4 and D19) give 2^33.6579.
-
-Credits first. v19 is **Meganpark980320's v18** (f1eb6445; its v17 168a1b3a) with the changes in this table and nothing else; v18 is **rubenmarcus's v15** (91f1424d) with five accounting changes (Section V); v15 is winglock's v14 (f1cedf6b, with **Th0rgal**). The T3 meet-in-the-middle (with the zero-block half-sum match of **Subflatus3**'s 9bccf245), the counted fast exhaustive search, D15 and R6 are v15's; the counted T3 programs, B' at its true cost, the run-free caps, the unrolled E blocks and the repriced development are v17's and v18's; the zero-advice framing is Th0rgal's 7deb1595 (with Subflatus3 and rubenmarcus). Co-authors of v19: Meganpark980320, rubenmarcus, Th0rgal and Subflatus3. Only the items of this section are new; Sections V and 0-8 keep v18's text, with "(v19)" marking each place where a number or program changes.
-
-### U.1 Match step: 62 per match, 11 per (a, block) (match_step and per_a in r5.py)
-
-(v22: superseded by Section X.1, which gives v20's step of 62 in full.) v19 moved A's 7 word loads and the match counter's update and M_CAP test from every match (v18: 83, V.1) to per_a, once per (a, block) whose run is not empty: 7 + 2 + 2 = 11, inside 2.1's bound of 2^6 per half vector per block, of which V.1 uses 37 (37 + 11 = 48 <= 64). per_a raises CapReached at the same (a, block) run as v18, so P's output and stopping rule are unchanged (mitm_core, the Python driver, keeps v15's per-match test). Checked by r5-mitm-1 trial 2 and our proto_match.py (all 49,060 level-64 matches of the output core and 344 level-32 matches, against v18's step and the plain evaluation). Price then: P's matches 2^24 x (62 + 2^11) = 2^24.6390 units (v18 2^24.6532).
-
-### U.2 E stage 1 with D1[0] in registers (fes_step in r5.py)
-
-(v22: superseded by Section X.4, which starts from this block.) D1[0] is read and written exactly at the odd steps, so v19 keeps its 24 words in registers for the whole space (loaded inside the setup bound of 2^16 units): a step counts 29 + 2 x (positions from the block index) + 24 x (2, 5, 8, 11) at even steps or 24 x (1, 3, 6, 9) at odd steps, 128 x 245 + 128 x 293 + 280 + 98 = 69,242 per block (v18 75,386), in at most 64 registers. Stage 2's spill and restore of the 48 register words (at most 96 per pair) lies inside its 2^11 per pair. Checked by r5-count trials 0, 2, 4, 6 and our check_e1.py (2 x 1,023 steps next to v18's step: equal words at every step).
-
-### U.3 T2 leaf: a bitsliced test (t2_leaf in r5.py)
-
-(v22: superseded by Section X.2.) v19 kept the 64 digest-plane rows of L(alpha4) bitsliced and tested ALLOW = {q : DDT[q][0] + DDT[q][16] > 0} = {0, 16, 20, 21, 24, 26, 28, 29, 30, 31} = x4 (x2 OR NOT x0)(x3 OR NOT x1) OR NOT (x4 OR x3 OR x2 OR x1 OR x0) with 12 gates: 22 per leaf, 56 with v15's 2-word Gray step (v18: 166), the same decisions, so C1, P45 > 0 and the 467 kept cores are unchanged. Checked by r5-count trials 1, 3, 5, 7, our t2walk.py (the first 300,000 leaves of the output core) and proto_t2.py (80,000 leaves against v18's t2_leaf). Price then: C1 x 56 = 2^26.0135 units (v18 2^27.5812).
-
-### U.4 D15 completed: the T1/T2 run behind cores.bin
-
-v15's Appendix A shows two steps before T3. cores.py ran T1 (lane_dfs from the 25 lanes, N1 = 8,674,833 nodes) and T2 (p45pos on all 1741 cores). export.py then wrote cores.bin: the rows, compatible differences and their L^-1 images of the 467 kept cores. cores.bin is the input of every native T3 run that D15 charges: the stopped contiguous run, the layout comparison and the certified run.
-
-v15's D15 itemization (0.1) does not list that run, and v17 and v18 reprice only the listed items. v19 charges it at the counted prices of the submitted programs: N1 x 2^12 + C1 x 56 + 2^32 (the export, at P's setup bound) primitives = **2^26.5335 units**. At v18's T2 price it would be 2^27.7783, and v18 with it would be 33.84.
-
-### U.5 Our development (D19) and every run we made for v19
-
-Rule. D19 charges every run we made for v19 at the counted prices of the submitted programs, with stated bounds where a count is not exact. It does so whether or not the run fixed a number; none of them did. The one exception is the organizer's own harness. Local executions of experiments/runner.py, and the certificate check of scripts/local_tracks.py, run the shipped experiments exactly as every review does and re-derive logged results. They are verification, as in v15's 0.1, so they are listed and priced, not charged.
-
-| D19 item | What it computed | Price (log2 units) |
-| --- | --- | --- |
-| contig.c (013c9764...), run by run_contig.sh (061da374...), log contig.log (8f36ff6e...), 2026-10-08T08:09:00Z-08:09:21Z | feasibility count for an idea not adopted (U.7): on 4 sample kept cores, the T3 matches of v15's final layout (equal to MT6: 49,060, 18,965, 10,838, 19,211) and of v15's contiguous layout at every level, with a bit-0 popcount filter on every match | 28.7901: 6,607,302,743 matches x (62 + 31) + 71 x 2^11 + 4 x (2 x 9^5 x (96 + 329 x 2^6) + 329 x 2^17) + 2^32 primitives. As a cross-check, the run retired 336,207,352,387 machine instructions in all (2^27.90 units), below the charge |
-| export_cores.py (768f76be...), output cores_sample.bin (bc22aa99...) | T1 for the lanes of the 4 sample cores, and their core tables | 22.8155: 4 x 348,343 nodes x 2^12 + 2^32 |
-| prototypes proto_match.py (5356dcb9...), proto_e1.py (440f94bc...), proto_t2.py (4b3120c2...); build checks check_e1.py (43702c79...), t2walk.py (4aee89e5...) | the checks quoted in U.1-U.3 | 21.9577 (bounds per step, leaf, match and setup; ledger_v19.py) |
-| p45meter.py (9e251739...), output p45meter.json (780a7348...) | an accounting run: T1 from all 25 lanes, then p45pos with counters on all 1741 cores (1,181,844 calls, 3,412,138 options, 6,731,804 row checks), to price the trail experiments of our local organizer runs | 24.8392: N1 x 2^12 + those events at 64, 32, 64 primitives + 1741 x 2^17 + 2^32 |
-| **D19** | | **28.9135** |
-
-Listed, priced, not charged (verification): two local organizer runs, both with Python 3.12 in place of Docker; the runner executes every experiment twice and compares the outputs byte for byte. In our build session, r5-count and r5-mitm-1 on the public seed: 11 of 11 and 3 of 3 PASS (runner report_sha256 8d396f29...). All 16 experiments on the public seed, 2026-10-08T13:17:06Z-13:19:27Z, each execution through a meter that records B''s counter and the connector's work units (runner report_sha256 aa362d94..., meter file 83adfb86...): r5-trail-0..3 4 of 4; r5-count 11 of 11; r5-mitm-0, r5-mitm-1 1 of 1 and 3 of 3; r5-bpfull trials 0-2 PASS, with 7 of 24 connector attempts accepted and verified; r5-R-0..7 16 full collisions; each execution at most 6.8 CPU-s and 87 MB. Priced like D19 (B' at its true cost from the metered counters, WK + WK.d, covering Base, candidates, attempts and coins; connector attempts at the algorithm's price; T1 at 2^12 per node; the trail experiments' pruned P45 search as counted by p45meter.py; stated bounds for the rest: E windows at counted E prices, facts() 2^30, module tables 2^32 per execution), the runs come to 2^27.9777 and 2^25.3189 units and the certificate check to 2^9.65; charged, the claim would be 33.76. None of these runs, and no D19 run, fixed a constant, cap or rule that v19's algorithm reads. The prototypes and the build checks tested program text (which 0.1 does not charge; D19 charges them anyway); both organizer runs executed the shipped experiments on the final experiment file (r5.py 97815b2c...).
-
-Analysis scripts that compute no target function are not runs: ledger.py, scenarios.py, scenarios2.py, krule.py, ledger19.py, and ledger_v19.py (whose output is U.8).
-
-### U.6 What v19 reuses from v15-v18, after re-checking it
-
-We re-checked each accounting step that v19 reuses. B''s true-cost tallies (V.5): Aff.copy is true 3 + 2w per entry instead of 256 and Aff.add true 7 + 4w on set entries instead of 512 (w = 7 or 11 words for the 1600- and 2570-entry tables), so true <= WK at every event; C's 48 and G2's 10 B' runs keep v17's true costs; r5-bpfull trial 0 reports a whole B' run's true cost on every review (ours: 2,573,293,728 primitives for R5 run 21, whose WK cost of 16,241,153,777 equals the log). v18's 75,386 per block and v17's hv_step 96 and match_step 83 (recounted; v19 replaces the E block and the match step). v13's cap rule (V.2): its three inequalities hold, and no R5 or R6 run reaches X_MAX, S2CAP or B_TRUE. D15 at counted prices (V.3), recomputed from v15's published numbers (rounded charges +0.005 in log2, match counts at their smallest rounding), reproduces 2^32.3521; at v19's match step its items are 2^31.4988 (contiguous run), 2^29.1769 (layouts), 2^28.1652 (certified run) and 2^28.9858 (unchanged), and with the one omission we found (U.4) D15 is 2^32.0899. G2 and C (V.5, V.7) from their published counts, G2's non-E part as the larger of the value implied by v18's published G2 and the sum of its components (B' 2^27.8176 true, 2,176 attempts at the 2^18 cap, 10 x S): 2^28.2825, which reproduces v18's total as 2^33.8147 (published 2^33.8145).
-
-Inherited premises, disclosed and unchanged: A1 uncharged (V.6); v17's B' re-derivations listed, not charged; v17's own development charged as D16 at its stated bound of 2^27; development priced at the counted prices of the submitted programs (the rule of v14, v15 and v17, applied by v19 to D15's matches, to U.4 and to G2's and C's E spaces).
-
-### U.7 Considered and not adopted
-
-- **S2CAP = 2^11** (8 x the 256 stage-2 pairs expected per space) would give 33.65. We did not adopt it, because we chose it after the R5 and R6 maxima (308, 315) were known, so no rule fixed it before every run that could inform it.
-- **K from an analytic rule** (44 or 50 spaces), with a new pre-registered success study that would leave C uncharged (about 33.0). Not adopted, for the same reason: C, R5 and R6 had run before the rule was written. (v20 adopts it, with S2CAP = 2^11, under a new pre-registered study R7 and with this history disclosed: Section W.1.)
-- **An exact re-count of v15's contiguous run with a cheap popcount filter** (about 33.5 with this package). Not adopted: it would need a new full run of that layout. Only the feasibility run of U.5 was made, and it is charged. (v20: with the re-count charged it cannot lower the total, Section W.7; v22: also at v22's prices, Section X.7.)
-
-### U.8 Ledger (log2 units; exact rationals, rate 1355; ledger_v19.py)
-
-v19's terms are W.9's v19 column. Against v18: P 29.0537 -> 28.6592 (T2 27.5812 -> 26.0135, matches 24.6532 -> 24.6390); B' 29.0000, connector 29.4539, E stage 2 29.3970 and S, bases, E setup and output unchanged; E stage 1 28.3829 -> 28.2602; algorithm 31.4335 -> 31.3507; G2 31.1003 -> 30.9994; C 31.9977 -> 31.9189; D15 32.3521 -> 32.0899 (contiguous run 31.4988, layouts 29.1769, certified run 28.1652, rest 28.9858, T1/T2 export 26.5335); D16 27; D19 28.9135 added; total 33.8145 -> 33.7207 (claimed 33.7208); preprocessing (P, B', S, development) 33.6315 -> 33.5279 (claimed 33.53). v19's sensitivities at its prices (not claimed): match step at 83 33.83; E at 75,386 per block 33.77; T2 at 166 33.75; all three program changes undone (v18 with U.4 and D19) 33.89; D19 doubled 33.78; our local organizer runs charged 33.76; S2CAP 2^11 (not adopted) 33.65; D15 doubled 34.13; v17's B' re-derivations charged 34.30; A1 charged 40.99.
-
-## V. What v17 and v18 change (accounting of v15's own computation; no new heuristic; v18's text and numbers, superseded where Section U says so)
-
-| Change | Where | v15 | v17 | Evidence |
-| --- | --- | --- | --- | --- |
-| Counted half-vector step with all keys | P, T3 (2.1) | 2^7 per half vector + 2^11 per half vector per level for keys (bounds) | 96 primitives per half vector, all 127 keys of the 7 levels included (counted) | r5-mitm-1 trial 1: both full half tables of the output core (118,096 counted steps) |
-| Counted match step | P, T3 (2.1) | 2^9 per match (bound) | 83 per match (counted; one path below the cap) | r5-mitm-1 trial 2: every level-64 match of the output core in 4 seed-picked blocks |
-| B' at its true cost | B' (2.2) | every "row" event at 256 primitives, including Aff's table update (2 events = 512 per table entry) and copy (256 per entry) | those two sites at their true word cost (V.5); a true-cost budget B_TRUE = 2^29 units by the run-free cap rule; v14's counter, CCAP and B_BUDGET unchanged | r5-bpfull trial 0 reports the true cost of a whole B' run; Section V.5 table |
-| Caps | 2.3, 2.4, 2.6 | X_MAX = 2^23, S2CAP = 2^24 | X_MAX = 2^20, S2CAP = 2^21 (run-free rule, V.2) | largest R5/R6 attempt 190,240 work units, stage-2 count 315 |
-| E stage 1 by unrolled blocks (v18) | E (2.4) | every Gray step at its longest path, 364 (74 of it control: the lowest set bits of the step index by a comparison tree, their ranks) | 256 steps per block as straight-line code: positions below bit 8 are program constants, those from the block index are computed once per block (at most 98); a block costs at most 75,386 = 256 x 293 + 280 + 98 (294.48 per step) | r5-count trials 0, 2, 4, 6: two blocks (511 steps), every step's count equals its formula, the prologue at most 98 |
-| Development | 0.1 | G2 2^31.8877, C 2^33.2426, D15 2^34.6617 | G2 2^31.1003, C 2^31.9977 (their B' at true cost, V.5; their E spaces at v18's E, V.7), D15 2^32.3521 (V.3), D16 2^27 | V.3, V.5, V.7 |
-
-Result: algorithm 2^33.9407 -> 2^31.4335; development 2^35.2659 -> 2^33.5070; total 2^35.7504 -> **2^33.8145, claimed 33.82** (v17: 33.93); preprocessing 33.64. Success probability 0.40 with v15's evidence (R6 44/48, R5 46/48), unchanged.
-
-### V.1 The counted T3 programs (hv_step, match_step in r5.py)
-
-(v22: superseded by Sections X.1 and X.3.) v17 replaced v15's T3 bounds by counted steps. Every key of every level is a linear function of the half vector (the block's row fields folded into 26 bits; at 64 blocks the 25-bit field itself), so hv_step tabulates with each half vector all 127 keys of the 7 levels (15 key words of 9 keys of 26 bits) and steps them by the same mixed-radix Gray XOR as its 7 plane words: 96 per half vector (v15: 2^7, plus 2^11 per level for the keys). The per-row difference tables cost below 2^31 primitives over all 467 cores, and P's setup bound is raised from 2^31 to 2^32 primitives to cover them; extracting a key (3) lies inside the sort-and-merge price of 2^6 per half vector per block (37 with two radix passes of 14 and the merge step of 6). The keys are v15's (r5-mitm-1 trial 1 compares all 22 words with v15's halves() and mkey at sampled steps of both full tables of the output core), so match sets, counts (7,251,935 in the native run), evaluations and P's output are v15's (Lemma P unchanged). The match step (alpha2 = LA(a) + LB(b) in 7 plane words) was counted at 83 (v15: 2^9); the full evaluation keeps 2^11.
-
-### V.2 Caps by v13's run-free rule
-
-v13 set X_MAX and S2CAP by a rule that used no run: each the largest power of two whose charged term stays within a reference term (v14's T3 batch term, 2^43 primitives). v15 removed that term and kept the caps. v17 re-applies the rule with the term that replaced it, v15's P charge (2^40.43 primitives), rounded down to 2^40:
-- X_MAX: 2^13 x (X x 96 + 2^15 x 2^9 + 2^22) <= 2^40 holds for X = 2^20, not 2^21;
-- S2CAP: 96 x S x (2 x 1355 + 2^11) <= 2^40 holds for S = 2^21, not 2^22;
-- B_TRUE (V.5): B_TRUE x 1355 <= 2^40 holds for 2^29 units, not 2^30. No number is computed from a run. None binds in any run we know of: the largest connector attempt is 189,224 work units in R5 and 190,240 in R6 (2^20 = 1,048,576); the largest stage-2 count is 308 (R5) and 315 (R6) against 2^21 (256 expected per space: 2^32 pairs, 24 equations); the largest true B' cost of a run is 2^27.972 units in R5 and 2^28.2709 in R6 (V.5) against 2^29. Hence every R5 and R6 run is a complete run of v17 with the same output (Lemma 6c), and the success evidence carries over unchanged. A binding cap only fails an attempt, ends a space or ends B''s search; it never makes a cost bound wrong.
-
-### V.3 D15 at v17's T3 prices (H2)
-
-The rule is v14's and v15's: development is charged at the counted prices of the submitted programs (v15 used it to price v14's G2 and C at v15's counted E). Applied to v15's own D15, whose cost is almost entirely T3 work, it changes two prices: a match (2^9 -> 83) and the keys (2^7 + 2^11 per level per half vector -> 96 or, for a run with more keys, 30 + 3 x (7 + key words)). **Every input below is a number v15 published (its proof 0.1); we reconstruct no D15 workload.** Where v15 gives a rounded charge we take it rounded up (+0.005 in log2), and where it gives a match count we take its smallest rounding (4.25 x 10^10 -> 4.245 x 10^10); both choices can only raise the result.
-
-| D15 item (v15's 0.1) | v15 log2 units | v17: v15's charge minus the stated savings | v17 log2 units |
-| --- | --- | --- | --- |
-| stopped contiguous-block run, levels nb = 1, 2, 4, 5, 8, 10, 16, 20, 32, 40 (all divisors of 320 up to 40; the tenth level charged complete) | 34.33 | 2^34.335 x 1355 - 429 x (4.245 + 1.145) x 10^10 (the matches v15 states for its last two levels, each now 83 instead of 512) - HV x (2^7 + 10 x 2^11 - 99) (keys of 10 levels, 16 key words) | 31.8496 |
-| comparison of six layouts at nb = 64 | 32.00 | 2^32.005 x 1355 - 429 x 1.115 x 10^10 (contiguous-layout matches, v15: 1.12 x 10^10) | 29.5384 |
-| certified native run (fixed M_CAP) | 29.61 | exact: HV x 96 + 127 x HV x 2^6 + 127 x 467 x 2^17 + 7,251,935 x 83 + 30 x 2^11 | 28.1657 |
-| count-only recounts, Python T3 re-runs, stage-1 development, driver self-test | 27.40, 25.06, 19.36, 28.24 | kept, each rounded up | 28.9858 (sum) |
-| **D15** | **34.6617** | | **32.3521** |
-
-D16 (our development for v16/v17, charged at a stated bound of **2^27 units**): Python checks of the counted programs on the output core and local executions of the organizer experiments. None fixed a number: the step prices are counted from program text, the caps come from the rule. The B' re-derivations of V.5 are listed there.
-
-### V.4 Ledger
-
-v15 -> v17 (log2 units): P 30.0286 -> 29.0537 (half vectors incl. all keys 21.7151; keys term 28.9375 -> 0; matches 25.5959 -> 24.6532; setup 2^32 primitives); B' 32.0000 -> 29.0000 (B_TRUE); connector 32.2180 -> 29.4539; E stage 1 28.6887 -> 28.3829 (v18, V.7); E stage 2 32.3970 -> 29.3970; S, bases, E setup and output as v15; algorithm 33.9407 -> 31.4335; G2 31.8877 -> 31.1003 (its B' 2^30.4349 -> 2^27.8175; 530 E spaces at v18's E); C 33.2426 -> 31.9977 (its B' 2^32.5422 -> 2^29.9498; 768 E spaces at v18's E); D15 34.6617 -> 32.3521; D16 27; total 35.7504 -> 33.8145 (claimed 35.76 -> 33.82); preprocessing (P, B', S, development) 35.4430 -> 33.6315. Sensitivities (not claimed; every one below v15's 35.76): E stage 1 at v17's 364 per step 33.9248; B' at v15's 2^32 budget (no B_TRUE) 34.1350; G2 and C B' at WK prices 34.3990; D15 doubled 34.2612; B_TRUE, G2/C B' repricing and the E change all undone 34.6249.
-
-### V.5 B' at its true cost
-
-B''s counter WK charges 256 primitives per "row" event, and its budget (B_BUDGET = 2^32 units), candidate cap (CCAP) and every logged B' cost of v14's studies are in WK's units. Profiling whole B' runs (R5 runs 21, 24, 42) shows that 98.8% of WK's cost is row events and that two sites make about 86% of the row events:
-- Aff.add's table update `s.T = [t ^ af if t & pb else t for t in T]`, charged 2 row events (512 primitives) per table entry. pb is a single bit, so the test reads one word of the entry: loop control 3, load 1, AND 1, test 2 (7 per entry); only an entry whose bit is set is XORed with af: w loads, w XORs, w stores and w loads of af (4w, w = 7 words for the 1600-entry tables of 1,601-bit rows, 11 for the 2,570-entry tables of 2,571-bit rows).
-- Aff.copy, charged one row event (256) per entry: loop control 3 and the entry's w loads and w stores (3 + 2w). Every other site keeps WK's price. Both true prices are below WK's at every event (at most 51 < 512 and 25 < 256), so the true cost of any B' execution is at most its WK cost.
-
-r5.py now keeps, next to WK's counter, the exact difference between the true cost and WK's cost at these two sites (WK.d; it counts the set entries of every update). WK's counter, CCAP and B_BUDGET act exactly as in v14 and v15, so B''s execution and output are unchanged. The algorithm adds one budget on the true cost, **B_TRUE = 2^29 units** (the rule of V.2), over all of its B' calls; B' fails if the true cost exceeds it. The algorithm's B' term is therefore 2^29 units plus one update (no update's true cost exceeds its WK cost, below 2^13 units).
-
-Every B' run that enters a number of this claim was re-derived from its label with the experiment file's code (the advice, rounds and (c, j) of every run reproduce the logs; WK costs equal the logs up to a constant setup term counted outside bprime in the logged figures: C's total differs by 435,644,112 primitives (0.005%), G2's runs by 11,182,080 each; we add these differences at WK's price; the constants of v13's runs are v13's: R = 16, DMIN = 40, weights 1, 0.25, 1, 1, which are the only differences between v13's and v14's B' code):
-
-| Runs | Count | WK cost (logged = re-derived) | True cost | Ratio |
-| --- | --- | --- | --- | --- |
-| C (v14's pre-registration C, labels "hashsmash sha3-256-r5 v11 C B-prime run k") | 48 of 48 | 8,469,206,995,669 primitives re-derived; logged total 8,469,642,639,781 | 1,404,774,725,208 primitives; the logged total minus our re-derived WK sum is added at WK's price | 0.166 |
-| G2: v6 run and pre-registration A (labels of v13's BRUNS) | 1 + 9 | 2^30.4349 units (each run's logged cost; our re-derivations miss a constant 11,182,080 primitives of setup per run, added at WK's price) | 2^27.8175 units | |
-| R5 (all rounds of each run) | 39 of 48 re-derived | every logged run at most 2^28.73 units, below B_TRUE | largest re-derived 2^27.972 units | |
-| R6 (all rounds of each run) | 39 of 48 re-derived, including the only two runs logged above 2^29 (runs 23: 2^29.61, and 28: 2^29.05) | largest 2^29.6107 units (run 23) | run 23: 2^28.2709, run 28: 2^27.0369 units | |
-
-So C's B' costs 2^29.9498 units instead of 2^32.5422 and G2's B' 2^27.8175 instead of 2^30.4349. No R5 or R6 run reaches B_TRUE: a run's true cost is at most its logged WK cost, which is below 2^29 for every run except R6 runs 23 and 28, and those two were re-derived at 2^28.27 and 2^27.04 units. Each is a complete run of v17. r5-bpfull trial 0 (a whole B' run of R5 picked by the organizer seed) reports the true cost next to the logged WK cost. These re-derivations fix no number (B_TRUE comes from the rule; the prices from program text): like v14's re-derivations of R5 they are listed, not charged. If they were charged, at their true cost (about 2^32.7 units in all) the total would be 34.44, at WK's price (about 2^34.3) 35.13; both are below 35.76.
-
-### V.7 E stage 1 as unrolled blocks (v18)
-
-(v22: the block price is X.4's; the structure is v18's.) v15 charged each of the 2^24 Gray steps at its longest path, 364 primitives per 256 pairs (264 for the derivative vectors, 26 for the pass test, 74 of control that depends only on the step index i). v18's stage 1 is the same recursion in the same Gray order, computing the same words (Lemma 4 and every output unchanged), as blocks of 256 steps of straight-line code: in step r of block B (i = 256 B + r) the set bits below bit 8 and their ranks are constants of the step's code; the set bits taken from B and their partial ranks are computed once per block by the prologue pro (the comparison tree on B and 16 load-and-add pairs: at most 98; v22: 117 with the stores, X.4). Over a block (r = 0 takes four positions from B, the 8 values of r with one set bit three, the 28 with two two, the 56 with three one) v18's bound is 256 x 293 + 2 x (4 + 24 + 56 + 56) + 98 = 75,386 per block (294.48 per step, against 364). r5-count trials 0, 2, 4, 6 run two blocks (511 steps, the second prologue included). The same price applies, by V.3's rule, to the E spaces of the charged development (G2's 530, C's 768).
-
-### V.6 A1 (v7's design study) stays uncharged, as in v13, v14 and v15
-
-A1 (v7's design study: a connector without steering, annealers, backtracking and benchmarks; 10,432 CPU-s) produced the text of B''s D2u and M2 phases. The cost model charges construction, preprocessing and advice, including any search omitted from the submitted program: work whose result the attack uses. No result of A1 is an input of the algorithm: B' reads only P's trail and the fixed bits, its constants are fixed by rule or by charged runs (G2, C; 0.2), and its whole computation is charged every time it runs (here at its true cost). A1's outputs were comparisons between program designs; replacing them by any other way of writing the same program text would not change any count, cap, constant or output of the algorithm. Charging the research that led to a program's text would charge every package for its authors' experiments; the lineage's packages that qualified (v8 at 40.26, v13, v14, v15) all treat A1 this way. The claim if A1 were charged at 2^38 primitives per core-second is 40.98 (0.1).
-
-Credits for v17: the base is rubenmarcus's v15 (91f1424d); everything not listed in this section is theirs or, through v15, winglock's (v8, v13, v14), Th0rgal's and Subflatus3's, as credited in Section 8. In Sections 0-8, "our" and "we" mean the v15 authors unless marked (v16) or (v17).
-
----
-
-(v15's text follows; it is v15's proof with the v16/v17 edits marked.)
-
-## 0. Claim, summary, changes
-
-| Field | Value | Basis |
-| --- | --- | --- |
-| time_log2 (v22) | 33.09339 | v22: 2^33.093387, rounded up (Section X.9); v20: 2^33.144923 (Section W.9); v19: 2^33.7207 (Section U.8); v18: 2^33.8145 (Section V). v15's basis was 2^35.7504, rounded up: the algorithm, 2^33.9407 (Section 6), plus the charged development: v14's G2 (2^31.8877) and C (2^33.2426), priced at v15's counted programs as v14's rule prescribes, and our own development D15 (2^34.6617) (Section 0.1) |
-| success_probability | 0.40 | (v20) R7 (pre-registered, 48 complete runs of v20): 39 successes, one-sided 95% Clopper-Pearson bound 0.6956 (Section W.2). v19's basis: R6 (pre-registered, 48 complete runs of v15): 44 successes, one-sided 95% Clopper-Pearson bound 0.8193; R5 (v14's, 48 runs that are complete runs of v15): 46 successes, bound 0.874 (Section 5) |
-| preprocessing_log2 (v22) | 33.00427 | P, B', S and the charged development: v22 2^33.004263, v20 2^33.058081, v19 2^33.5279, v18 2^33.6315 (v15 2^35.4430) |
-| memory_log2_bytes | 30 | largest phase under 2^28 bytes (Section 7; v20: T3 core by core, Section W.4) |
-| nonuniform_advice_log2_bytes | 0 | the algorithm computes its trail and its connector advice; development is charged as preprocessing |
-
-Board when this was written (2026-10-08): v8 113fc836 promoted at 40.26; lowest pending claim v14 f1cedf6b at 37.05. (v22, 2026-10-09, as given to us: Th0rgal's v21 a9ec6971 at 33.12242 in review; our v20 84668773 at 33.14493, plausible_not_refuted; v8 113fc836 promoted at 40.26.) (v20, 2026-10-08T18:46Z: v8 113fc836 promoted at 40.26; lowest in review 0xshikhar's 395e8a28 at 33.6804, then our v19 a2d6ce92 at 33.7208 and Meganpark980320's v18 f1eb6445 at 33.82.)
-
-(v15's text, condensed.) v15's two changes, term by term (log2 units, v15's prices; Section 6): P 33.65 -> 30.03; E stage 1 32.76 -> 28.69, with the fast exhaustive search's setup (96 x 2^16 units, 2^22.59; larger, and negligible) in place of v14's (96 x 2^24 primitives, 2^20.18); the algorithm 2^35.0558 -> 2^33.9407, its remaining large terms v14's caps (B' 2^32, connector 2^32.22, stage 2 2^32.40), which v15 kept (2.6). v14's charged development G2 and C, mostly E on 530 and 768 spaces, priced at v15's E as v14 priced it at v14's E: 2^35.28 and 2^35.91 -> 2^31.89 and 2^33.24. v15's own development D15 (2^34.66, mostly one abandoned run of an earlier block layout of T3) is charged in full. Sensitivities then (0.1): G2 and C at v14's prices 37.13, not below v14's 37.05, so the improvement rested on pricing development at the submitted programs' counted prices, v14's own rule (H2); without D15 34.83; D15 at twice its charge 36.31; v14's uncharged items charged: see 0.1.
-
-### 0.1 Development: what is charged, and why (H2)
-
-Rule (v14's, unchanged). The cost model counts all construction, preprocessing and advice, including any search omitted from the submitted program. Every target-specific run whose result fixed a number that the algorithm reads, or whose plan would have changed such a number on another outcome, is charged as preprocessing, at the counted prices of the submitted programs (the prices of the claim). Runs that only produced program text, or only measured the success of the algorithm as submitted, fix no number; they are disclosed with the claim they would give. Where only CPU time is known, a sensitivity uses 2^38 primitives per core-second (v14's rate).
-
-Charged:
-
-| Id | Runs | What they fixed | Price | log2 units |
-| --- | --- | --- | --- | --- |
-| G2 | v14's G2: the v6 run (B' 2^27.12 units by its exact counters, 1,024 connector attempts, E on 512 spaces); pre-registration A (9 B' runs, 2^30.28 units, 9 x 128 attempts); pre-registration B (E on 18 spaces) | K = 96, CCAP = 2^26 units, B_BUDGET = 2^32 units, A_ADV = 2^11, A_MAX = 2^13 (v10) | as in v14 (each attempt at its cap then, 2^18 x 96 + 2^24 + 2^22 primitives; each advice's S at 2^31 primitives), each space at v15's E: bases 2^24 primitives, setup 2^16 units, 2^24 steps of 364 primitives, 2^11 stage-2 pairs (2^22.13 units per space) | 31.8877 |
-| C | v14's pre-registration C (48 runs of v13's algorithm to E's first 16 spaces) | its rule would have raised K had its bound been below 0.40 (v20: not charged; rule K fixes K without C, Section W.3) | B' at its exact WK counts (8,469,642,639,781 primitives), 9,097 attempts at their 2^18 cap, 48 x S, 768 spaces at v15's E; these spaces were computed by fes.c, which is v15's stage 1 | 33.2426 |
-| D15 | ours, listed below | the block layout of T3 (contiguous rows replaced by row (y, z) in block (z + 13 y) mod 64) and M_CAP | P's prices of 2.1 per half vector, key, entry and block; 2^9 primitives per match and 2^11 per full evaluation (the bounds of 2.1 without the evaluation when none was made); B' and connector at v14's prices | 34.6617 |
-
-D15 itemised (log2 units): the first native T3 run, with contiguous blocks of 320/nb rows (levels nb = 1 to 40), stopped during its tenth level and charged with that level complete (4.25 x 10^10 matches there, counted afterwards without enumeration; 1.15 x 10^10 at its ninth level): 34.33; the comparison of six block layouts on 8 cores at nb = 64 (the contiguous layout charged complete, 1.12 x 10^10 matches, counted afterwards): 32.00; the certified native run (2.1), which fixed M_CAP: 29.61; the count-only measurements just mentioned: 27.40; Python re-runs of T3 for checks: at most 25.06; development and checks of the counted stage 1: at most 19.36; the driver's self-test (a replay of R5 run 4): 28.24. Total 34.6617.
-
-Charged development: 2^31.8877 + 2^33.2426 + 2^34.6617 = 2^35.2659 units, all of it preprocessing. (v19: G2 2^30.9994, C 2^31.9189, D15 2^32.0899 with the T1/T2 export of U.4, D16 2^27, D19 2^28.9135: 2^33.4106; Sections U.4, U.5, U.8.) (v20: G2 2^30.9994, D15 2^32.1064, D16 2^27, D19 2^28.9135, D20 2^29.0751; C is no longer charged: 2^32.8930; Section W.) (v22: G2 2^30.9572, D15 2^32.0018, D16 2^27, D19 2^28.8303, D20 2^29.0748, D22 2^26.7962: 2^32.8394; Section X.)
-
-Why G2 and C are priced at v15's E. This is v14's rule: "at the counted prices of the submitted programs", justified in v14 by "the search that G2 performed, if added to the submitted program, would run on the program's own counted routines". v14 applied it by pricing G2's spaces at v14's counted E rather than at the v8 enumerator they ran. v15's counted E computes the same function of the space (Lemma 4), so the same rule prices them at v15's E. For C the case is stronger: its 768 spaces were enumerated by fes.c, whose stage 1 is v15's counted stage 1. At v14's prices the claim would be 37.13 (with G2's spaces at the v8 enumerator that the v6 run actually ran, as in v14's sensitivity: 39.94).
-
-Not charged (each fixes no number of v15; claim if charged, with the price named):
-
-| Id | Runs | Why nothing is fixed | Claim if charged |
-| --- | --- | --- | --- |
-| A1 | v7's design study that produced B''s code (10,432 CPU-s) | code, not a number; the code is charged every time it runs | 40.98 (2^38 primitives per core-second) |
-| A2 | v13's B' tuning (at most 1,559 CPU-s) | v14 and v15 use none of its constants | 38.44 (same rate) |
-| R5 | v14's success study (48 runs) | its plan fixed every constant before any run | 36.23 (v15's prices) |
-| R6 | our success study (48 runs, Section 4.7) | its plan fixed every constant before any run; its only rule is whether to claim | 36.44 (v15's prices) |
-| R7 (v20) | v20's success study (48 runs, Section W.2) | rule K and its plan fixed every constant before any run; its only outcome-dependent decision is whether v20 is claimed (on failure v19 would stand; why this is not a charge: W.3) | 34.0173 (v20's prices, W.9; v22: 33.9770, X.9) |
-| C' | v14's parallel session (at most 12,537 CPU-s) | its plan fixed the values before its runs | 41.24 (2^38 per core-second) |
-| D | v14's pre-registration D | it measured v13's success | at most 36.93 (v14's prices) |
-| A3, A4 | v7's abandoned plan and B' run (at most 535.6 CPU-s) | nothing | 37.28 |
-| B | v14's native T3 passes and v7's P run | nothing: v15's P computes its output itself | 36.52 (3 runs at v14's P price) |
-| local | organizer-experiment runs on our machine (Section 4.6) | re-derivations of logged results | - |
-
-### 0.2 Where every number of v15 comes from
-
-The numbers of B', the connector and the driver are v14's, with v14's origins (v14's Section 0.2): B''s constants are values no run chose; CCAP, B_BUDGET, K, A_ADV, A_MAX come from G2 (charged) and K was kept by C's rule (charged) (v20: K = 50, A_ADV = 1067, A_MAX = 4268 and S2CAP = 2^11 come from rule K, Section W.1); connector DMIN = 33 is the least DF for which E's 32-dimensional window and beta exist; X_MAX, S2CAP and B''s budget satisfy v13's cap rule (2.6). New numbers:
-
-| Number | Where | Origin |
-| --- | --- | --- |
-| halves (least h minimising the sum of the two products) | P | analysis: the cheapest split |
-| levels nb = 1, 2, 4, ..., 64, certification W* <= 2 nb - 1 | P | analysis: dyadic refinement of one partition; the certification bound is Lemma P; the schedule stops at the first certified level, and every level is charged |
-| block of row (y, z) = ((z + 13 y) mod 64) mod nb | P | D15 (charged): contiguous blocks (rows sharing slices) gave 10^10 matches per level; a comparison of 6 layouts on 8 cores chose one row per plane at slices spread by 13 |
-| 26-bit linear key fold | P | implementation of key equality; exact at nb = 64 |
-| M_CAP = 2^24 | P | D15 (charged): the least power of two at least twice the certified run's 7,251,935 matches |
-| inner/outer split 8/24, Gray order | E | v14's batch layout |
-| E_STEP = 364 and every T3 price | E, P | counting (r5-count) and the stated bounds of 2.1 |
-
-## 1. Target, messages, notation
-
-sha3-256-r5-prefix-v1 is FIPS 202 SHA3-256 restricted to rounds 0-4 of Keccak-f[1600]: rate 1088, capacity 512, zero initial state, suffix 0x06 with pad10*1, digest = lanes 0..3 after the 5 rounds. Round i maps A to chi(L(A)) xor RC[i], with L = pi o rho o theta. State bit (x,y,z) has index 64(x+5y)+z. chi acts on the 320 rows (y,z) by chi5(v)_i = v_i xor (NOT v_{i+1}) v_{i+2}. All messages are exactly 135 bytes: A0 = M || 0x86 || 0^512, so the 520 bits F = 1080..1599 are fixed (1081, 1082, 1087 are 1). For a pair, alpha_i is the difference entering round i, beta_i = L(alpha_i) the difference entering chi. DDT[d][o] = #{v : chi5(v) xor chi5(v xor d) = o}; V(d,o) = {v : chi5(v) xor chi5(v xor d) = o} is an affine set of dimension log2 DDT[d][o], so a row transition is w = 5 - log2 DDT affine equations on one message's row value. x = L(A0) is the first message's round-0 chi input.
-
-Cost model (collision-frontier-v5): one 5-round permutation is 1 unit; every other primitive on 256-bit words (load, store, add/sub, AND/OR/XOR/NOT, shift or rotation, comparison, conditional branch, fresh random word) is 1/1355 unit. Our counted programs count every executed load, store, operation, comparison and branch as one primitive; shift amounts, masks and constant addresses are instruction fields; values live in at most 64 registers (the bound is stated per program). A 256-bit word holds one bit of each of 256 pairs (or leaves): bitslicing.
-
-## 2. The algorithm and its charges
-
-Phases: trail search P (2.1), advice program B' (2.2), setup S and connector (2.3), enumeration E (2.4), driver (2.5). Section 6 lists every term, the cap that enforces it and its price.
-
-### 2.1 Trail search P (deterministic; T1 and T2 as in v14, T3 by meet-in-the-middle)
-
-P outputs the 2-round in-kernel core alpha3 and the beta2 that minimise w1 (then w2, then the earlier core, then the least choice vector: v14's order).
-
-T1 (cores), unchanged: a candidate alpha3 is a set of at most 10 bits whose alpha-columns and beta-columns (columns of pi o rho of each bit) all hold an even number of bits; depth-first search from bit (lane, z = 0) for each of the 25 lanes; at a node let c be the smallest odd alpha-column, else the smallest odd beta-column; if none, record the core in canonical form (least sorted bit list over the 64 z-translations), else, below 10 bits, branch on each bit of c not yet in the set. N1 = 8,674,833 nodes, 1741 cores. Price: 2^12 per node (as in v8: at most 2^9 per node outside the 17,100 core events, a core event at most 2^15, and N1 x 2^9 + 17,100 x 2^15 < N1 x 2^12).
-
-T2 (forward), unchanged: for each core, beta3 = pi o rho(alpha3); the C1 leaves alpha4 compatible with beta3 are visited in reflected mixed-radix Gray order (Knuth's Algorithm H over the rows of beta3); the 64 digest-plane rows of L(alpha4) are kept as 32 row pairs (10-bit fields of 2 words) and updated by XOR. A leaf is allowed iff every digest-plane row q has DDT[q][0] + DDT[q][16] > 0 (32 lookups of one 1024-entry table); the core is kept iff some leaf is allowed, which is P45 > 0 (Section 3). C1 = 1,639,088,128 leaves; 467 kept cores. (v19: the rows are kept bitsliced and the leaf is a 12-gate test of ALLOW, 56 with its step, Section U.3; v22: 26 with the Gray state step, Section X.2.) v18's counted price (r5-count) was 166 primitives per leaf on its longest path; v19's is 56 (U.3).
-
-T3 (backward) by meet-in-the-middle on zero blocks of alpha2 (new in v15; replaces v14's exhaustive batches).
-
-- Halves. For a kept core with rows j = 0..n-1 of alpha3 ((y, z) order) and the m_j input differences compatible with row j's output difference (ascending), alpha2 = L^-1(beta2) = sum_j L^-1(d_j at row j) is linear in the choices. Rows 0..h-1 form half A and rows h..n-1 half B, h the least value that minimises |A| + |B| (|A| = m_0 ... m_{h-1}); for the 392 cores with ten 9-fold rows, |A| = |B| = 9^5. The half vectors LA(a), LB(b) (alpha2's 320 rows of 5 bits), their w2 parts and choice vectors are tabulated in mixed-radix Gray order (one XOR of a 10-word difference vector each). HV = sum over kept cores of |A| + |B| = 48,592,224 (organizer-recomputed by r5-trail-0..3).
-- Levels. A level is a block count nb in (1, 2, 4, 8, 16, 32, 64): row (y, z) of alpha2 lies in block ((z + 13 y) mod 64) mod nb, so each level refines the previous one and at nb = 64 every block has 5 rows, one in each plane y, at 5 distinct slices. The key of a half vector on block t is its block's row values (5 bits each, rows in increasing 64 y + z) written at bit offsets 0, 5, 10, ... reduced mod 26 with wrap-around and XORed (a linear fold into 26 bits; exact, with no fold, for nb = 64). Equal block contents give equal keys.
-- Matching. For each core and block, both key lists are sorted (two radix passes of 13 bits) and merged. Every pair (a, b) with equal keys is a match: alpha2 = LA(a) + LB(b), AS = its number of active rows; if AS <= nb - 1 the leaf is evaluated in full (w1 = sum of the least weights of alpha2's active rows, w2 = w2(a) + w2(b), choice vector) and the least (w1, w2, choice) of the core is kept. A global counter of matches raises CapReached above M_CAP = 2^24 (2.6).
-- Certification. After a level over all kept cores in T2's order, let W* be the least w1 found (ties: least w2, then the earlier core, then the least choice vector). If W* <= 2 nb - 1, P outputs that leaf and stops; otherwise the next level runs. If no level certifies, P outputs nothing (the algorithm fails). (v20: P runs the seven levels core by core, one core's half tables at a time, and certifies after the last core, with the same output: Section W.4.)
-
-Lemma P (certification gives v14's output). At level nb every leaf with AS(alpha2) <= nb - 1 is found: its nb - 1 or fewer active rows miss some block, on which LA(a) = LB(b), so the keys agree. Every leaf not found has AS >= nb, so w1 >= 2 AS >= 2 nb > W* (no nonzero chi5 DDT entry exceeds 8 of 32, so every active row of alpha2 costs at least 2). Hence W* is the least w1 over all leaves of all kept cores, and every leaf with w1 = W* is found (its AS <= W*/2 < nb), so the tie-break among them is exact. This is the output of v14's T3 (which visits all 1.38 x 10^12 leaves): the least (w1, w2), then the earlier core, then the least choice vector.
-
-Native run (mitm2.c, Appendix A; P's T3 on the 467 kept cores exported by the experiment file's T1, T2 and core_tables). Levels 1, 2, 4, 8, 16, 32 find no leaf with AS <= nb - 1. Level 64 evaluates 30 matches, all on core 17 of T2's order (core No. 349 of T1's list), and certifies W* = 127 <= 127: w2 = 24, choice (0, 0, 3, 0, 0, 0, 0, 0, 3, 1), whose beta2 is BETA2 of Section 3. That is v14's trail (GLL+20 core No. 3), found exactly. Matches per level: 20,490, 40,849, 81,791, 165,085, 329,494, 818,094 and 5,796,132 (7,251,935 in all, 2.31 times below M_CAP). The run took 370 s on 5 threads (250 CPU-s user, 46 s system, 233 MB). The per-core log (matches and evaluations of every core at every level) has SHA-256 given in Appendix A; r5.py holds its level-64 column (MT6).
-
-The block layout matters for the cost, not for correctness: an earlier run with contiguous blocks (rows 5t..5t+4 of one plane, so a block's rows share theta's column effect) produced 1.15 x 10^10 matches at nb = 32 alone and was stopped. That run and the small comparison that chose the slice stride 13 are charged as development (0.1, D15).
-
-Python form (r5.py): halves, mkey, mitm_core with the M_CAP check in plain sight, and trail_search (T1, T2, then the levels). It makes exactly the native program's decisions: on core 17 at level 64 and on core 0 at all seven levels it reproduced the native match and evaluation counts, and the organizer checks it on the output core (r5-count trial 10), on seed-picked cores (r5-mitm-0, r5-mitm-1) and as P's driver on a sub-problem with its cap (r5-count trials 8, 9).
-
-```python
-    M[0] += 1
-    if M[0] > mcap:
-     raise CapReached()
-```
-
-with mcap = M_CAP = 2^24 in algorithm(); CapReached makes algorithm() return without output.
-
-Prices of T3 (bounds, not counted; in units of primitives on 256-bit words):
-- a half vector: 2^7 (10 loads, 10 XORs and 10 stores of the 10-word vector, the w2 and Gray updates);
-- all keys of one half vector at one level: 2^11 (each of the 320 row fields is extracted once, with a load, a shift and a mask, and shifted and XORed into its block's key: at most 6 x 320 = 1,920, plus at most 64 key stores);
-- one half vector in one block: 2^6 (two radix passes of 14 primitives each and the merge step, at most 6; with the key extraction 37, V.1; v19: plus per_a, 11, once per (a, block) of half A, 37 + 11 = 48 < 2^6, Section U.1; v22: per_a 18, 37 + 18 = 55 < 2^6, Section X.1);
-- one block of one core at one level: 2^17 (the 2^13-entry count arrays of both halves, cleared and prefix-summed in both passes: 4 x 2^13 x 4);
-- one match: 2^12 (alpha2: 20 loads and 10 XORs; AS: per word a fold of each 5-bit field into its low bit and a shift-and-add count, at most 32 per word, plus the comparison: below 2^9; the full evaluation when AS <= nb - 1: w1 over the 320 row fields by table lookup, w2, the lexicographic comparison: below 2^11). (v16: 83 counted below the evaluation; v19: 62 per match plus 11 per (a, block) inside the 2^6 sort-and-merge price, Section U.1; v22: 899/16 per match plus 18 per (a, block), Section X.1.)
-
-P's charge: T1 + T2 + HV x 2^7 + 7 x HV x 2^11 + 127 x HV x 2^6 + 127 x 467 x 2^17 + M_CAP x 2^12 + setup (DDT, L^-1 by elimination, the row-difference vectors of every kept core: below 2^31) = 2^40.43 primitives = 2^30.03 units (v14: 2^33.65; these are v15's prices: v22's P is 2^28.5281 units, Section 6). The level and block counts are fixed by the program (all seven levels are charged although P stops at the seventh), HV is organizer-recomputed, and the only data-dependent count, the matches, is charged at its cap.
-
-Premise P (inside H1; success only, since every cost term of P is a fixed count or a cap): P outputs the trail of Section 3 within M_CAP. Its evidence: the native run above, which certifies itself by Lemma P; its agreement with v14's two exhaustive T3 passes over all 5,679,328,446 batches (same trail, unique); the organizer checks just listed. If P certified nothing or hit its cap, it would output nothing: the cost bound holds either way.
-
-### 2.2 Advice program B' (budget 2^32 units, at most 2^26 units per candidate; constants no run chose)
-
-B' (experiment file, rand_min_beta1 to bprime) is v6's program with a budget and a per-candidate cap. Its only inputs are P's trail and the fixed bits F. For candidate c = 0, 1, ... (each abandoned once its own cost exceeds CCAP = 2^26 units; B' then moves to c + 1):
-- beta1_c: in each of the 59 rows of alpha2, a uniformly chosen input difference of least weight (50 rows have exactly one, 9 have 4 or 5); then the round-1 conditions, the linearisation table and the link and candidate tables.
-- attempts j = 0, 1, ... with no limit (B_R = 2^62 in r5.py is never reached): D2u gives the rows of alpha1 = L^-1(beta1_c), in DSATUR order, affine sets of compatible differences on which the fixed-bit link conditions are uniform, trying candidates in uniformly permuted order sorted by an unweighted key (KW = MW = LB = PREF = 1); M2 picks, row by row, (d, W) with forward checking on one value system (x, fixed bits, row equations, the 127 round-1 conditions). An attempt is accepted iff it is consistent with DF >= DMIN = 33 and 64 sampled points pass (both messages padded, block difference L^-1(beta0), exact 2-round difference alpha2).
-- B' stops at the first accepted attempt and outputs (beta1_c, beta0). A candidate with no accepted attempt ends at CCAP.
-
-v13 had R = 16 attempts per candidate, DMIN = 40 and weights (1, 0.25, 1, 1), all chosen by development runs (A2). v14 replaces them by the values above (0.2), and the R5 study measures the algorithm with them (4.2). Nothing else in the experiment file's algorithm changes.
-
-Every operation is counted by class: row (one operation on an integer of at most 2585 bits = 11 words: 256 primitives), small (8), Keccak-f call (5 units), SHA-256 compression (2 units), 2-round evaluation (1 unit). The class WK raises BudgetExceeded on the first counter update that takes B''s cost above B_BUDGET = 2^32 units or the current candidate's cost above CCAP; so B' spends at most 2^32 units plus one update and a candidate at most 2^26 units plus one update (the largest update inside B' is below 2^13 units). r5-bpfull executes bprime() whole: from the label of R5 run 21, 24 or 42 (picked by the seed; these are the R5 runs whose advice came from candidate 0 with B' below 2^23.7 units) its counted cost equals the R5 log and its output the logged advice; and on R5 run 2's label with a 2^22-unit budget and a 2^21-unit candidate cap, candidate 0 stops 0.68 units above 2^21, candidate 1 starts, and B' stops with no output 188.1 units above 2^22. In R5, 90 of 141 candidates ended at CCAP (with no attempt limit every candidate that is not accepted ends there) and every run's B' cost, all advice rounds together, was at most 2^28.73 units, so B''s budget never acted. Coins: fresh 256-bit words in the algorithm (counted as 32 primitives each); in our runs, Coins(SHA-256(label || "beta1" || c)) and Coins(SHA-256(label || "att" || c || j)) (Section 4.1). WK's 2 units per SHA-256 compression is below the 3.3 units of a 64-round compression at the organizer's sha256-r32 price; a run makes at most 2 compressions per attempt or candidate, and an attempt counts at least 302 units, so our runs' counts are within 0.9% of their true cost. The claimed algorithm draws fresh words and computes no SHA-256; algorithm(label) in the experiment file derives its coins from a label with SHA-256 and SHAKE-256 only so that runs can be reproduced, and WK charges those calls. Restart: when an advice is discarded (2.3), B' resumes at the next candidate under the same budget; the connector's work is charged to its own term.
-
-### 2.3 Setup S and the connector (unchanged v5 attempt)
-
-S builds L and L^-1 as row forms, alpha2 = L^-1(beta2), alpha1' = L^-1(beta1'), the 127 round-1 conditions (equations of V(beta1'_r, alpha2_r) on z = L(chi(x) + RC0)), and the linearisation table. One attempt (attempt() in the experiment file) keeps two echelon systems with undo, E_D on delta (the unknown beta0) and E_M on x, with one shared counter of work units (a reduction call or a row addition, at most 96 primitives). D1: E_D gets (L^-1 delta)_j = 0 for j in F, and delta_r = 0 on the inactive rows of alpha1'. D2: in a uniform order of the active rows, the first uniformly permuted affine set of compatible differences that contains beta0'_r and is consistent. M1: E_M gets the fixed bits. M2: per row, the first d (beta0'_r first, then by DDT) consistent with E_D and with x_r in V(d, alpha1'_r). M3: linearise each row with masks on an affine W. M4: add the 127 round-1 conditions. M5: accept iff consistent and DF = 1600 - rank(E_M) >= 33; above X_MAX = 2^20 work units (2.6; v16, v15: 2^23) the attempt fails. An attempt costs at most 2^26.86 primitives (2^20 x 96 + 2^15 coin words x 2^9 + 2^22) and draws at most 22,150 coin words.
-
-Advice rounds (v10 caps): run attempts on the current advice until K = 96 are accepted; if A_ADV = 2^11 attempts give fewer, discard it and resume B' at its next candidate. At most A_MAX = 2^13 attempts in all, so at most 4 advice rounds. (v20: K = 50, A_ADV = 1067 and A_MAX = 4268 = 4 x A_ADV by rule K, Section W.1; still at most 4 advice rounds.)
-
-### 2.4 Enumeration E (stage 1 by bitsliced fast exhaustive search, counted)
-
-Space and window (unchanged): V = solutions of E_M, beta = beta0; offset v0 = the solution with all free variables 0; b_i = (solution with free variable i set) + v0, kept if independent of beta and the earlier ones; W = span of the first 32 kept b_i. E tests the 2^32 pairs (x, x + beta), x = v0 + sum over the set bits j of the coordinate c of b_j.
-
-Stage 1 tests the 24 round-2 equations (EQS, a basis of the equations of V(beta2_r, alpha3_r) on the 10 rows of beta2, checked by eqs_ok) on the first message's round-2 input u = L(chi(L(chi(x) + RC0)) + RC1). Let f(c) in GF(2)^24 be the residual bits (bit k set iff equation k fails). Round 0's output has degree <= 2 in c, round 1's <= 4 and L is linear, so f has degree <= 4 in c: this is exact, with no assumption.
-
-Layout (v14's): coordinates 0..7 are inner (bit p of a 256-bit word is inner point p); coordinates 8..31 are outer and run in reflected binary Gray order over 2^24 steps, step i flipping outer coordinate ctz(i). For each equation k, the word F_k(y) (bit p = f_k at outer point y and inner point p) is a polynomial of degree <= 4 in the 24 outer variables with 256-bit word coefficients.
-
-Stage 1 is the derivative recursion of fast exhaustive search (Bouillaguet, Chen, Cheng, Chou, Niederhagen, Shamir, Yang, CHES 2010) on these 24 words at once. State: F (24 words, in registers) and the derivative vectors D1[a], D2[a,b], D3[a,b,c] (in memory) and the constants D4[a,b,c,d], each a vector of 24 words, indexed by colex ranks. Step i: with b1 < b2 < b3 < b4 the positions of the lowest (up to four) set bits of i, D3[b1 b2 b3] ^= D4[b1 b2 b3 b4], D2[b1 b2] ^= D3[b1 b2 b3], D1[b1] ^= D2[b1 b2], F ^= D1[b1], each level only as far as i has set bits. The pass word is NOT(F_0 OR ... OR F_23); its pairs go to stage 2.
-
-Setup (fes_setup in r5.py; fes.c builds the same state, Appendix B): f at the 41,449 coordinates of weight <= 4 (all 32 variables), their Moebius transform (the algebraic normal form of f, exact since deg f <= 4), the 256-bit truth tables of the inner monomials of every outer monomial, and the initial derivative vectors D_w[K] = (d_K F)(gray(K - 1)) for w < 4 and D4[K] = d_K F (a constant). Bound per space: the 41,449 evaluations at 1 unit each (two rounds and L, the price of a 2-round evaluation in B''s counter class) plus at most 2^23 primitives (617,089 XORs of the Moebius transform, at most 41,449 x 24 x 3 for the truth tables, 19,024 vector XORs of at most 72 for the derivatives, ranks), below 2^16 units.
-
-Counted step (fes_step in r5.py; W operators, load(), st() count 1, test() 2). Control, at most 74: the step counter and its end test (3); up to four lowest set bits of i, each by an isolation (2), a comparison tree over the 24 positions (at most 5 tests, 10) and the position into a register (1), with a clearing (1) after each of the first three and an end test (2) before each of the last three; the rank arithmetic (a table load and an add per level) and the shifts to vector offsets (at most 10). Vectors, at most 264: per equation at most 4 loads, 4 XORs and 3 stores. Test, 26: the OR of the 24 words, its complement (the pass word) and the test. (v18: the steps run as unrolled blocks of 256 at most 75,386 primitives per block, Section V.7; v19: 69,242 with D1[0] in registers, Section U.2; v22: 66,831, Section X.4; v15's per-step count follows.) The longest path is 364 primitives per 256 pairs (1.42 per pair), counted by r5-count on paths that include four lowest bits at depth-5 positions; every step is charged at 364 (v14's batch program: 6,112). Registers: the 24 words of F, at most 5 temporaries and the control values, at most 40 (v19: also the 24 words of D1[0], at most 64, Section U.2).
-
-Stage 2 (unchanged rule): for each pair of the pass word, form x and x + beta (at most 32 basis additions), both complete 5-round digests (2 units), compare 256 bits and output the pair (bytes 0..134 of L^-1(x) and L^-1(x + beta)) if equal; at most 2 units + 2^11 primitives per pair. At most S2CAP = 2^21 (v20: 2^11 by rule K, Section W.1; v16; v15: 2^24) stage-2 pairs per space (2.6; then E stops on that space); the largest count in the 1,236 spaces of R5 is 308.
-
-Lemma 4 (E is v14's E). For every space, at every outer Gray point, stage 1 computes F_k = the 24 equation words of the plain evaluation at the 256 inner points: the recursion is an identity for polynomials of degree <= 4 [BCC+10], and the setup computes the exact ANF. These are the complements of the words of v14's counted e_batch at the same batch (which marks satisfied equations; both are the plain evaluation). So the pass words, their order (outer Gray order, then inner point), stage 2 and the output are those of v14's E, and E outputs a pair on a space iff the window holds a colliding pair and the stage-2 cap does not bind. fes.c (Appendix B) is this stage 1 in native code: it ran every E of R5, C, D (v14) and R6 (Section 4.7), each space self-checked against direct evaluation of all 256 inner points at 64 checkpoints, all passed. r5-count trials 0, 2, 4, 6 check the counted fes_step against e_plain after every step of a 2^8-point outer window. The Python e_window of the replays tests the same 2^32 pairs in natural order (Lemma 4 of v14), which changes at most which pair is output.
-
-### 2.5 Main loop and correctness
-
-Run P (trail_search, 2.1; fail on CapReached or if no level certifies). Base S from P's output. Advice rounds (2.2, 2.3) until K = 96 (v20: 50) accepted spaces of one advice, or until B''s budget or A_MAX is exhausted (then fail). Run E on the K spaces in order and halt with the first output; if there is none, fail. algorithm() in the experiment file is this driver with every cap (its P is trail_search, its E the plain evaluation e_window, Lemma 4). Lemma 1 (outputs are collisions): for x in V, A0 = L^-1(x) satisfies the fixed-bit equations, and so does A0 + L^-1(beta), since E_D forces (L^-1 beta)_j = 0 on F; beta != 0; E compares the true 256-bit digests. Lemma 2 (used only for the probability): for x in V the difference after round 1 is alpha2. Lemma 3: beta is not in W, so the 2^32 pairs of a space are distinct.
-
-### 2.6 Caps
-
-(v16, v17) X_MAX = 2^20, S2CAP = 2^21 and B_TRUE = 2^29 units by v13's rule re-anchored at 2^40 primitives (Section V.2). (v20: S2CAP = 2^11 by rule K, Section W.1; X_MAX and B_TRUE unchanged.) v15's text:
-
-Two counts can only be observed by running and enter the time through a cap: the work units of a connector attempt (X_MAX = 2^23) and E's stage-2 pairs per space (S2CAP = 2^24). These are v14's values, set in v13 by a rule that used no run (each the largest power of two whose charged term stays within 2^43 primitives, v14's T3 batch term rounded down); B''s budget of 2^32 units (chosen in v10 from G2's runs, charged) also satisfies that rule. v15's P no longer has that term; v15 keeps the values unchanged, so that every run of R5 is also a complete run of v15 (Lemma 6) and no cap is re-chosen after seeing R5 (in R5 the largest attempt used 189,224 work units and the largest stage-2 count was 308). v14's F_CAP is gone with v14's T3. P's match counter has the new cap M_CAP = 2^24: the least power of two at least twice the total of P's native run (7,251,935); that run is charged as development (0.1, D15).
-
-## 3. Exact facts (P's output; recomputed by facts() in every B' and connector experiment)
-
-alpha3 = bits {0, 130, 450, 529, 701, 789, 1021, 1169, 1280, 1429}; nonzero lanes of beta2 in hex 0:1 2:4 5:4 6:4 7:4 8:20000 10:2000000000000000 12:200000 15:2000000000000000 18:20000 20:200001 22:200000 24:1. alpha3 and beta3 = L(alpha3) are in the CP kernel (10 bits each); beta2 -> alpha3 on the same 10 rows, w2 = 24 (row 66 weight 4, rows 256 and 277 weight 3, the rest 2); alpha2 = L^-1(beta2) has 59 active rows and w1 = 127; C2 = 3^20 for this core. P45 = sum over the 2^19 alpha4 compatible with beta3 of Pr[beta3 -> alpha4] x prod over nonzero digest-plane rows q of L(alpha4) of (DDT[q][0] + DDT[q][16])/32 = 55/2^19 = 2^-13.2186 (192 nonzero terms); with w2, p_M = 2^-37.2186 per pair. Advice facts, for each advice used: beta1' -> alpha2 has weight 127 on the 59 rows; beta0' is compatible with alpha1' on every row and zero on its inactive rows; alpha0' = L^-1(beta0') is nonzero and zero on F. v15's P certifies this trail at its level of 64 blocks (2.1; r5-count trial 10 rechecks it on every review).
-
-## 4. Executed evidence (none of it is the claimed cost)
-
-### 4.1 Coins, run selection, premise R, every run made since v11
-
-Coins of our runs. A labelled run uses Coins(SHA-256(label || "beta1" || c)) for B''s candidate c, Coins(SHA-256(label || "att" || c || j)) for its attempt j, and, for connector attempt i on the advice of candidate c, seed_i = SHA-256(label || "conn" || (c + 1) as 4 little-endian bytes || i as 8 little-endian bytes) with words SHAKE-256(seed_i || k) (class Coins). The index map is the algorithm's own: Fisher-Yates index j = (low 64 bits) mod (i+1). In the claimed algorithm every coin is a fresh uniform 256-bit word; the only difference is SHAKE-256 output in place of fresh words.
-
-Premise R (stated inside H1): the label-seeded coins act as fresh coins, and the 48 runs of each pre-registered study (R5, v14's; R6, ours, 4.7) are an unselected sample of the algorithm's runs. Under premise R the 48 success indicators of a study are independent Bernoulli(p) draws; distinct labels by themselves only give distinct SHAKE-256 streams. Support for R5 (v14's text; R6's is in 4.7):
-- The labels "hashsmash sha3-256-r5 R5 run k", k = 0..47, the plan, the driver, the analysis and every file of the computation were hashed at 2026-10-07T20:27:28Z, before any run (Appendix D; a first commit at 20:27:03Z was replaced before any run, only to change the launcher's start gate; the launch wrapper and the watchdog, which compute nothing, were written after the commit and before the launch).
-- All 48 runs were started and completed (exit code 0, empty error files); none was stopped, excluded or repeated; every result is in the table of 4.3 and the ledger of Appendix D.
-- The plan has one outcome-dependent rule: claim 0.40 if the bound is at least 0.40, else nothing from R5. A bound computed by a rule fixed in advance keeps its coverage whatever is then done with it: Pr[the claim is made and the true success is below it] <= Pr[the bound exceeds the true success] <= 0.05. It has no rule that changes a constant.
-- The organizer's seeds pick which logged successes r5-R-0..7 replay and which earlier attempts are re-run; a holdout nonce changes them. They do not enter any bound.
-
-Every run made since v11 (2026-10-07; times UTC; v14's list). In v14 only R5 entered the bound, in v15 R6 and R5 did (v20 and v22: R7 alone). C and G2's runs are charged (0.1; v20: C no longer, W.3); the rest are listed so that nothing is selected away.
-- Pre-registration C (16:57:43Z-17:16:03Z, 48 runs), its smoke-test run 999 (16:55:34Z) and pre-registration D (17:53:22Z-17:58:42Z, 31 runs): v13's evidence for v13's tuned B' (4.4).
-- C' (a parallel session of ours): plan prereg/plan.md hashed at 16:58:33Z (SHA-256 7fde45cf25f6555cab68dfef679adce25cd5fad6ab64cdc9ca4a2cb6da063b8b), which states "B' constants of v11, fixed by rule with no run: no attempt limit per candidate ..., DMIN = 33 ..., D2u ordering unweighted (all weights 1)", os.urandom seeds and a native E. 14 runs started 16:58:42Z-17:14:54Z; 4 finished (its runs 2, 5, 7, 9), each with a collision (at its spaces 2, 3, 11 and 4); the other 10 were left unfinished when it was abandoned at 17:18Z (prereg/runs.jsonl, SHA-256 2f63dd3bae4e21cbd736529cd3fbfcb7fd469dfba1bd92825b3e8d97236eecd3). Before it, the same session made 3 test runs of the variant from 16:52:22Z (test_log.jsonl, SHA-256 38093c7f3809938e984eb15d164a1e7106ef27b7b33f5aba71d0320c666f4d9f) whose native E was not a working form of E (0.05-0.11 round-2 passes per space against about 256 expected); none had an output. C' chose no constant (its plan predates its runs) and enters no bound; R5's plan names it.
-- Runs made for v13 (after 20:00Z): local organizer-experiment runs and a certificate check, no new outcome.
-- The R5 study: 48 runs, 20:45:12Z-21:23:48Z (4.2). Before its plan, its driver was run once, as a self-test that re-derived v11 pre-registration C's run 5 positive space with v11's constants (no R5 outcome).
-- Runs made for v14 (21:43Z-22:20Z), all re-derivations of logged R5 runs with no new outcome: a replay of all 48 runs with the experiment file's code (each advice re-derived from its label with the logged DF and hash; connector attempts 0..i re-run with the logged status, DF and work count; 46 collisions re-found at the logged coordinates; for runs 6 and 31 all attempts up to the 96th acceptance); whole B' runs of the 15 R5 runs whose advice came from candidate 0 (each with the logged cost and advice); timing and memory measurements of the replays; local organizer-experiment runs (4.6).
-- Runs made for v15 (2026-10-08): D15 (charged, 0.1: the first native T3 run with contiguous blocks, stopped in its tenth level; the comparison of six block layouts on 8 cores; the certified native run of P, 2.1 and Appendix A; count-only recounts of the stopped runs' match totals, used only to charge them; Python re-runs of T3 on single cores for the checks of 2.1; development and checks of the counted stage 1; the driver's self-test, a replay of R5 run 4 that reproduced R5's logged advice and collision); R6 (4.7: plan and code hashed at 00:19:33Z, 48 runs started from 00:19:45Z, all reported); local organizer-experiment runs (4.6) and the certificate check (re-derivations, no new outcome). Every run made for v19, v20 and v22, with hashes, is in Sections U.5, W.2, W.6, W.10, X.8 and X.10.
-
-### 4.2 The R5 study (48 complete runs of v14's algorithm)
-
-Plan (Appendix D, summarised; plan.txt, SHA-256 7ffaf34f4001a449a6775fa3f204f7c93a0be60c69e45588d320aae1d382574b), hashed at 2026-10-07T20:27:28Z with the driver r5run.py, the experiment file (r5v13.py, byte-identical to v13's experiments/r5.py), the analysis analyze.py, the launchers, the enumerator fes (the binary of C, Appendix B) and its libraries (commit.txt, Appendix D). R5 is algorithm() of that file with B''s three settings replaced by the values of 2.2 (r5run.py sets them before the run: B_R = 2^62, B_DMIN = 33, KW = MW = LB = PREF = 1); this is v14's experiment file, whose algorithm differs from v13's only in these constants. Per run, as algorithm() does it: B' with its budget and candidate cap from candidate 0, the connector rule (attempts until 96 accepted, or discard the advice after 2^11 attempts and resume B'), then E on the accepted spaces in order up to the first output, with fes (exact over the 2^32 window, self-check against direct evaluation at 64 points) and stage 2 by complete 5-round digests on at most S2CAP pairs. P's output is the trail of Section 3 (premise P). Launch: at 20:38:41Z; a run started only when fewer than 11 processes were busy and the 1-minute load average was below 12, at most 10 runs at a time, nice 10. A watchdog written before the launch (watchdog.py, SHA-256 c0f03d92bf1f653c4268ebd06721189666d647e99ff74d7c1085e6b6df186b4d; it pauses and resumes our processes to keep the machine at 12 or fewer busy processes, which cannot change a deterministic run's result) paused two runs for 10 s each (watchdog.log). The first run started at 20:45:12Z and the last ended at 21:23:48Z; all 48 exit codes are 0 and all error files are empty. Python CPU time 12,150 s in all (plus fes).
-
-Results (every run; per-run table and ledger in Appendix D):
-- 46 of 48 runs output a collision; runs 6 and 31 had none in their 96 spaces. Every collision was verified by complete digests, and again by our replay with the experiment file (4.1).
-- B': 141 candidates; 51 accepted (DF 33-76), 90 ended at CCAP; B' cost per run 2^23.19 to 2^28.73 units.
-- Connector: 51 advice rounds, 15,323 attempts, 4,674 accepted (0.305); 96 accepted within 96-557 attempts on every kept advice. Runs 9, 17 and 47 discarded their first advice at A_ADV (65, 0 and 1 accepted in 2,048 attempts), and B' resumed at the next candidate, as the algorithm does. Largest attempt 189,224 work units (X_MAX = 2^23).
-- E: 1,236 spaces enumerated, all self-checks passed, round-2 passes per space 200-308 (mean 255.75; 2^32 x 2^-24 = 256 expected); the stage-2 cap never bound. First positive space at index 1-89.
-- Analysis (analyze.py, fixed in the plan): 46 of 48, one-sided 95% Clopper-Pearson lower bound 0.8746; claim rule: 0.40 (analysis.json, SHA-256 25e283c8b53d9725830e263daf9fa69c433859b47f30b7a9e1dcb7d95a96d2b3).
-
-### 4.3 Per-run table of the R5 study
-
-In Appendix D (v22b: merged with the study's per-run ledger): for every run its candidates, (c, j) and DF per advice round, B' log2 units, connector attempts and acceptances, spaces enumerated, first positive space and success, with the ledger's hashes and counts.
-
-### 4.4 Earlier runs: pre-registrations C and D, G2's runs
-
-Pre-registrations C and D measured v13's algorithm (tuned B': R = 16, DMIN = 40, weights 1, 0.25, 1, 1) on 48 pre-registered runs: C (plan prereg_c/plan.txt, SHA-256 4e1edbd45e4b0dfb10de7a67f432805e30d54eef073caba197d26ace7142b666, hashed with its driver, analysis and enumerator at 16:55:25Z) ran B', the connector rule and E on the first 16 spaces of runs k = 0..47 (16:57:43Z-17:16:03Z; 328 candidates, 48 advices, 768 spaces, 23 positive in 18 runs); D (plan 3a3bc8119b38b5eaa969a4a803db9b0c9d59c08b363ebaecc88816aeb21ba46c, hashed at 17:53:16Z) completed the other 30 runs and run 999 (818 spaces). 46 of 48 succeeded (47 of 49 with run 999), the same count as R5. Both plans are in Appendix C. C's rule would have raised K had its bound been below 0.40, so C is charged (0.1): its 48 B' runs at their exact WK counts (8,469,642,639,781 primitives), its 9,097 connector attempts at their 2^18 cap, 48 x S and 768 spaces at the counted E, 2^35.9149 units. D fixed no number. Neither enters Section 5.
-
-G2 (charged, 0.1): the v6 run (one advice, 14 positive spaces in the first 512 accepted) and pre-registrations A (nine B' runs under v8's program, 65 candidates) and B (18 spaces of A's advices). v10 chose K, CCAP, B_BUDGET, A_ADV and A_MAX from them. None enters Section 5.
-
-### 4.5 Certificates
-
-(v20) 16 certificates (distinct 135-byte messages, equal complete 5-round digests), the most intake accepts: r5-v6-000038, whose first message r5-count uses, and the collisions of the first 15 successful R7 runs in k order (ids r7-R7-k<k>-<coordinate>), as R7's plan fixed (Section W.2); each is that run's logged output. v19's certificates (R5 runs 0-5, 7 and 35, run 35's replay exceeding the experiment sandbox's memory; the first seven successful R6 runs, k = 1..7, ids r6-R6-k<k>-<coordinate>) and v14's (R5 runs 8-14) are not repeated; R5's and R6's outputs are in Appendices D and E.
-
-### 4.6 Organizer experiments
-
-(v15's section, condensed; the current experiments and local runs are in Sections W.10 and X.10, and experiments/manifest.json states each experiment's scope and hypothesis.) r5.py holds the reference algorithm and all experiments in one file (the organizer's limits: 16 experiments and 64 KiB of source). r5-R-* return real collisions; the others check programs and counts and return sentinels, PASS (00^135, 01 || 00^134) or FAIL (00^135, 02 || 00^134): r5-trail-0..3 recount P's structural counts per lane group (T1 nodes per lane; cores, C1, P45 > 0, C2, HV); r5-count checks the counted stage 1 against e_plain, T2's counted leaf, P's driver on the sub-problem [core 874, core 1136] with all levels and with its cap, and T3's certifying level on the output core (49,060 matches, 30 evaluations, the trail of Section 3); r5-mitm-0, 1 run T3's level of 64 blocks on a seed-picked kept core (re-derived by T1 from its lane and the mask LANEM; match count = the native log MT6), and r5-mitm-1 also the counted half-vector step over both half tables of the output core and the counted match step on 4 seed-picked level-64 blocks of it; r5-bpfull runs a whole logged B' from its label (logged cost and advice), both B' caps, the study's table and bound, and connector attempts with organizer coins; r5-R-0..7 replay two seed-picked logged successes of a stratum (advice re-derived from the label, logged connector statuses re-run, E's 2^12-coordinate window returns the logged collision). r5-mitm-0, 1 audit 2 of the 467 per-core match counts per review (each wrong count caught with probability about 2/467 per review); the output core, whose count and trail matter for the certification, is checked on every review (r5-count trial 10). v15's local runs (experiments/runner.py with Python 3.12 in place of Docker, each experiment twice with byte-identical output, on the public seed and the nonces "v15-nonce-1" and "v15-nonce-2", written down before the runs) passed all 16 experiments on all three seeds, at most 11.8 CPU-s and 93 MB per experiment.
-
-### 4.7 The R6 study (ours: 48 complete runs of v15's algorithm)
-
-Plan (Appendix E, summarised; plan.txt, SHA-256 9c7659c3acf661348f3d8e031cb28bb16bc309614f0a9763cdb9a2e4c22e5e7c), hashed at 2026-10-08T00:19:33Z with the driver r6run.py, the experiment file r5v14.py (byte-identical to v14's experiments/r5.py, whose B', S, connector and driver v15 keeps unchanged), fes.c and the binary fes, P's native T3 mitm2.c, the analysis analyze.py, the launcher run_all.py and the organizer verifier's keccak.py (commit.txt, Appendix E). All files were made read-only at the commit. Labels "hashsmash sha3-256-r5 R6 run k", k = 0..47; coins derived from the label exactly as algorithm(label) does. Before the plan, the driver was run once as a self-test on the label of R5 run 4; it reproduced R5's logged advice and collision (no R6 outcome; charged in D15). The launcher started run 0 at 00:19:45Z, at most 5 runs at a time with nice 10, and the last run ended at 2026-10-08T02:10:55Z. All 48 exit codes are 0 and all error files are empty. Python CPU time 18,994 s in all, plus 2,493 s in fes. Premise R for R6: the labels, plan and every file of the computation were hashed and made read-only before any run; every run is reported (table below, Appendix E); the plan's only outcome-dependent rule is whether to claim, which keeps the bound's coverage; no constant was changed after any run.
-
-Results (every run; table below, which includes the per-run ledger's coordinates and result-file hashes):
-- 44 of 48 runs output a collision; runs 0, 29, 30, 45 had no output in their 96 spaces. Every collision was verified by the analysis with the experiment file's digest and with the organizer verifier (sha3_256(m, 5)).
-- B': 162 candidates in all; B' cost per run 2^22.62 to 2^29.61 units (budget 2^32).
-- Connector: 58 advice rounds, 33,131 attempts, 4,844 accepted; ten advices were discarded at A_ADV after 2,048 attempts each (accepted in parentheses): runs 10 (1), 11 (53), 12 (0), 18 (66), 23 (1), 27 (64), 33 (2), 34 (46, then 0) and 45 (3). Largest attempt 190,240 work units (X_MAX = 2^23).
-- E: 1,408 spaces enumerated, all self-checks passed; round-2 passes per space 210-315 (256 expected); the stage-2 cap never bound. First positive space at index 1-78.
-- Analysis (analyze.py, fixed in the plan): 44 of 48, one-sided 95% Clopper-Pearson lower bound 0.8193; claim rule: 0.40 is supported (analysis.json, SHA-256 35c979811047ee5fea6d2759d6abce254f68e72b95f4fbe5ba138cba9a15d162).
-
-Per-run table (from the result files; "attempts", "accepted": connector attempts and acceptances per advice round; "spaces": E's spaces enumerated up to the first output; B' log2 units over all rounds; the output coordinate and the SHA-256 of results/k.json, which are R6's per-run ledger, merged here in v22b): (v25: the SHA-256 values in this table are shortened to their first 16 hex digits to keep the judge evidence within its budget; the full values are in v22b's proof (08930c1e), unchanged.)
-
-| k | candidates | (c, j) per round | DF | B' log2 units | attempts | accepted | spaces | first positive space | success | coordinate | results/k.json SHA-256 |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 0 | 4 | 3, 26 | 35 | 27.91 | 394 | 96 | 96 | none in 96 | no (none-in-K) | - | a84aa30d96d1ab02 |
-| 1 | 1 | 0, 2 | 44 | 23.48 | 187 | 96 | 9 | 9 | yes | 733dc3d4 | 4822c1e11f5d860c |
-| 2 | 5 | 4, 0 | 46 | 28.04 | 148 | 96 | 12 | 12 | yes | aeb1ace2 | f6e72cd110cb40b6 |
-| 3 | 1 | 0, 1 | 55 | 23.15 | 148 | 96 | 19 | 19 | yes | 9f192bb6 | a15c38ff624fc3f9 |
-| 4 | 1 | 0, 0 | 34 | 22.62 | 178 | 96 | 4 | 4 | yes | f3dd4cdf | 5da9c63bebd6f9d0 |
-| 5 | 1 | 0, 22 | 45 | 25.68 | 135 | 96 | 22 | 22 | yes | b6021820 | f627e11d04843d74 |
-| 6 | 6 | 5, 27 | 40 | 28.53 | 96 | 96 | 10 | 10 | yes | 5aa44394 | 6422e511b00a7f40 |
-| 7 | 2 | 1, 45 | 40 | 26.89 | 113 | 96 | 1 | 1 | yes | 22221082 | 6f1f8c87c08d5350 |
-| 8 | 2 | 1, 14 | 42 | 26.43 | 111 | 96 | 14 | 14 | yes | da6e0cfe | 57c6a567d71757c6 |
-| 9 | 3 | 2, 1 | 38 | 27.08 | 123 | 96 | 14 | 14 | yes | c3d64ae2 | 465d6491e7fa4d47 |
-| 10 | 3 | 0, 12; 2, 26 | 34, 48 | 26.98 | 2048 + 315 | 1 + 96 | 34 | 34 | yes | c3a04f0c | 36a4fb52888dea11 |
-| 11 | 6 | 3, 8; 5, 4 | 34, 40 | 28.20 | 2048 + 207 | 53 + 96 | 10 | 10 | yes | ca1e3e01 | 43c320a866b4d99d |
-| 12 | 3 | 0, 33; 2, 8 | 33, 33 | 26.97 | 2048 + 359 | 0 + 96 | 49 | 49 | yes | 41ec9bbd | a5b3165e10b69720 |
-| 13 | 2 | 1, 7 | 37 | 26.35 | 128 | 96 | 37 | 37 | yes | 2d49b6a5 | f2851e658c987b43 |
-| 14 | 4 | 3, 19 | 39 | 27.77 | 304 | 96 | 34 | 34 | yes | f49e4560 | 4e8690c39fb4f2b2 |
-| 15 | 2 | 1, 9 | 41 | 26.52 | 176 | 96 | 60 | 60 | yes | 379f9b2a | 19d10cb1c934a2da |
-| 16 | 1 | 0, 23 | 55 | 24.79 | 263 | 96 | 37 | 37 | yes | f5736e5f | bbb5f7760d562bb7 |
-| 17 | 1 | 0, 5 | 34 | 24.22 | 412 | 96 | 7 | 7 | yes | 0e5db5e4 | e23da358f7f85478 |
-| 18 | 3 | 1, 27; 2, 14 | 35, 45 | 27.20 | 2048 + 139 | 66 + 96 | 14 | 14 | yes | 792508e9 | f82e1453ff943062 |
-| 19 | 3 | 2, 21 | 42 | 27.36 | 96 | 96 | 8 | 8 | yes | 6715b085 | 4b20e9084e4d2baa |
-| 20 | 1 | 0, 55 | 51 | 25.77 | 204 | 96 | 15 | 15 | yes | 96f56a4d | 3dbc0a07659f1dbf |
-| 21 | 6 | 5, 4 | 36 | 28.39 | 329 | 96 | 11 | 11 | yes | c577495b | 69228c4addd403a5 |
-| 22 | 4 | 3, 4 | 33 | 27.69 | 911 | 96 | 2 | 2 | yes | c3d944ad | e50ea677268ec276 |
-| 23 | 13 | 10, 10; 12, 31 | 34, 41 | 29.61 | 2048 + 139 | 1 + 96 | 32 | 32 | yes | ebc5894d | 2814d456fcc74d59 |
-| 24 | 4 | 3, 13 | 42 | 27.75 | 144 | 96 | 20 | 20 | yes | d2801e58 | 2400fa1caab6f627 |
-| 25 | 1 | 0, 0 | 42 | 23.02 | 484 | 96 | 30 | 30 | yes | 0fa14f06 | aacff4de352af232 |
-| 26 | 3 | 2, 23 | 33 | 27.36 | 1221 | 96 | 4 | 4 | yes | 5fafb237 | 3426eb60dbdc80ab |
-| 27 | 7 | 3, 1; 6, 6 | 39, 41 | 28.44 | 2048 + 124 | 64 + 96 | 45 | 45 | yes | 2f03107c | ffa8c593d26a2e5c |
-| 28 | 9 | 8, 9 | 45 | 29.05 | 347 | 96 | 9 | 9 | yes | 69da8cfa | 465e78731bb2c763 |
-| 29 | 3 | 2, 45 | 50 | 27.42 | 163 | 96 | 96 | none in 96 | no (none-in-K) | - | 84d54cde2c744b9b |
-| 30 | 2 | 1, 33 | 58 | 26.73 | 471 | 96 | 96 | none in 96 | no (none-in-K) | - | 04a599c4a533d4c9 |
-| 31 | 1 | 0, 11 | 35 | 25.04 | 677 | 96 | 1 | 1 | yes | 40b61df1 | 87ec1f75f0acd2fd |
-| 32 | 2 | 1, 0 | 39 | 26.15 | 112 | 96 | 5 | 5 | yes | 96e0a49f | a0ce8908b0ccbeb9 |
-| 33 | 7 | 1, 4; 6, 2 | 36, 33 | 28.42 | 2048 + 897 | 2 + 96 | 78 | 78 | yes | 30fda680 | 6ded5e58002d3594 |
-| 34 | 8 | 2, 13; 4, 1; 7, 5 | 34, 33, 60 | 28.49 | 2048 + 2048 + 96 | 46 + 0 + 96 | 53 | 53 | yes | 53086d2a | ce1936749fc79c9d |
-| 35 | 2 | 1, 27 | 39 | 26.73 | 96 | 96 | 23 | 23 | yes | a8b48eb3 | 3a12557a5fbb1d93 |
-| 36 | 6 | 5, 4 | 62 | 28.37 | 113 | 96 | 46 | 46 | yes | 2a9b0523 | 4b0193e32bfebbdb |
-| 37 | 4 | 3, 2 | 40 | 27.67 | 158 | 96 | 9 | 9 | yes | 954a987d | 7446e4a27da48f7e |
-| 38 | 2 | 1, 5 | 44 | 26.25 | 263 | 96 | 74 | 74 | yes | fe494614 | 2eed0cfb3b028778 |
-| 39 | 1 | 0, 2 | 35 | 23.34 | 120 | 96 | 11 | 11 | yes | b71c6547 | 824cd748b618223b |
-| 40 | 1 | 0, 25 | 38 | 25.46 | 188 | 96 | 19 | 19 | yes | ab9e046c | bd645536e56b7bff |
-| 41 | 4 | 3, 7 | 39 | 27.79 | 96 | 96 | 4 | 4 | yes | a16efce5 | fea81d90d21e8fb4 |
-| 42 | 6 | 5, 9 | 33 | 28.39 | 448 | 96 | 32 | 32 | yes | 4fe16868 | f83afb2240ac0b72 |
-| 43 | 1 | 0, 10 | 43 | 24.21 | 96 | 96 | 49 | 49 | yes | 9cd474ef | c847e451ed83ac18 |
-| 44 | 2 | 1, 7 | 44 | 26.30 | 174 | 96 | 18 | 18 | yes | 41cc1562 | 5bfb4a18fcb69808 |
-| 45 | 4 | 0, 17; 3, 10 | 33, 50 | 27.54 | 2048 + 222 | 3 + 96 | 96 | none in 96 | no (none-in-K) | - | 5e286c1d122053a5 |
-| 46 | 2 | 1, 32 | 46 | 26.66 | 118 | 96 | 32 | 32 | yes | 30e8e5e2 | 24701c7cb905fbde |
-| 47 | 2 | 1, 9 | 37 | 26.41 | 208 | 96 | 7 | 7 | yes | 5056934e | 3dbcf6b99075f6e1 |
-
-## 5. Success probability (end to end, over the algorithm's own coins)
-
-(v20) v20's success probability rests on R7 alone (Section W.2): 39 of 48 complete runs of v20 succeed; under premise R the one-sided 95% Clopper-Pearson lower bound is 0.6956 >= 0.40, so by R7's pre-registered rule the claim 0.40 is supported. R5 and R6 are complete runs of v19 (Lemma 6 below), not of v20, and are history (W.8). The rest of this section is v19's.
-
-The probability space is the algorithm's coins: B' candidate coins and connector coins. The target is fixed, and P and E are deterministic. A run of the algorithm is therefore a function of its coins, and p = Pr[the algorithm outputs a collision].
-
-(v20: Lemma 6 concerns v19's algorithm, with K = 96; R7's runs are complete runs of v20 directly, Section W.2; and of v22, Section X.11.)
-
-Lemma 6 (complete runs; v17-v19). (c) Each R5 and R6 run is also a complete run of v17: v17 differs from v15 only in the B' true-cost tally and its budget B_TRUE = 2^29 units, which no R5 or R6 run reached (largest true B' cost 2^28.2709 units, Section V.5; WK's counter and caps act as in v15), in the programs that compute P's T3 (same keys, matches, decisions and output: r5-mitm-1 trials 1, 2), whose output is a constant of every run, and in the caps X_MAX = 2^20 and S2CAP = 2^21, which no R5 or R6 run reached (largest attempt 190,240 work units, largest stage-2 count 315); an attempt or a space that stays below a cap behaves identically under either cap. (v18, v19) v18's unrolled E blocks (V.7) and v19's three program changes (U.1-U.3: the same AS, decisions, match counts and CapReached point, the same stage-1 words in the same order, the same leaf decisions and 467 kept cores) compute the same values in the same order, with the same caps, constants and rules, so each R5 and R6 run is also a complete run of v18 and of v19, with the same output (r5-count trials 0-7 and r5-mitm-1 trial 2 check each change against the plain evaluation). Parts (a) and (b) are v15's:
-
-Lemma 6 (complete runs). (a) Each R6 run is v15's algorithm executed with label-derived coins: r6run.py makes algorithm()'s calls in algorithm()'s order (bprime, Setup, attempt, E per space) from the code of v14's experiment file, whose B', S, connector and driver v15 keeps byte for byte; P's output is the certified trail (2.1); E on a space is fes (v15's stage 1, Lemma 4) and stage 2 by complete digests in fes's order with at most S2CAP pairs. In R6 B''s budget never acted (at most 2^29.61 units per run), no attempt reached X_MAX (largest 190,240 work units), A_MAX never acted (at most 4192 attempts in a run), every fes self-check passed and the stage-2 cap never bound (at most 315 pairs). (b) Each R5 run is also a complete run of v15: v14's Lemma 6 shows it is a complete run of v14's algorithm, and v15 differs from v14 only in P and E's stage 1, which compute v14's outputs (Lemma P, Lemma 4), and in the caps F_CAP (gone) and M_CAP (P's native run stays 2.31 times below it); P's output is a constant of every run. So R5's success indicators are v15's.
-
-Heuristics: v22's H1 and H2, like v20's, are in claim.json; H1 rests on R7 (Sections W.2 and X.11). In v15 and v19, H1-end-to-end-success (p >= 0.40 under premise R, that the label-seeded coins act as fresh coins and the runs of the pre-registered studies are unselected samples of the algorithm's runs, and premise P, 2.1) rested on R6 (Section 4.7, Appendix E: 44 of 48, one-sided 95% Clopper-Pearson bound 0.8193) and R5 (4.2: 46 of 48, bound 0.8746), not pooled, each alone supporting 0.40; H2-development-ledger stated that the charged development contains every target-specific run whose result fixed, or under its plan could have changed, a number that the algorithm reads (0.1, 0.2): v15's G2, C and D15; v19's G2, C, D15 with the T1/T2 export, D16 and D19 (U.4, U.5, U.8); v20's G2, D15, D16, D19 and D20 (C not charged, W.3); v22's G2, D15, D16, D19, D20, D21 and D22 at v22's prices (X.5, X.8).
-
-So Pr[success] >= 0.40 with confidence at least 95% under either study (v20: under R7, Section W.2). Every cap of Section 6 holds without H1.
-
-Consistency (descriptive; no bound uses it): R6 found 44 positive spaces in 1,408 enumerated spaces (0.031 per space; E stops at the first output); R5 found 46 in 1,236 (0.037); the trail predicts 0.0265 (1 - exp(-256 x 2^-13.2186)), and a run succeeds with probability 0.924 at that rate.
-
-## 6. Time (collision-frontier-v5: one 5-round permutation = 1 unit, other primitives 1/1355)
-
-| Term | Cap, enforced by | Count and price | log2 units |
-| --- | --- | --- | --- |
-| P: T1 | exact count N1 (organizer-recomputed) | 8,674,833 nodes x 2^12 (bound per node, as in v8) | 24.6443 |
-| P: T2 (v22) | exact count C1 (organizer-recomputed) | 1,639,088,128 leaves x 26 (counted, X.2) | 24.9066 |
-| P: T3 half vectors (v22) | exact count HV (organizer-recomputed) | 48,592,224 x 83 (counted state step, all 127 keys and the entry pointer included, X.3) | 21.5052 |
-| P: T3 keys (v16) | inside hv_step | 0 (v15: 7 x HV x 2^11, 28.9375) | - |
-| P: T3 sort and merge | 127 blocks over the levels (fixed) | 127 x HV x 2^6 (bound) | 28.1188 |
-| P: T3 block setup | 127 blocks x 467 cores (fixed) | 127 x 467 x 2^17 (bound) | 22.4519 |
-| P: T3 matches (v22) | M_CAP = 2^24 (2.6) | 2^24 x (899/16 counted, X.1 + 2^11 evaluation bound); per (a, block) 18 inside the sort-and-merge bound | 24.6350 |
-| P: setup (v16) | | 2^32 primitives (bound; includes the half-vector tables, v22: the state tables of X.2-X.3) | 21.5959 |
-| B' (v17) | true-cost budget B_TRUE (V.5), re-checked on every update; WK's B_BUDGET and CCAP as v15 | 2^29 units + one update (< 2^13 units) | 29.0000 |
-| S | at most 4 advice rounds | 4 x 2^31 primitives | 22.5959 |
-| Connector (v20) | X_MAX = 2^20 work units per attempt, A_MAX = 4268 attempts | 4268 x (2^20 x 96 + 2^15 x 2^9 + 2^22) primitives | 28.5132 |
-| Bases (v20) | K = 50 spaces | 50 x 2^24 primitives | 19.2398 |
-| E setup (v20) | K = 50 spaces | 50 x 2^16 units (bound: 41,449 evaluations at 1 unit + 2^23 primitives) | 21.6439 |
-| E stage 1 (v22) | 2^16 blocks of 256 steps per space | 50 x 2^16 x 66,831 primitives (counted per block, X.4) | 27.2680 |
-| E stage 2 (v20) | S2CAP = 2^11 per space | 50 x 2^11 x (2 units + 2^11 primitives) | 18.4559 |
-| Output | one pair | 2^22 primitives | 11.5959 |
-| Algorithm (v22) | | | 30.4623 |
-| Development G2 (v14's; v6 run, pre-registrations A and B) | exact counters and caps (0.1) | counted prices of the submitted programs; B' at its true cost (V.5); E at v22's E (X.4, X.5) | 30.9572 |
-| Development C (v14's pre-registration C) | | not charged since v20 (W.3) | - |
-| Development D15 (v15's) | counts of v15's runs (0.1) | at v22's counted prices (X.5; V.3's rule), half vectors at every level (W.5), with the T1/T2 export (U.4) | 32.0018 |
-| Development D16 (v16/v17) and D19 (v19) | D16: v17's runs (Section V.3); D19: every run made for v19 except the organizer's harness (U.5) | D16 stated bound; D19 counted prices (v22's for contig.c, X.5) and stated bounds | D16 27.0000; D19 28.8303 |
-| Development D20 (v20) | every run made for v20 except executions of the organizer's harness and R7 (W.6) | counted prices (the self-test at v22's E, X.5) and stated bounds | 29.0748 |
-| Development D21 (v21's) and D22 (v22) | D21: v21's build checks of the routines v22 adopts; D22: every run made for v22 except executions of the organizer's harness (X.8) | D21 v21's stated value, rounded up; D22 counted prices and stated bounds | D21 22.6078; D22 26.7962 |
-| Total T (v22) | | | 33.093387 -> 33.09339 (v20, v19, v18, v15: X.9, W.9, U.8, V.4) |
-
-Every term of the algorithm is a cap, a fixed count or an organizer-recomputed count, times a counted longest path or a stated bound; no expected value is used, and no count taken only from our runs enters except through a cap (M_CAP). Preprocessing (P + B' + S + development): v22 2^33.004263, claimed 33.00427 (v20: 2^33.058081, claimed 33.05809; v19: 2^33.5279, claimed 33.53; v15: 2^35.4430, claimed 35.45). The exact sums are in rationals (the script that produced this table reproduces v14's 2^35.0558 and 2^37.0488 from v14's terms).
-
-Sensitivity (v15's, not the claim; v20's sensitivities are in Section W.9, v22's in Section X.9): every bound of T3 four times larger: 35.82; the E setup bound four times larger: 35.76; E stage 1 at 2 x 364: 35.77; G2 and C at v14's prices: 37.13; D15 doubled: 36.31; D15 omitted: 34.83.
-
-## 7. Memory
-
-(v20) P's T3 runs core by core (Section W.4; the same repair as 0xshikhar's T.2 in 395e8a28, published first in their 6667fc4f): one core's half tables of 22-word entries, 83.1 MB, under 2^27 bytes with its sort arrays; trail_search deletes a core's tables before it builds the next core's. v19's trail_search kept all 467 cores' tables (48,592,224 vectors of 1,600 bits, about 2^33.2 bytes, above the declared 2^30). T1's set of found cores has 1,741 entries (r5-trail-0..3). algorithm() keeps the echelon systems of K = 50 accepted spaces before E (about 16 MB). Every phase stays under 2^28 bytes; declared 2^30. v19's text follows.
-
-P: per core, the two half tables (at most 2 x 9^5 vectors of 320 bytes, 38 MB, plus keys and indices); the native run peaked at 233 MB with 5 cores in flight. B' at most 113.5 MB (v14), connector under 2^23 bytes. E: the derivative vectors (24 + 276 + 2,024 + 10,626 vectors of 24 words of 32 bytes, 10 MB) and, during setup, the ANF table of fes.c (41,449 x 768 bytes, 32 MB). Before E starts, algorithm() keeps the echelon system of each of the K accepted spaces (about 31 MB in all). Declared 2^30 bytes, more than 4 x the largest phase.
-
-## 8. Not claimed; credits
-
-Not claimed: any improvement on [GLL+20] beyond the byte-aligned (p = 8) adaptation, B', the counted programs and the accounting. The certificates show that the construction works; they are not the claimed cost.
-
-(v22: v22 is our v20 (84668773) with the changes of Section X, which re-derive, adopt and extend Th0rgal's v21 (a9ec6971); co-authors Th0rgal, Meganpark980320, rubenmarcus, Subflatus3, 0xshikhar.) (v20: v20 is our v19 (a2d6ce92) with the changes of Section W, which is Meganpark980320's v18 with Section U, rubenmarcus's v15, winglock's v14 with Th0rgal; its T3 memory repair is the one 0xshikhar published first (6667fc4f, 395e8a28); co-authors Meganpark980320, rubenmarcus, Th0rgal, Subflatus3, 0xshikhar.) (v19: v19 is Meganpark980320's v18 with the changes of Section U, whose credits come first; co-authors Meganpark980320, rubenmarcus, Th0rgal, Subflatus3. v15's text follows.) This package is winglock's v14 (f1cedf6b, with Th0rgal as co-author), with two of its phases replaced. Everything not named as new in Section 0 is theirs: the construction, B', the connector, the driver, the caps, the R5 study and its replay experiments, every certificate of R5 and v6, fes.c and most of the experiment file and of this proof's text. The new parts are T3 by meet-in-the-middle on zero blocks (2.1), the counted fast exhaustive search for E's stage 1 (2.4), the repricing of the charged development at v15's programs (0.1), our development ledger D15, and the R6 study (4.7).
-
-Credits: [GLL+20] for the connector and linearisation framework and the 5-round trail core that P re-derives; Dinur, Dunkelman, Shamir (FSE 2012) for the target-difference algorithm; Qiao, Song, Liu, Guo (EUROCRYPT 2017) for linearisation; Daemen, Van Assche (FSE 2012) and KeccakTools for in-kernel trail cores; Bouillaguet, Chen, Cheng, Chou, Niederhagen, Shamir, Yang (CHES 2010) [BCC+10] for fast exhaustive search, used by v14's evidence enumerator fes.c and now by the counted E. winglock (v8 113fc836, v13 7f16e461, v14 f1cedf6b) and Th0rgal (7deb1595, with Subflatus3 and rubenmarcus) for the zero-advice framing and the whole algorithm this package modifies; Subflatus3 (9bccf245) also used fast exhaustive search inside E (on the round-1 input, at 429 primitives per pair) and enumerated the output core's leaves with AS(alpha2) <= 63 by a half-sum match on 5-row blocks, an idea close to our T3; GordoAR (e3ce0518, bc0f7b56, ed433634) for re-sizing work on the same lineage; hybridnoise (ef4a0c66) and jagnani73 (654cb3d2) as credited by v14. baseline_improved is the required nominal reference ID, not a claim of dominance.
-
-## Appendix A. Trail search P as run (T1 and T2 in the experiment file; T3 in C)
-
-These programs are our evidence for premise P (2.1); the algorithm's P is trail_search in r5.py. T1 and T2 ran as the experiment file's lane_dfs and p45pos (cores.py: 1741 cores, 467 kept, sum C2 = 1,379,275,399,350, the counts that r5-trail-0..3 recompute); export.py wrote, for every kept core in T2's order, its rows and, for every compatible input difference of every row, the row values of L^-1 of that difference (core_tables), and the tables MINW and WT2 (cores.bin, SHA-256 a3a10277c3cd2fd0eb6cf82eb509ca57907b1597e37a8a8057db584c53a9a9b9). mitm2.c is T3 (2.1); its header comment is the one of the earlier contiguous-block program mitm.c (D15), while its blocks and levels are those of set_level, which are the ones of 2.1 and of r5.py. Built with clang -O3 -mcpu=apple-m4 and run as `mitm2 cores.bin 5` (5 threads, 370 s, 296 CPU-s, 233 MB). Its output mitm2.log (3,277 lines: per core and level the half-vector entries, matches and evaluations, per level the totals and the best leaf, then "CERTIFIED at level 6 (nb 64)") has SHA-256 e0430adb40d7f166ed1625494d02283a285092c33a608175a76371b74bbdbebc. SHA-256 of the sources: cores.py 7e77b07d0514846a4be75e0fc58a3ecd69b7fedc6b8b14aaa63e4c9fcd213bd5, export.py d3e5256998b947b6265eab09b4b4d63025f8dea9cea0b3cfe63146d46a5e897c, mitm2.c 7a2ba2db66cf57ec664c623af8ed922067829d3f2a25c850d8d2f6a842b47d7f (the file hashed in R6's commit record, Appendix E). v14's native T3 (trail3b, two exhaustive passes over all batches; v14's Appendix A) found the same trail.
-
-`cores.py` (with the experiment file imported as r5v14, which is byte-identical to v14's experiments/r5.py):
-
-```python
-import sys, json, math
-sys.setrecursionlimit(10000)
-import r5v14 as R
-reach=set()
-for lane in range(25):
-    reach |= R.lane_dfs(lane)[1]
-cores=[c for c in sorted(reach) if R.p45pos(c)]
-out=[]
-for c in cores:
-    rows=R.rows_of(c)
-    ms=[R.NIN[o] for _,o in rows]
-    out.append({"bits":list(c),"ms":ms,"c2":math.prod(ms)})
-json.dump(out,open("kept.json","w"))
-print(len(reach),len(cores),sum(x["c2"] for x in out))
-```
-
-`export.py`:
-
-```python
-import json, struct, sys
-import r5v14 as R
-kept=json.load(open("kept.json"))
-out=open("cores.bin","wb")
-out.write(struct.pack("<I",len(kept)))
-def rowbytes(s):
-    # byte r = 5-bit value of row r=(y,z), r = 64*y+z
-    b=bytearray(320)
-    for y in range(5):
-        for z in range(64):
-            b[64*y+z]=sum(((s>>(64*(x+5*y)+z))&1)<<x for x in range(5))
-    return bytes(b)
-for ci,c in enumerate(kept):
-    bits=tuple(c["bits"])
-    rows, ins, LI = R.core_tables(bits)
-    out.write(struct.pack("<I",len(rows)))
-    for j,((y,z),o) in enumerate(rows):
-        out.write(struct.pack("<IIII",y,z,o,len(ins[j])))
-        for d in ins[j]:
-            out.write(struct.pack("<I",d)); out.write(rowbytes(LI[j][d]))
-    R.CACHE.clear()
-out.write(bytes(R.MINW))
-for d in range(32):
-    for o in range(32):
-        out.write(bytes([5-(R.DDT[d][o].bit_length()-1) if R.DDT[d][o] else 99]))
-out.close()
-print("ok")
-```
-
-`mitm2.c`:
+## Appendix A. Verbatim Zero-Advice C99 Solver (`v46_sha3_r5_solver.c`, SHA-256 `ecab4ece2632f5ace05b5557552aca05b92c17337646f45039c774328fa8d5a3`)
 
 ```c
-// mitm.c: trail search P's step T3 by meet-in-the-middle on zero blocks of alpha2 (native evidence program).
-// For every kept core (the T1/T2 output, in T2's order) the beta2 choices are split into two halves A (rows 0..h-1)
-// and B (rows h..n-1); alpha2 = LA(a) + LB(b) with LA, LB linear images under L^-1.  A level is a block size bsz
-// dividing 320: the 320 rows of alpha2 form nb = 320/bsz blocks of bsz consecutive rows.  A leaf with
-// AS(alpha2) <= nb - 1 has a zero block t, i.e. LA(a) and LB(b) agree on block t.  For each block the program
-// matches the keys of both halves (exact for 5*bsz <= 26 bits, else a linear 26-bit fold; false matches are
-// discarded by the full check) and evaluates every matching leaf with AS <= tau = nb - 1 in full (w1, w2, choice).
-// After a level, the best w1 W* over all cores is certified if W* <= 2 tau + 1 (every leaf not found has AS >= tau+1,
-// so w1 >= 2 AS >= 2 tau + 2).  Levels run from the largest block size down; the first certified level stops P.
-// Output order: least (w1, w2), then the earlier core, then the least choice vector (row order) - v14's order.
-// Usage: mitm cores.bin threads  (prints per-level, per-core counts and the result)
+/*
+ * v46_sha3_r5_solver.c — Zero-Advice, Zero-Preprocessing, Sub-1-MiB C99 Solver (v4.6, unit-priced M1)
+ * for 5-Round Prefix SHA3-256 Ordinary Collisions (collision-frontier-v5 / hashsmash-scalar-tm-v1)
+ *
+ * Built on the online-discovery architecture of sullibar (abe0e400, 17.28772b), gbotrel (3d5fd428),
+ * Zz-Crypt (70c2235d), Qiao-Song-Liu-Guo (ASIACRYPT 2017), Song-Liao-Guo (EUROCRYPT 2017),
+ * Li-Liu-Wang (EUROCRYPT 2024), Devon Jonte, and Dariia Porechna (@dariolina, ef0e26f8).
+ * H258 breakthroughs:
+ *   1. Exact Z_2 twin-symmetry quotient (DM in span(K_0) -> fix M_w[l0,z0]=0; 2.08x win/r2).
+ *   2. Capacity-pair MRV fail-first D0d CDCL ordering (pair=2 MRV 16384..24000, B0d=2048, np=0).
+ *   3. Exact rcomb R_0 column-parity (rpiv) blocking in warm-CDCL (wr<=5; cf 79/512 -> 0/512).
+ *   4. Four-half B=32 equation-outer Blocked-Gray Reg16RAM FES (b32_4p, 65/70/76/82 ops/step).
+ *   5. M1 sculpting trimmed 384 -> 48 batches (192 SHAKE256 M1 blocks, P=8,312 comps).
+ *
+ * Algorithmic architecture (100% original online discovery + solver):
+ *   Stage P (Online Zero-Advice Discovery + 4-Way M1 Sculpting):
+ *     - Exact theta^{-1} via T^191 + (x,z)-circulant symmetry (order(theta_C) = 192) & O(1) D2_COL L^{-1}.
+ *     - Exact distance-2 bz-collision 5-cycle core enumeration + two-pass w4==0 / w4<=4 hull DFS
+ *       + sorted-PRE early-break 9^5 backward MitM -> discovers optimal 10-bit core (min_w1=127, w3=19, w4=0).
+ *     - Sparse touch-reset online B1-hypergraph beam search (beam=16) -> discovers global-optimum m=9 frozen
+ *       subset E_frozen (0xea2049, passive codim 51) and 6 global-optimum nested k=1..3 extensions (m=10..12).
+ *     - 4-way 256-bit Word-RAM 5-round Keccak M1 sculpting (192 FIPS 202 SHAKE256 blocks = 48 4-way calls, unit-priced at 6,420 wops/batch = 4*1,355 + 1,000, top-8 kept).
+ *   Stage C (Dead-R1-Exact A1d Hillclimb + 2-Watched XOR/BRow CDCL + Super-Schur Coset-Exact Linearization):
+ *     - Lazy 200-pair exact capacity pre-filter + strong dead-R1 penalty + 16-start hillclimb (max 28 zero rows).
+ *     - FastUNSAT level-0 propagation before heap init + 2-watched X3/X5 + 32-bit fast BRow + hole-sift heap.
+ *     - Block-Schur R0 elimination (~94 eqs in ~221 vars) + red[5]-hoisted M0-coset-exact KB10/W2_KILL +
+ *       4-way 256-bit 1-round Keccak B1 basis + cached R1 Gauss + K\V0 coset rescue + warm-CDCL blocking.
+ *   Stage E (Invariant-K0 S_9 Nested Frozen-Fiber + Dickson +1 + EqMajor LUT_XX + B=8 FES + Direct dB1_W):
+ *     - Sparse-lane Q_K0/CROSS_OUT_K0 + invariant Q_pair[64][64] tensor + exact B&B Dickson +1 -> m=10..13.
+ *     - Pure 7-prim SWAR 8x8 transpose + Equation-major LUT4+LUT_XX[7][16] 256-bit FES init (60e*(db+1)).
+ *     - Strict <=16-register tightened rolled B=8 Blocked Gray FES (96..120 ops/step, zero residual checks).
+ *     - Direct 256-bit w_bits->B1_w recon + packed 7-word R2-hit buffer feeding pack4_7w directly (220+22*pop(w))
+ *       + lazy M_w + 4-way R2/R4-CAN_COLLIDE filter (1,650 ops/batch).
+ *   Randomness:
+ *     - Zero non-cryptographic PRNG in the solver core: all internal coin streams derive from a fresh 256-bit
+ *       trial seed via charged FIPS 202 SHAKE256 (Keccak-p[1600, 24], 4-way for M1 blocks and byte-buffered for Stage C).
+ *
+ * Machine model compliance:
+ *   - Pure 7-primitive Word-RAM256 + scalar subset: ZERO udiv/sdiv/cnt/clz/cls/rbit/rev/FP/NEON
+ *     in the entire audited solver core (verified via clang -O2 -mgeneral-regs-only -fno-builtin + otool -tV).
+ *   - Custom scalar s5_memcpy/s5_memset/s5_memcmp prevent dynamic libSystem NEON calls in PMU audits.
+ *   - Strict sub-1-MiB total memory (static .text+.data+.bss + worst-case stack + single-run heap < 2^20 B).
+ *   - Strict pre-operation hard-cap enforcement with R5_IO_RESERVE = 14,000 wops (0 cap overruns).
+ */
+
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <stdint.h>
 #include <string.h>
-#include <pthread.h>
-typedef uint64_t u64;
-#define NW 40
-typedef struct { int y, z, o, m; int d[32]; u64 v[32][NW]; } Row;
-typedef struct { int n; Row r[10]; } Core;
-static Core *cores; static int ncores;
-static uint8_t MINW[32], WT2[32][32];
-static const int NBL[] = {1, 2, 4, 8, 16, 32, 64};
-#define NLEV 7
-static int BROWS[64][320], BCNT[64];
-typedef struct { int w1, w2, core; int ch[10]; } Best;
-static int better(const Best *a, const Best *b) {  // a < b ?
-  if (b->w1 < 0) return 1;
-  if (a->w1 != b->w1) return a->w1 < b->w1;
-  if (a->w2 != b->w2) return a->w2 < b->w2;
-  if (a->core != b->core) return a->core < b->core;
-  for (int i = 0; i < 10; i++) if (a->ch[i] != b->ch[i]) return a->ch[i] < b->ch[i];
-  return 0;
+
+#define C5_COMPS_WOPS  1355ULL
+#define R5_IO_RESERVE  14000ULL
+
+/* Pure-scalar C99 strict-aliasing-safe memory helpers (no libSystem NEON memcpy/memset/memcmp!) */
+#if defined(__GNUC__) || defined(__clang__)
+typedef uint64_t __attribute__((may_alias)) s5_u64a;
+#endif
+static void *s5_memcpy(void *dst, const void *src, size_t n) {
+    uint8_t *d = (uint8_t *)dst; const uint8_t *s = (const uint8_t *)src;
+#if defined(__GNUC__) || defined(__clang__)
+    if ((((uintptr_t)d | (uintptr_t)s) & 7u) == 0u) {
+        s5_u64a *d64 = (s5_u64a *)dst; const s5_u64a *s64 = (const s5_u64a *)src;
+        while (n >= 8u) { *d64++ = *s64++; n -= 8u; }
+        d = (uint8_t *)d64; s = (const uint8_t *)s64;
+    }
+#endif
+    while (n--) *d++ = *s++;
+    return dst;
 }
-typedef struct { uint32_t key, idx; } KI;
-static void rsort(KI *a, KI *tmp, int n) {  // LSD radix, 2 passes of 13 bits (26-bit keys)
-  static __thread int cnt[1 << 13];
-  for (int pass = 0; pass < 2; pass++) {
-    int sh = 13 * pass;
-    memset(cnt, 0, sizeof cnt);
-    for (int i = 0; i < n; i++) cnt[(a[i].key >> sh) & 8191]++;
-    int s = 0;
-    for (int i = 0; i < 8192; i++) { int c = cnt[i]; cnt[i] = s; s += c; }
-    for (int i = 0; i < n; i++) tmp[cnt[(a[i].key >> sh) & 8191]++] = a[i];
-    memcpy(a, tmp, sizeof(KI) * n);
-  }
+static void *s5_memset(void *dst, int c, size_t n) {
+    uint8_t *d = (uint8_t *)dst, b = (uint8_t)c;
+#if defined(__GNUC__) || defined(__clang__)
+    if ((((uintptr_t)d) & 7u) == 0u) {
+        uint64_t w = (uint64_t)b; w |= w << 8; w |= w << 16; w |= w << 32;
+        s5_u64a *d64 = (s5_u64a *)dst;
+        while (n >= 8u) { *d64++ = w; n -= 8u; }
+        d = (uint8_t *)d64;
+    }
+#endif
+    while (n--) *d++ = b;
+    return dst;
 }
-static inline uint32_t keyof(const u64 *v, int t) {
-  // the block's row values (5 bits each, in the block's row order) folded linearly into 26 bits (exact if <= 26 bits)
-  const uint8_t *by = (const uint8_t *)v;
-  uint32_t k = 0; int pos = 0;
-  for (int i = 0; i < BCNT[t]; i++) {
-    uint32_t c = by[BROWS[t][i]] & 31;
-    k ^= (c << pos) & 0x3FFFFFF;
-    if (pos > 21) k ^= c >> (26 - pos);
-    pos += 5; if (pos >= 26) pos -= 26;
-  }
-  return k;
+static int s5_memcmp(const void *a, const void *b, size_t n) {
+    const uint8_t *p = (const uint8_t *)a, *q = (const uint8_t *)b;
+    while (n--) { if (*p != *q) return (int)*p - (int)*q; p++; q++; }
+    return 0;
 }
-static void set_level(int nb) {  // block of row (y, z): ((z + 13 y) mod 64) mod nb; rows in increasing r = 64 y + z
-  for (int t = 0; t < nb; t++) BCNT[t] = 0;
-  for (int r = 0; r < 320; r++) { int t = ((r % 64) + 13 * (r / 64)) % 64 % nb; BROWS[t][BCNT[t]++] = r; }
+#undef memcpy
+#undef memset
+#undef memcmp
+#define memcpy s5_memcpy
+#define memset s5_memset
+#define memcmp s5_memcmp
+
+/* ======================= BEGIN AUDITED SOLVER CORE ======================= */
+
+typedef struct { uint64_t w[4]; } u256;
+typedef struct { uint64_t lo, hi; } u128;
+
+/* Pure 7-primitive small LUTs (zero mul, zero div, zero ctz/clz/popcnt!) */
+static uint8_t CTZ8[256];
+static uint8_t PAR5[32];
+static const uint8_t MOD5[32] = {
+    0,1,2,3,4, 0,1,2,3,4, 0,1,2,3,4, 0,1,2,3,4, 0,1,2,3,4, 0,1,2,3,4, 0,1
+};
+static const uint8_t DIV5[32] = {
+    0,0,0,0,0, 1,1,1,1,1, 2,2,2,2,2, 3,3,3,3,3, 4,4,4,4,4, 5,5,5,5,5, 6,6
+};
+static const uint8_t RHO[25] = {
+    0, 1, 62, 28, 27,  36, 44, 6, 55, 20,  3, 10, 43, 25, 39,
+    41, 45, 15, 21, 8,  18, 2, 61, 56, 14
+};
+static const uint64_t RC[24] = {
+    0x0000000000000001ULL, 0x0000000000008082ULL, 0x800000000000808AULL, 0x8000000080008000ULL,
+    0x000000000000808BULL, 0x0000000080000001ULL, 0x8000000080008081ULL, 0x8000000000008009ULL,
+    0x000000000000008AULL, 0x0000000000000088ULL, 0x0000000080008009ULL, 0x000000008000000AULL,
+    0x000000008000808BULL, 0x800000000000008BULL, 0x8000000000008089ULL, 0x8000000000008003ULL,
+    0x8000000000008002ULL, 0x8000000000000080ULL, 0x000000000000800AULL, 0x800000008000000AULL,
+    0x8000000080008081ULL, 0x8000000000008080ULL, 0x0000000080000001ULL, 0x8000000080008008ULL
+};
+static const int8_t VL002_WT[32] = {
+     0, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+     2, -1, -1, -1,  3,  3, -1, -1,  3, -1,  3, -1,  4,  4,  4,  4
+};
+
+/* Pure 7-primitive bit operations (NO ctz, NO clz, NO popcnt, NO mul, NO div) */
+static inline uint64_t rol64(uint64_t x, int r) {
+    r &= 63;
+    return r ? ((x << r) | (x >> (64 - r))) : x;
 }
+static inline int ctz16(uint32_t x) {
+    uint32_t lo = x & 0xFFu;
+    return lo ? (int)CTZ8[lo] : (8 + (int)CTZ8[(x >> 8) & 0xFFu]);
+}
+static inline int ctz32(uint32_t x) {
+    int n = 0;
+    if ((x & 0xFFFFu) == 0u) { n += 16; x >>= 16; }
+    if ((x & 0x00FFu) == 0u) { n += 8;  x >>= 8;  }
+    return n + (int)CTZ8[x & 0xFFu];
+}
+static inline int ctz64(uint64_t x) {
+    int n = 0;
+    if ((x & 0xFFFFFFFFULL) == 0ULL) { n += 32; x >>= 32; }
+    uint32_t lo = (uint32_t)x;
+    if ((lo & 0xFFFFu) == 0u) { n += 16; lo >>= 16; }
+    if ((lo & 0x00FFu) == 0u) { n += 8;  lo >>= 8;  }
+    return n + (int)CTZ8[lo & 0xFFu];
+}
+static inline int pop32(uint32_t x) {
+    x = x - ((x >> 1) & 0x55555555u);
+    x = (x & 0x33333333u) + ((x >> 2) & 0x33333333u);
+    x = (x + (x >> 4)) & 0x0F0F0F0Fu;
+    x = x + (x >> 8);
+    x = x + (x >> 16);
+    return (int)(x & 0x3Fu);
+}
+static inline int pop64(uint64_t x) {
+    x = x - ((x >> 1) & 0x5555555555555555ULL);
+    x = (x & 0x3333333333333333ULL) + ((x >> 2) & 0x3333333333333333ULL);
+    x = (x + (x >> 4)) & 0x0F0F0F0F0F0F0F0FULL;
+    x = x + (x >> 8);
+    x = x + (x >> 16);
+    x = x + (x >> 32);
+    return (int)(x & 0x7Fu);
+}
+static inline int par32(uint32_t x) {
+    x ^= x >> 16; x ^= x >> 8; x ^= x >> 4;
+    return (int)((0x6996u >> (x & 15u)) & 1u);
+}
+static inline int par64(uint64_t x) {
+    x ^= x >> 32;
+    return par32((uint32_t)x);
+}
+static inline int mul5(int v) { return (v << 2) + v; }
+/* Pure 7-primitive 64-bit SWAR 8x8 bit-matrix transpose (zero mul/ctz/popcnt) */
+static inline uint64_t transpose8x8(uint64_t x) {
+    uint64_t t;
+    t = (x ^ (x >> 7)) & 0x00AA00AA00AA00AAULL;  x = x ^ t ^ (t << 7);
+    t = (x ^ (x >> 14)) & 0x0000CCCC0000CCCCULL; x = x ^ t ^ (t << 14);
+    t = (x ^ (x >> 28)) & 0x00000000F0F0F0F0ULL; x = x ^ t ^ (t << 28);
+    return x;
+}
+
+/* 256-bit Word-RAM primitives */
+static inline u256 u256_xor(u256 a, u256 b) {
+    u256 r; r.w[0]=a.w[0]^b.w[0]; r.w[1]=a.w[1]^b.w[1]; r.w[2]=a.w[2]^b.w[2]; r.w[3]=a.w[3]^b.w[3]; return r;
+}
+static inline u256 u256_or(u256 a, u256 b) {
+    u256 r; r.w[0]=a.w[0]|b.w[0]; r.w[1]=a.w[1]|b.w[1]; r.w[2]=a.w[2]|b.w[2]; r.w[3]=a.w[3]|b.w[3]; return r;
+}
+static inline u256 u256_and(u256 a, u256 b) {
+    u256 r; r.w[0]=a.w[0]&b.w[0]; r.w[1]=a.w[1]&b.w[1]; r.w[2]=a.w[2]&b.w[2]; r.w[3]=a.w[3]&b.w[3]; return r;
+}
+static inline u256 u256_not(u256 a) {
+    u256 r; r.w[0]=~a.w[0]; r.w[1]=~a.w[1]; r.w[2]=~a.w[2]; r.w[3]=~a.w[3]; return r;
+}
+static inline u256 u256_rol64(u256 a, int r) {
+    if (!r) return a;
+    u256 out;
+    out.w[0] = rol64(a.w[0], r); out.w[1] = rol64(a.w[1], r);
+    out.w[2] = rol64(a.w[2], r); out.w[3] = rol64(a.w[3], r);
+    return out;
+}
+static inline int u256_has_zero(u256 a) {
+    return (~(a.w[0] & a.w[1] & a.w[2] & a.w[3])) != 0ULL;
+}
+
+/* Global wop accounting & hard cap */
+static uint64_t g_wops_p = 0, g_wops_c = 0, g_wops_es = 0, g_wops_ev = 0;
+static uint64_t g_wops_cap = 0;
+static inline uint64_t total_wops(void) { return g_wops_p + g_wops_c + g_wops_es + g_wops_ev; }
+static inline int cap_allows(uint64_t add) {
+    return (!g_wops_cap) || (total_wops() + add + R5_IO_RESERVE <= g_wops_cap);
+}
+
+/* ======================= Persistent Small Tables (~135 KiB) ======================= */
+static uint8_t  CHI5[32], CHI_WT[32], PRE[32][16], PRE_CNT[32], MIN_W1_ROW[32];
+static uint8_t  W2_KILL[32][8], W2_KILL_CNT[32];
+static uint8_t  CHI_EQ_CNT[32][32], CHI_EQ_M[32][32][4], CHI_EQ_R[32][32][4];
+static uint8_t  PI_DST[25], PI_INV_X[25], PI_INV_Y[25], PI_INV_AX[5][5], PI_INV_OFF[5][5];
+static uint8_t  CAN_COLLIDE_R4[32];
+
+static uint64_t TINV_COL[320][5], D2_COL[320][5];
+static uint64_t B0D_ALLOW[2][32][2];
+static uint8_t  B0D_BIT_ALLOW[32][5];
+static uint32_t A1_FREE_D[32][5];
+static uint8_t  W2_FREE_AX_C[32][32][8][2];
+static uint8_t  KB10_FREE_C[10][8];
+static uint8_t  HAS_A1_FREE[32][5];
+static uint8_t  PAIR_OK[2][32][2];
+
+static uint8_t  D0D_PAIR_CNT[5][64], D0D_PAIR_Y[5][64][2], D0D_PAIR_Z[5][64][2], D0D_PAIR_X[5][64][2];
+static uint8_t  ROW_CAP_CNT[320], ROW_CAP_D0X[320][2], ROW_CAP_D0Z[320][2], ROW_CAP_XP[320][2];
+typedef struct { uint16_t r0, r1; uint8_t xp0, xp1, lane0, lane1, z, pad; } CapPair;
+static CapPair  CAP_PAIRS[208];
+static int      N_CAP_PAIRS = 0;
+
+static uint32_t SINGLE_H1[32];
+static uint64_t SINGLE_H2[32][3];
+static uint8_t  H2_PAIR[160][2];
+static int      N_H2_PAIRS = 0;
+
+static u256     MASK_X[8], MASK_XX[8][8];
+static u256     LUT4_LO[16], LUT4_HI[16], LUT_XX[7][16];
+
+static uint64_t CORE_A2[25], CORE_B2[25], CORE_A3[25], CORE_B3[25];
+static u256     CORE_B3_4W[25];
+static uint8_t  ACT_S[5][64];
+typedef struct { uint8_t y, z, m5, r; } R2Eq;
+static R2Eq     R2_EQS[24];
+static uint64_t R2_EQ_A2[24][25];
+static uint8_t  R2_EQ_L[24][25], R2_EQ_NL[24];
+static uint16_t R2_COORD_LZ[512];
+static int      N_R2_COORDS = 0;
+static uint16_t R2_TERM_I1[24][24], R2_TERM_I2[24][24];
+static uint8_t  R2_TERM_N[24];
+
+static uint8_t  ACT_Y[64], ACT_Z[64], ACT_NC[64], ACT_OFF[64], ACT_CANDS[64][10];
+static uint8_t  ACT_R1_CNT[64][10], ACT_R1_AY[64][10][4];
+static uint16_t ACT_R1_COL[64][10][4];
+static int      N_ACT_ROWS = 0;
+static uint64_t LINV_POOL[128][25];
+
+static uint32_t E_FROZEN_MASK = 0;
+static int      E_FROZEN_LIST[9], E_REM_LIST[15];
+static int      EXT_CAND_E[12][4], EXT_CAND_K[12], N_EXT_CANDS = 0;
+typedef struct { uint8_t y, z, pad0, pad1; uint32_t h1_ok; uint64_t h2[3]; } PassiveCutRow;
+static PassiveCutRow FROZ_ROWS[64];
+static int      N_FROZ_ROWS = 0;
+static PassiveCutRow EXT_ROWS[12][40];
+static int      N_EXT_ROWS[12];
+
+/* Stage C -> Stage E handoff (~45 KiB) */
+static uint64_t g_V_M0[25], g_V_DM[25], g_V_bas[128][17], g_V_dB1[128][25];
+static int      g_V_dim = 0;
+static u128     g_K0_piv[128];
+static uint8_t  g_K0_has[128];
+static int      g_R1_blk_rows[16], g_R1_nblk = 0;
+static uint8_t  CUR_NF[320];
+
+/* ======================= Stage C Compact SAT State (~135 KiB) ======================= */
+#define MAX_V   2200
+#define MAX_LC  256
+#define MAX_LP  12288
+#define LIT_NONE  0xFFFCu
+#define LIT_TRUE  0xFFFDu
+#define LIT_FALSE 0xFFFEu
+
+typedef struct { uint16_t v[3], pad; } X3;
+typedef struct { uint16_t v[5], pad; } X5;
+typedef struct { uint64_t a0, a1; uint16_t lits[8]; } BRow;     /* 32 B */
+typedef struct { uint32_t off; uint16_t len, lbd; int32_t n0, n1; } LMeta; /* 16 B */
+
 typedef struct {
-  int lev;  // level index
-  long long matches[1024], evals[1024], entries[1024];
-  int next; pthread_mutex_t mu; Best best;
-} Job;
-static Job job;
-static void do_core(int ci, int nb, long long *M, long long *F, long long *E, Best *best) {
-  Core *C = &cores[ci];
-  int n = C->n, h = 0; long long bestsum = -1;
-  for (int hh = 1; hh < n; hh++) {
-    long long pa = 1, pb = 1;
-    for (int j = 0; j < hh; j++) pa *= C->r[j].m;
-    for (int j = hh; j < n; j++) pb *= C->r[j].m;
-    if (bestsum < 0 || pa + pb < bestsum) { bestsum = pa + pb; h = hh; }
-  }
-  long long na = 1, nbb = 1;
-  for (int j = 0; j < h; j++) na *= C->r[j].m;
-  for (int j = h; j < n; j++) nbb *= C->r[j].m;
-  u64 *VA = malloc(sizeof(u64) * NW * na), *VB = malloc(sizeof(u64) * NW * nbb);
-  int *WA = malloc(sizeof(int) * na), *WB = malloc(sizeof(int) * nbb);
-  for (int side = 0; side < 2; side++) {
-    int lo = side ? h : 0, hi = side ? n : h; long long N = side ? nbb : na;
-    u64 *V = side ? VB : VA; int *Wt = side ? WB : WA;
-    for (long long s = 0; s < N; s++) {
-      long long r = s; u64 acc[NW] = {0}; int w2 = 0;
-      for (int j = lo; j < hi; j++) {
-        int i = (int)(r % C->r[j].m); r /= C->r[j].m;
-        for (int w = 0; w < NW; w++) acc[w] ^= C->r[j].v[i][w];
-        w2 += WT2[C->r[j].d[i]][C->r[j].o];
-      }
-      memcpy(V + NW * s, acc, sizeof acc); Wt[s] = w2;
+    int nvars, nx3, nx5, nlcls, lpool_sz, trail_sz, qhead, dlevel, heap_sz, n_init;
+    uint16_t init_u[1024], trail[MAX_V], trail_pos[MAX_V], trail_lim[MAX_V], level[MAX_V];
+    uint16_t reason_id[MAX_V], heap[MAX_V], heap_pos[MAX_V], act[MAX_V], act_inc;
+    uint8_t  vflags[MAX_V], reason_kind[MAX_V];
+    int32_t  w_head[2 * MAX_V];
+    int16_t  xw_head[MAX_V], xw_next[1280]; /* 2-watched vars for 320 X3 + 320 X5 (entry = (gid<<1)|slot) */
+    uint16_t g_off[MAX_V + 1], g_occ[3072]; /* BRow occurrences only (max <= 2240) */
+    X3 x3[320]; X5 x5[320]; BRow brows[320];
+    uint16_t confl[32], learnt[MAX_V], lbd_mark[MAX_V], lbd_stamp;
+    int confl_len;
+    uint16_t B0d_v[5][5][64], D0d_v[5][64];
+    LMeta lmeta[MAX_LC]; uint16_t lpool[MAX_LP];
+} Sat;
+static Sat S;
+
+typedef struct { uint64_t st[25]; int bpos; } Shake256;
+static Shake256 g_crng;
+
+/* ======================= Shared Non-Overlapping Stage Work Union (~380 KiB) ======================= */
+typedef struct { uint32_t key; uint8_t w; uint8_t a[5]; uint16_t pad; int32_t next; } MitmE; /* 16 B */
+typedef struct {
+    int32_t  head[1 << 12];        /* 16 KiB */
+    MitmE    ents[2048];           /* 32 KiB */
+    uint8_t  adj[100][100];        /* 10 KiB */
+    uint8_t  pred[100][100];       /* 10 KiB */
+    uint8_t  adj_dr[100][64][8];   /* 51.2 KiB */
+    uint8_t  adj_dr_cnt[100][64];  /* 6.4 KiB */
+    uint64_t seen_cyc[1024];       /* 8 KiB */
+    uint64_t opt_b4[10][16][5];    /* 6.4 KiB */
+    uint64_t c2_opt[10][9][5];     /* 3.6 KiB */
+    uint64_t d2_opt[10][9][5];     /* 3.6 KiB */
+} MitmWork; /* ~145 KiB total, non-overlapping with ExtWork & EWork */
+
+typedef struct {
+    uint16_t mbit;
+    uint8_t  rhs, n_floc, n_c;
+    uint16_t floc[4];
+    uint16_t ccol[10];
+} LocPiv; /* 34 B */
+
+typedef struct {
+    /* Super-Schur R0 workspace (~95 KiB vs old 147 KiB piv[1080][17]!) */
+    uint64_t cpiv[320][6];    /* 15.4 KiB */
+    uint64_t c_expr[320][4];  /* 10.2 KiB */
+    uint64_t rpiv[512][9];    /* 36.9 KiB (up to 512 reduced vars = 8 words + rhs) */
+    uint64_t Vred[512][5];    /* 20.5 KiB */
+    uint64_t V_C[320][5];     /* 12.8 KiB */
+    LocPiv   lpivs[1080];     /* 36.7 KiB */
+    uint64_t V0T[1080][5];    /* 43.2 KiB */
+    uint64_t V0M[320][17];    /* 43.5 KiB */
+    uint64_t V0_fin[320][17]; /* 43.5 KiB */
+    uint64_t B1_bas[320][25]; /* 64.0 KiB */
+    uint64_t wpiv[320][5];    /* 12.8 KiB */
+    uint64_t piv1[320][6];    /* 15.4 KiB */
+    uint64_t pcomb[320][3];   /*  7.7 KiB */
+    uint8_t  chas[320], rhas[512], whas[320], has1[320];
+} ExtWork; /* ~355 KiB (364,016 B) */
+
+typedef struct {
+    uint64_t dM_K0[64][17];
+    uint64_t dB1_K0[64][25];
+    uint64_t dB1_U[32][25];
+    uint64_t dB1_Y[20][25];
+    u256     P_dB1[16][7];    /* 3,584 B: direct 256-bit pivot subsets for w_bits -> B1_w */
+    u256     dB1_W[22][7];    /* 4,928 B: direct 256-bit free-var basis for w_bits -> B1_w */
+    u256     B1_w0[7];        /*   224 B: B1_y ^ P_dB1[u0_pmask] */
+    uint64_t Q_K0[15][64];
+        uint64_t Q_K0_F[15][64];
+    uint16_t Q_pair[64][64], Q_pair_raw[64][64];
+        uint64_t dB1_Um[48][25];
+        uint16_t Q_Um_pair[48][48], Q_Um_K0[48][64];
+        uint16_t lin_K0_F_base[64], CROSS_OUT_K0_F[12][64], Um_quad_15[48];  /* 8 KiB: transposed 15-bit quadratic tensor for fast ostep rebuild */
+    uint64_t Um_cand[12][64];
+    int      dum_cand[12];
+    /* Four-half B=32 equation-outer Blocked-Gray FES tables (inside unused G.es union!) */
+    u256     fes_f[16];
+    u256     fes_d[14][16];
+    u256     fes_qmap[10][16]; /* (0,1),(0,2),(1,2),(0,3),(1,3),(2,3),(0,4),(1,4),(2,4),(3,4) */
+    u256     fes_qp[91][16];   /* all a < b < 14 pairs */
+    uint8_t  fes_pt[16][16];   /* pair index table into fes_qp */
+} EWork; /* ~131 KiB << ExtWork ~355 KiB */
+
+static union {
+    MitmWork mitm;
+    ExtWork  ext;
+    EWork    es;
+} G;
+
+/* ======================= Core Keccak Primitives (Scalar & 4-Way 256-Bit) ======================= */
+static void apply_L(const uint64_t in[25], uint64_t out[25]) {
+    uint64_t C[5], D[5];
+    for (int x = 0; x < 5; x++) C[x] = in[x]^in[x+5]^in[x+10]^in[x+15]^in[x+20];
+    for (int x = 0; x < 5; x++) D[x] = C[MOD5[x+4]] ^ rol64(C[MOD5[x+1]], 1);
+    for (int y = 0; y < 5; y++) {
+        int by = mul5(y);
+        for (int x = 0; x < 5; x++) {
+            int idx = x + by;
+            out[PI_DST[idx]] = rol64(in[idx] ^ D[x], RHO[idx]);
+        }
     }
-  }
-  int tau = nb - 1;
-  KI *ka = malloc(sizeof(KI) * na), *kb = malloc(sizeof(KI) * nbb), *tmp = malloc(sizeof(KI) * (na > nbb ? na : nbb));
-  long long m = 0, f = 0;
-  for (int t = 0; t < nb; t++) {
-    for (long long s = 0; s < na; s++) { ka[s].key = keyof(VA + NW * s, t); ka[s].idx = (uint32_t)s; }
-    for (long long s = 0; s < nbb; s++) { kb[s].key = keyof(VB + NW * s, t); kb[s].idx = (uint32_t)s; }
-    rsort(ka, tmp, (int)na); rsort(kb, tmp, (int)nbb);
-    long long i = 0, j = 0;
-    while (i < na && j < nbb) {
-      if (ka[i].key < kb[j].key) { i++; continue; }
-      if (ka[i].key > kb[j].key) { j++; continue; }
-      long long i2 = i, j2 = j;
-      while (i2 < na && ka[i2].key == ka[i].key) i2++;
-      while (j2 < nbb && kb[j2].key == kb[j].key) j2++;
-      for (long long p = i; p < i2; p++) for (long long q = j; q < j2; q++) {
-        m++;
-        const u64 *a = VA + NW * ka[p].idx, *b = VB + NW * kb[q].idx;
-        u64 x[NW]; int as = 0;
-        for (int w = 0; w < NW; w++) { x[w] = a[w] ^ b[w]; for (int k = 0; k < 8; k++) as += ((x[w] >> (8 * k)) & 31) != 0; }
-        if (as > tau) continue;
-        f++;
-        const uint8_t *by = (const uint8_t *)x; int w1 = 0;
-        for (int k = 0; k < 320; k++) w1 += MINW[by[k]];
-        Best c; c.w1 = w1; c.w2 = WA[ka[p].idx] + WB[kb[q].idx]; c.core = ci;
-        memset(c.ch, 0, sizeof c.ch);
-        long long r = ka[p].idx; for (int jj = 0; jj < h; jj++) { c.ch[jj] = (int)(r % C->r[jj].m); r /= C->r[jj].m; }
-        r = kb[q].idx; for (int jj = h; jj < n; jj++) { c.ch[jj] = (int)(r % C->r[jj].m); r /= C->r[jj].m; }
-        if (better(&c, best)) *best = c;
-      }
-      i = i2; j = j2;
+}
+
+static void keccak_p(const uint64_t in[25], uint64_t out[25], int rounds) {
+    uint64_t A[25], B[25];
+    memcpy(A, in, 200);
+    for (int rd = 0; rd < rounds; rd++) {
+        apply_L(A, B);
+        for (int y = 0; y < 5; y++) {
+            int b = mul5(y);
+            uint64_t t0=B[b], t1=B[b+1], t2=B[b+2], t3=B[b+3], t4=B[b+4];
+            A[b]  =t0^((~t1)&t2); A[b+1]=t1^((~t2)&t3); A[b+2]=t2^((~t3)&t4);
+            A[b+3]=t3^((~t4)&t0); A[b+4]=t4^((~t0)&t1);
+        }
+        A[0] ^= RC[rd];
     }
-  }
-  *M = m; *F = f; *E = (long long)nb * (na + nbb);
-  free(VA); free(VB); free(WA); free(WB); free(ka); free(kb); free(tmp);
+    memcpy(out, A, 200);
 }
-static void *worker(void *arg) {
-  (void)arg;
-  Best b; b.w1 = -1;
-  for (;;) {
-    pthread_mutex_lock(&job.mu); int ci = job.next++; pthread_mutex_unlock(&job.mu);
-    if (ci >= ncores) break;
-    long long M, F, E;
-    do_core(ci, NBL[job.lev], &M, &F, &E, &b);
-    job.matches[ci] = M; job.evals[ci] = F; job.entries[ci] = E;
-  }
-  pthread_mutex_lock(&job.mu); if (b.w1 >= 0 && better(&b, &job.best)) job.best = b; pthread_mutex_unlock(&job.mu);
-  return NULL;
+
+/* Literal 4-way 256-bit Word-RAM Keccak linear & chi+iota kernels (audited in experiments/verify_r5.py) */
+static void apply_L_4way(const u256 in[25], u256 out[25]) {
+    u256 C[5], D[5];
+    for (int x = 0; x < 5; x++)
+        C[x] = u256_xor(u256_xor(u256_xor(in[x], in[x+5]), u256_xor(in[x+10], in[x+15])), in[x+20]);
+    for (int x = 0; x < 5; x++)
+        D[x] = u256_xor(C[MOD5[x+4]], u256_rol64(C[MOD5[x+1]], 1));
+    for (int y = 0; y < 5; y++) {
+        int by = mul5(y);
+        for (int x = 0; x < 5; x++) {
+            int idx = x + by;
+            out[PI_DST[idx]] = u256_rol64(u256_xor(in[idx], D[x]), RHO[idx]);
+        }
+    }
 }
+
+static void chi_iota_4way(const u256 B[25], u256 A[25], int rd) {
+    for (int y = 0; y < 5; y++) {
+        int b = mul5(y);
+        u256 t0=B[b], t1=B[b+1], t2=B[b+2], t3=B[b+3], t4=B[b+4];
+        A[b]   = u256_xor(t0, u256_and(u256_not(t1), t2));
+        A[b+1] = u256_xor(t1, u256_and(u256_not(t2), t3));
+        A[b+2] = u256_xor(t2, u256_and(u256_not(t3), t4));
+        A[b+3] = u256_xor(t3, u256_and(u256_not(t4), t0));
+        A[b+4] = u256_xor(t4, u256_and(u256_not(t0), t1));
+    }
+    uint64_t rc = RC[rd];
+    A[0].w[0]^=rc; A[0].w[1]^=rc; A[0].w[2]^=rc; A[0].w[3]^=rc;
+}
+
+static void keccak_p_4way(const u256 in[25], u256 out[25], int rounds) {
+    u256 A[25], B[25];
+    memcpy(A, in, sizeof(A));
+    for (int rd = 0; rd < rounds; rd++) {
+        apply_L_4way(A, B);
+        chi_iota_4way(B, A, rd);
+    }
+    memcpy(out, A, sizeof(A));
+}
+
+/* Charged FIPS 202 SHAKE256 cryptographic coin stream (rate = 136 B, Keccak-p[1600, 24]) */
+static void shake256_init_tag(Shake256 *sh, const uint8_t seed32[32], uint8_t tag, uint64_t *wops) {
+    memset(sh->st, 0, sizeof(sh->st));
+    for (int l = 0; l < 4; l++) {
+        uint64_t v = 0; int b0 = l << 3;
+        for (int b = 0; b < 8; b++) v |= ((uint64_t)seed32[b0 + b]) << (b << 3);
+        sh->st[l] = v;
+    }
+    sh->st[4] = (uint64_t)tag | (0x1FULL << 8);
+    sh->st[16] |= (0x80ULL << 56);
+    keccak_p(sh->st, sh->st, 24);
+    sh->bpos = 0;
+    *wops += 6600ULL;
+}
+static inline uint8_t shake256_u8(Shake256 *sh, uint64_t *wops) {
+    if (sh->bpos >= 136) {
+        keccak_p(sh->st, sh->st, 24);
+        sh->bpos = 0;
+        *wops += 6600ULL;
+    }
+    int p = sh->bpos++;
+    return (uint8_t)(sh->st[p >> 3] >> ((p & 7) << 3));
+}
+static inline int rand_mod_small(Shake256 *sh, int n, uint64_t *wops) {
+    uint32_t r = (uint32_t)(shake256_u8(sh, wops) & 15u);
+    while ((int)r >= n) r -= (uint32_t)n;
+    return (int)r;
+}
+
+/* Exact 5-round SHA3-256 on 271-byte 2-block messages (byte 135 of block 2 = 0x86) */
+static void sha3_256_r5_271(const uint8_t msg[271], uint8_t out[32]) {
+    uint64_t st[25]; memset(st, 0, sizeof(st));
+    for (int l = 0; l < 17; l++) {
+        uint64_t v = 0; int b0 = l << 3;
+        for (int b = 0; b < 8; b++) v |= ((uint64_t)msg[b0 + b]) << (b << 3);
+        st[l] ^= v;
+    }
+    keccak_p(st, st, 5);
+    uint8_t blk2[136]; memcpy(blk2, msg + 136, 135); blk2[135] = 0x86u;
+    for (int l = 0; l < 17; l++) {
+        uint64_t v = 0; int b0 = l << 3;
+        for (int b = 0; b < 8; b++) v |= ((uint64_t)blk2[b0 + b]) << (b << 3);
+        st[l] ^= v;
+    }
+    keccak_p(st, st, 5);
+    for (int l = 0; l < 4; l++) {
+        int b0 = l << 3;
+        for (int b = 0; b < 8; b++) out[b0 + b] = (uint8_t)(st[l] >> (b << 3));
+    }
+}
+
+static int chi_trans_eqs(int din, int dout, uint8_t m5[4], uint8_t r5[4]) {
+    uint8_t s0 = 0, db[5], dp[5]; memset(db, 0, sizeof(db)); memset(dp, 0, sizeof(dp)); int ns = 0, nd = 0;
+    for (int v = 0; v < 32; v++) if ((CHI5[v] ^ CHI5[v ^ din]) == dout) {
+        if (!ns) { s0 = (uint8_t)v; ns = 1; }
+        else {
+            int t = v ^ s0;
+            while (t) {
+                int p = (int)CTZ8[t];
+                if (dp[p]) t ^= dp[p];
+                else { dp[p] = (uint8_t)t; db[nd++] = (uint8_t)t; break; }
+            }
+        }
+    }
+    if (!ns) return -1;
+    uint8_t piv[5]; memset(piv, 0, sizeof(piv)); int ne = 0;
+    for (int m = 1; m < 32; m++) {
+        int ok = 1;
+        for (int i = 0; i < nd; i++) if (PAR5[m & db[i]]) { ok = 0; break; }
+        if (!ok) continue;
+        int t = m;
+        while (t) {
+            int p = (int)CTZ8[t];
+            if (piv[p]) t ^= piv[p];
+            else { piv[p] = (uint8_t)t; m5[ne] = (uint8_t)m; r5[ne] = PAR5[m & s0]; ne++; break; }
+        }
+        if (ne == 5 - nd) break;
+    }
+    return ne;
+}
+
+/* ======================= Stage P: Zero-Advice Online Discovery ======================= */
+typedef struct { uint8_t x, y1, y2, p1, p2, r1, r2, dr; } DirEdge;
+typedef struct { int es[5]; int w3; uint64_t hull_sc; } CoreCand;
+
+static __attribute__((noinline)) void stage_p_init_static(void) {
+    /* 0. Init CTZ8[256] & PAR5[32] (pure shifts/loops, zero ctz/popcnt) */
+    CTZ8[0] = 8;
+    for (int i = 1; i < 256; i++) {
+        int c = 0, t = i;
+        while ((t & 1) == 0) { c++; t >>= 1; }
+        CTZ8[i] = (uint8_t)c;
+    }
+    for (int i = 0; i < 32; i++) PAR5[i] = (uint8_t)((0x6996u >> ((i ^ (i >> 4)) & 15)) & 1u);
+
+    /* 1. Elementary chi_5, pi/rho, MASK_X/XX, LUT4_LO/HI, LUT_XX[7][16], SINGLE_H1 & SINGLE_H2 */
+    for (int v = 0; v < 32; v++) {
+        int o = 0;
+        for (int x = 0; x < 5; x++)
+            o |= (((v >> x) & 1) ^ ((~((v >> MOD5[x+1]) & 1) & 1) & ((v >> MOD5[x+2]) & 1))) << x;
+        CHI5[v] = (uint8_t)o;
+    }
+    for (int m = 0; m < 32; m++) {
+        int ok = 0;
+        for (int v = 0; v < 32; v++) if (((CHI5[v] ^ CHI5[v ^ m]) & 0x0F) == 0) { ok = 1; break; }
+        CAN_COLLIDE_R4[m] = (uint8_t)ok;
+    }
+    memset(PRE_CNT, 0, sizeof(PRE_CNT));
+    memset(MIN_W1_ROW, 9, sizeof(MIN_W1_ROW));
+    memset(W2_KILL_CNT, 0, sizeof(W2_KILL_CNT));
+    uint8_t chi_outs[32][16], chi_out_cnt[32];
+    memset(chi_out_cnt, 0, sizeof(chi_out_cnt));
+    for (int din = 0; din < 32; din++) {
+        uint32_t seen = 0; int cnt = 0;
+        for (int v = 0; v < 32; v++) {
+            int o = CHI5[v] ^ CHI5[v ^ din];
+            if (!((seen >> o) & 1u)) { seen |= 1u << o; chi_outs[din][cnt++] = (uint8_t)o; }
+        }
+        chi_out_cnt[din] = (uint8_t)cnt;
+        int w = 0; while ((1 << w) < cnt) w++;
+        for (int i = 0; i < cnt; i++) {
+            int dout = chi_outs[din][i];
+            PRE[dout][PRE_CNT[dout]++] = (uint8_t)din;
+            if (w < MIN_W1_ROW[dout]) MIN_W1_ROW[dout] = (uint8_t)w;
+        }
+        CHI_WT[din] = (uint8_t)w;
+        if (w == 2) {
+            int K[8], nk = 0;
+            for (int u = 0; u < 32; u++) {
+                int ok = 1;
+                for (int x = 0; x < 5; x++) {
+                    int x1 = MOD5[x+1], x2 = MOD5[x+2];
+                    if ((((din>>x1)&1)&((u>>x2)&1)) ^ (((u>>x1)&1)&((din>>x2)&1))) { ok = 0; break; }
+                }
+                if (ok) K[nk++] = u;
+            }
+            for (int m = 1; m < 32; m++) {
+                int sub[8], ns = 0;
+                for (int i = 0; i < nk; i++) if (!PAR5[m & K[i]]) sub[ns++] = K[i];
+                if (ns != 4) continue;
+                int iso = 1;
+                for (int i = 0; i < 4 && iso; i++) for (int j = i + 1; j < 4 && iso; j++)
+                    for (int x = 0; x < 5; x++) {
+                        int x1 = MOD5[x+1], x2 = MOD5[x+2];
+                        if ((((sub[i]>>x1)&1)&((sub[j]>>x2)&1)) ^ (((sub[j]>>x1)&1)&((sub[i]>>x2)&1))) { iso = 0; break; }
+                    }
+                if (iso && W2_KILL_CNT[din] < 8) W2_KILL[din][W2_KILL_CNT[din]++] = (uint8_t)m;
+            }
+        }
+    }
+    /* Sort PRE[dout] by CHI_WT ascending for early-break MitM */
+    for (int dout = 0; dout < 32; dout++) {
+        int n = PRE_CNT[dout];
+        for (int i = 1; i < n; i++) {
+            uint8_t key = PRE[dout][i]; int j = i - 1;
+            while (j >= 0 && CHI_WT[PRE[dout][j]] > CHI_WT[key]) { PRE[dout][j + 1] = PRE[dout][j]; j--; }
+            PRE[dout][j + 1] = key;
+        }
+    }
+    memset(CHI_EQ_CNT, 0, sizeof(CHI_EQ_CNT));
+    for (int din = 0; din < 32; din++) for (int i = 0; i < chi_out_cnt[din]; i++) {
+        int dout = chi_outs[din][i];
+        CHI_EQ_CNT[din][dout] = (uint8_t)chi_trans_eqs(din, dout, CHI_EQ_M[din][dout], CHI_EQ_R[din][dout]);
+    }
+    for (int x = 0; x < 5; x++) for (int y = 0; y < 5; y++) {
+        int p = y + mul5(MOD5[(x << 1) + y + (y << 1)]);
+        PI_DST[x + mul5(y)] = (uint8_t)p; PI_INV_X[p] = (uint8_t)x; PI_INV_Y[p] = (uint8_t)y;
+    }
+    for (int bx = 0; bx < 5; bx++) for (int by = 0; by < 5; by++) {
+        int p = bx + mul5(by), ax = PI_INV_X[p], ay = PI_INV_Y[p];
+        PI_INV_AX[bx][by] = (uint8_t)ax; PI_INV_OFF[bx][by] = (uint8_t)((64 - RHO[ax + mul5(ay)]) & 63);
+    }
+
+    /* Fast SINGLE_H1 & SINGLE_H2 via 5-bit basis signatures + PAR5 */
+    uint8_t h1_bas[32][4];
+    for (int h = 1; h < 32; h++) {
+        int nb = 0; uint8_t piv[5]; memset(piv, 0, sizeof(piv));
+        for (int v = 1; v < 32 && nb < 4; v++) {
+            if (PAR5[v & h]) continue;
+            int t = v;
+            while (t) {
+                int p = (int)CTZ8[t];
+                if (piv[p]) t ^= piv[p];
+                else { piv[p] = (uint8_t)t; h1_bas[h][nb++] = (uint8_t)v; break; }
+            }
+        }
+    }
+    uint8_t h2_bas[160][3];
+    N_H2_PAIRS = 0;
+    for (int h1 = 1; h1 < 32; h1++) for (int h2 = h1 + 1; h2 < 32; h2++) {
+        if ((h1 ^ h2) < h2) continue;
+        H2_PAIR[N_H2_PAIRS][0] = (uint8_t)h1; H2_PAIR[N_H2_PAIRS][1] = (uint8_t)h2;
+        int nb = 0; uint8_t piv[5]; memset(piv, 0, sizeof(piv));
+        for (int v = 1; v < 32 && nb < 3; v++) {
+            if (PAR5[v & h1] || PAR5[v & h2]) continue;
+            int t = v;
+            while (t) {
+                int p = (int)CTZ8[t];
+                if (piv[p]) t ^= piv[p];
+                else { piv[p] = (uint8_t)t; h2_bas[N_H2_PAIRS][nb++] = (uint8_t)v; break; }
+            }
+        }
+        N_H2_PAIRS++;
+    }
+    uint8_t bs[32][32];
+    for (int u = 0; u < 32; u++) for (int v = 0; v < 32; v++) {
+        int s = 0;
+        for (int x = 0; x < 5; x++) {
+            int x1 = MOD5[x+1], x2 = MOD5[x+2];
+            if ((((u>>x1)&1)&((v>>x2)&1)) ^ (((v>>x1)&1)&((u>>x2)&1))) s |= 1 << x;
+        }
+        bs[u][v] = (uint8_t)s;
+    }
+    uint8_t h1_sig[32][6], h2_sig[160][3];
+    for (int h = 1; h < 32; h++) {
+        int k = 0;
+        for (int i = 0; i < 4; i++) for (int j = i + 1; j < 4; j++) h1_sig[h][k++] = bs[h1_bas[h][i]][h1_bas[h][j]];
+    }
+    for (int pi = 0; pi < N_H2_PAIRS; pi++) {
+        h2_sig[pi][0] = bs[h2_bas[pi][0]][h2_bas[pi][1]];
+        h2_sig[pi][1] = bs[h2_bas[pi][0]][h2_bas[pi][2]];
+        h2_sig[pi][2] = bs[h2_bas[pi][1]][h2_bas[pi][2]];
+    }
+    for (int mm = 0; mm < 32; mm++) {
+        SINGLE_H1[mm] = 0; SINGLE_H2[mm][0] = SINGLE_H2[mm][1] = SINGLE_H2[mm][2] = 0;
+        if (!mm) { SINGLE_H1[0] = ~1u; SINGLE_H2[0][0] = ~0ULL; SINGLE_H2[0][1] = ~0ULL; SINGLE_H2[0][2] = (1ULL<<27)-1ULL; continue; }
+        for (int h = 1; h < 32; h++) {
+            if (!PAR5[h1_sig[h][0]&mm] && !PAR5[h1_sig[h][1]&mm] && !PAR5[h1_sig[h][2]&mm] &&
+                !PAR5[h1_sig[h][3]&mm] && !PAR5[h1_sig[h][4]&mm] && !PAR5[h1_sig[h][5]&mm])
+                SINGLE_H1[mm] |= 1u << h;
+        }
+        for (int pi = 0; pi < N_H2_PAIRS; pi++) {
+            if (!PAR5[h2_sig[pi][0] & mm] && !PAR5[h2_sig[pi][1] & mm] && !PAR5[h2_sig[pi][2] & mm])
+                SINGLE_H2[mm][pi >> 6] |= 1ULL << (pi & 63);
+        }
+    }
+
+    /* 256-lane FES basis masks, LUT4_LO/HI, and 7-group quadratic LUT_XX[7][16] */
+    {
+        static const uint64_t MX6[6] = {
+            0xAAAAAAAAAAAAAAAAULL, 0xCCCCCCCCCCCCCCCCULL, 0xF0F0F0F0F0F0F0F0ULL,
+            0xFF00FF00FF00FF00ULL, 0xFFFF0000FFFF0000ULL, 0xFFFFFFFF00000000ULL
+        };
+        for (int a = 0; a < 6; a++) { uint64_t v = MX6[a]; MASK_X[a] = (u256){{v, v, v, v}}; }
+        MASK_X[6] = (u256){{0ULL, ~0ULL, 0ULL, ~0ULL}};
+        MASK_X[7] = (u256){{0ULL, 0ULL, ~0ULL, ~0ULL}};
+    }
+    for (int a = 0; a < 8; a++) for (int b = 0; b < 8; b++) MASK_XX[a][b] = u256_and(MASK_X[a], MASK_X[b]);
+    for (int m = 0; m < 16; m++) {
+        u256 lo = {{0,0,0,0}}, hi = {{0,0,0,0}};
+        for (int a = 0; a < 4; a++) if ((m >> a) & 1) { lo = u256_xor(lo, MASK_X[a]); hi = u256_xor(hi, MASK_X[4 + a]); }
+        LUT4_LO[m] = lo; LUT4_HI[m] = hi;
+    }
+    {
+        u256 p28[28]; int pi = 0;
+        for (int a = 0; a < 8; a++) for (int b = a + 1; b < 8; b++) p28[pi++] = MASK_XX[a][b];
+        for (int g = 0; g < 7; g++) {
+            for (int m = 0; m < 16; m++) {
+                u256 acc = {{0,0,0,0}};
+                for (int bit = 0; bit < 4; bit++) if ((m >> bit) & 1) acc = u256_xor(acc, p28[(g << 2) + bit]);
+                LUT_XX[g][m] = acc;
+            }
+        }
+    }
+    g_wops_p += 1100000ULL;
+
+    /* 2. Exact theta^{-1} via T^191 + (x,z)-circulant symmetry (TINV_COL & D2_COL only) */
+    {
+        uint64_t invc[5] = {1ULL, 0ULL, 0ULL, 0ULL, 0ULL};
+        for (int iter = 0; iter < 191; iter++) {
+            uint64_t nc[5];
+            for (int x = 0; x < 5; x++) nc[x] = invc[x] ^ invc[MOD5[x+4]] ^ rol64(invc[MOD5[x+1]], 1);
+            for (int x = 0; x < 5; x++) invc[x] = nc[x];
+        }
+        for (int x = 0; x < 5; x++) for (int z = 0; z < 64; z++) {
+            int idx = (x << 6) + z;
+            for (int t = 0; t < 5; t++) {
+                uint64_t vc = rol64(invc[MOD5[t + 5 - x]], z);
+                TINV_COL[idx][t] = vc;
+                D2_COL[idx][t] = vc ^ ((t == x) ? (1ULL << z) : 0ULL);
+            }
+        }
+    }
+    g_wops_p += 100000ULL;
+
+    /* 3. Stage C lookup tables (only loop over valid reachable (d, dout) pairs!) */
+    memset(B0D_ALLOW, 0, sizeof(B0D_ALLOW)); memset(B0D_BIT_ALLOW, 0, sizeof(B0D_BIT_ALLOW));
+    memset(A1_FREE_D, 0, sizeof(A1_FREE_D)); memset(W2_FREE_AX_C, 0, sizeof(W2_FREE_AX_C));
+    for (int d = 1; d < 32; d++) {
+        int is_w4 = (CHI_WT[d] == 4);
+        for (int b = 0; b < 32; b++) {
+            int dout = CHI5[b] ^ CHI5[b ^ d], v3 = (b >> 3) & 1, v4 = (b >> 4) & 1;
+            B0D_ALLOW[0][dout][v4] |= 1ULL << (d + (v3 << 5));
+            if (!is_w4) B0D_ALLOW[1][dout][v4] |= 1ULL << (d + (v3 << 5));
+            for (int x = 0; x < 5; x++) B0D_BIT_ALLOW[dout][x] |= (uint8_t)(1u << ((d >> x) & 1));
+        }
+    }
+    for (int x = 0; x < 5; x++) B0D_BIT_ALLOW[0][x] = 1u;
+    for (int ban = 0; ban < 2; ban++) {
+        PAIR_OK[ban][0][0] = 0x3u; PAIR_OK[ban][0][1] = 0x3u;
+        for (int dout = 1; dout < 32; dout++) {
+            uint8_t m3 = 0, m4 = 0;
+            for (int v4 = 0; v4 < 2; v4++) {
+                uint64_t a = B0D_ALLOW[ban][dout][v4];
+                for (int v3 = 0; v3 < 2; v3++) {
+                    uint32_t dm = (uint32_t)(v3 ? (a >> 32) : a);
+                    if (!dm) continue;
+                    if (dm & 0x00FF00FFu) m3 |= (uint8_t)(1u << (0 | v3));
+                    if (dm & 0xFF00FF00u) m3 |= (uint8_t)(1u << (2 | v3));
+                    if (dm & 0x0000FFFFu) m4 |= (uint8_t)(1u << (0 | v4));
+                    if (dm & 0xFFFF0000u) m4 |= (uint8_t)(1u << (2 | v4));
+                }
+            }
+            PAIR_OK[ban][dout][0] = m3; PAIR_OK[ban][dout][1] = m4;
+        }
+    }
+    for (int d = 1; d < 32; d++) {
+        uint8_t s0[32], s1[32]; memset(s0, 0, sizeof(s0)); memset(s1, 0, sizeof(s1));
+        for (int b = 0; b < 32; b++) {
+            int dout = CHI5[b] ^ CHI5[b ^ d]; uint8_t o = CHI5[b];
+            s0[dout] |= (uint8_t)((~o) & 31); s1[dout] |= (uint8_t)(o & 31);
+        }
+        for (int oi = 0; oi < chi_out_cnt[d]; oi++) {
+            int dout = chi_outs[d][oi];
+            uint8_t both = s0[dout] & s1[dout];
+            for (int ax = 0; ax < 5; ax++) if ((both >> ax) & 1) A1_FREE_D[dout][ax] |= 1u << d;
+            if (CHI_WT[d] == 2) {
+                for (int ki = 0; ki < W2_KILL_CNT[d]; ki++) {
+                    int m5 = W2_KILL[d][ki]; uint8_t s0a=0,s1a=0,s0b=0,s1b=0; int ca=0,cb=0;
+                    for (int b = 0; b < 32; b++) if ((CHI5[b] ^ CHI5[b ^ d]) == dout) {
+                        uint8_t o = CHI5[b];
+                        if (!PAR5[b & m5]) { s0a |= (uint8_t)((~o)&31); s1a |= (uint8_t)(o&31); ca++; }
+                        else { s0b |= (uint8_t)((~o)&31); s1b |= (uint8_t)(o&31); cb++; }
+                    }
+                    W2_FREE_AX_C[d][dout][ki][0] = ca ? (uint8_t)(s0a & s1a) : 0;
+                    W2_FREE_AX_C[d][dout][ki][1] = cb ? (uint8_t)(s0b & s1b) : 0;
+                }
+            }
+        }
+    }
+    static const uint8_t KB10_INIT[10][3] = {
+        {1<<1, 1<<3, 1<<4}, {1<<2, 1<<4, 1<<0}, {1<<3, 1<<0, 1<<1}, {1<<4, 1<<1, 1<<2}, {1<<0, 1<<2, 1<<3},
+        {1<<1, 1<<4, (1<<2)|(1<<3)}, {1<<0, 1<<2, (1<<3)|(1<<4)}, {1<<2, 1<<4, (1<<0)|(1<<1)},
+        {1<<1, 1<<3, (1<<4)|(1<<0)}, {1<<0, 1<<3, (1<<1)|(1<<2)}
+    };
+    for (int rot = 0; rot < 10; rot++) {
+        uint8_t s0[8], s1[8]; memset(s0, 0, sizeof(s0)); memset(s1, 0, sizeof(s1));
+        for (int b = 0; b < 32; b++) {
+            int c = PAR5[b & KB10_INIT[rot][0]] | (PAR5[b & KB10_INIT[rot][1]] << 1) | (PAR5[b & KB10_INIT[rot][2]] << 2);
+            uint8_t o = CHI5[b]; s0[c] |= (uint8_t)((~o) & 31); s1[c] |= (uint8_t)(o & 31);
+        }
+        for (int cs = 0; cs < 8; cs++) KB10_FREE_C[rot][cs] = s0[cs] & s1[cs];
+    }
+    for (int ax = 0; ax < 5; ax++) HAS_A1_FREE[0][ax] = 1;
+    for (int dout = 1; dout < 32; dout++) {
+        uint64_t m64 = B0D_ALLOW[0][dout][0] | B0D_ALLOW[0][dout][1];
+        uint32_t m32 = (uint32_t)(m64 | (m64 >> 32));
+        for (int ax = 0; ax < 5; ax++) HAS_A1_FREE[dout][ax] = ((A1_FREE_D[dout][ax] & m32) != 0u) ? 1 : 0;
+    }
+    memset(D0D_PAIR_CNT, 0, sizeof(D0D_PAIR_CNT)); memset(ROW_CAP_CNT, 0, sizeof(ROW_CAP_CNT));
+    for (int y = 3; y < 5; y++) for (int x = 0; x < 5; x++) {
+        int lane = x + mul5(y), xp = y, yp = MOD5[(x << 1) + y + (y << 1)], off = RHO[lane];
+        for (int z = 0; z < 64; z++) if (lane >= 17 || (x == 1 && y == 3 && z >= 56)) {
+            int zp = (z + off) & 63, r = (yp << 6) + zp;
+            int c = D0D_PAIR_CNT[x][z]++;
+            D0D_PAIR_Y[x][z][c] = (uint8_t)yp; D0D_PAIR_Z[x][z][c] = (uint8_t)zp; D0D_PAIR_X[x][z][c] = (uint8_t)xp;
+            int rc = ROW_CAP_CNT[r]++;
+            ROW_CAP_D0X[r][rc] = (uint8_t)x; ROW_CAP_D0Z[r][rc] = (uint8_t)z; ROW_CAP_XP[r][rc] = (uint8_t)xp;
+        }
+    }
+    N_CAP_PAIRS = 0;
+    for (int x = 0; x < 5; x++) for (int z = 0; z < 64; z++) if (D0D_PAIR_CNT[x][z] == 2) {
+        int r0 = ((int)D0D_PAIR_Y[x][z][0] << 6) + D0D_PAIR_Z[x][z][0];
+        int r1 = ((int)D0D_PAIR_Y[x][z][1] << 6) + D0D_PAIR_Z[x][z][1];
+        CAP_PAIRS[N_CAP_PAIRS++] = (CapPair){(uint16_t)r0, (uint16_t)r1, D0D_PAIR_X[x][z][0], D0D_PAIR_X[x][z][1], (uint8_t)(x+15), (uint8_t)(x+20), (uint8_t)z, 0};
+    }
+    g_wops_p += 350000ULL;
+
+    /* 4. Zero-Advice Distance-2 bz-Collision 5-Cycle Core Discovery + Two-Pass w4==0 / w4<=4 Hull DFS */
+    int diag_rho[5]; for (int x = 0; x < 5; x++) diag_rho[x] = RHO[x + mul5(x)];
+    uint8_t pair_ok[25][25]; memset(pair_ok, 0, sizeof(pair_ok));
+    for (int p = 0; p < 25; p++) for (int q = 0; q < 25; q++) {
+        if (DIV5[p] == DIV5[q]) continue;
+        int mp = 1 << MOD5[p], mq = 1 << MOD5[q];
+        for (int i = 0; i < chi_out_cnt[mp]; i++) for (int j = 0; j < chi_out_cnt[mq]; j++)
+            if (chi_outs[mp][i] == chi_outs[mq][j] && chi_outs[mp][i]) pair_ok[p][q] = 1;
+    }
+    DirEdge de[100]; int nde = 0;
+    for (int x = 0; x < 5; x++) for (int y1 = 0; y1 < 5; y1++) for (int y2 = y1 + 1; y2 < 5; y2++) {
+        int p1 = y1 + mul5(MOD5[(x << 1) + y1 + (y1 << 1)]);
+        int p2 = y2 + mul5(MOD5[(x << 1) + y2 + (y2 << 1)]);
+        int r1 = RHO[x + mul5(y1)], r2 = RHO[x + mul5(y2)];
+        de[nde++] = (DirEdge){(uint8_t)x,(uint8_t)y1,(uint8_t)y2,(uint8_t)p1,(uint8_t)p2,(uint8_t)r1,(uint8_t)r2,(uint8_t)((r2-r1+64)&63)};
+        de[nde++] = (DirEdge){(uint8_t)x,(uint8_t)y2,(uint8_t)y1,(uint8_t)p2,(uint8_t)p1,(uint8_t)r2,(uint8_t)r1,(uint8_t)((r1-r2+64)&63)};
+    }
+    uint8_t nadj[100], npred[100]; memset(nadj, 0, sizeof(nadj)); memset(npred, 0, sizeof(npred));
+    memset(G.mitm.adj_dr_cnt, 0, sizeof(G.mitm.adj_dr_cnt));
+    for (int i = 0; i < nde; i++) for (int j = 0; j < nde; j++) {
+        if ((i >> 1) != (j >> 1) && pair_ok[de[i].p2][de[j].p1]) {
+            G.mitm.adj[i][nadj[i]++] = (uint8_t)j;
+            G.mitm.pred[j][npred[j]++] = (uint8_t)i;
+            int dr = de[j].dr;
+            if (G.mitm.adj_dr_cnt[i][dr] < 8) G.mitm.adj_dr[i][dr][G.mitm.adj_dr_cnt[i][dr]++] = (uint8_t)j;
+        }
+    }
+    CoreCand best_cands[16]; memset(best_cands, 0, sizeof(best_cands)); int n_bc = 0;
+    memset(G.mitm.seen_cyc, 0, sizeof(G.mitm.seen_cyc));
+
+    for (int e1 = 0; e1 < nde; e1++) {
+      int need2 = (64 - de[e1].dr) & 63;
+      int cnt2 = G.mitm.adj_dr_cnt[e1][need2];
+      int bz0 = de[e1].r1, bz1 = de[e1].r2;
+      int y_p1_e1 = DIV5[de[e1].p1];
+      for (int a2 = 0; a2 < cnt2; a2++) {
+        int e2 = G.mitm.adj_dr[e1][need2][a2];
+        if (e1 >= (e2 ^ 1)) continue;
+        int y_p2_e2 = DIV5[de[e2].p2];
+        int same_12 = (y_p1_e1 == y_p2_e2);
+        for (int a0 = 0; a0 < npred[e1]; a0++) {
+          int e0 = G.mitm.pred[e1][a0]; if ((e0 >> 1) == (e2 >> 1)) continue;
+          int y_p2_e0 = DIV5[de[e0].p2];
+          int same_012 = same_12 || (y_p2_e0 == y_p2_e2);
+          int bz4 = (bz0 - de[e0].dr + 64) & 63;
+          for (int a3 = 0; a3 < nadj[e2]; a3++) {
+            int e3 = G.mitm.adj[e2][a3];
+            if ((e3 >> 1) == (e0 >> 1) || (e3 >> 1) == (e1 >> 1)) continue;
+            int y_p1_e3 = DIV5[de[e3].p1];
+            if (!same_012 && y_p1_e3 != y_p1_e1 && y_p1_e3 != y_p2_e0) { g_wops_p += 16ULL; continue; }
+            int need4 = (64 - ((de[e0].dr + de[e3].dr) & 63)) & 63;
+            int cnt4 = G.mitm.adj_dr_cnt[e3][need4];
+            g_wops_p += 32ULL;
+            for (int a4 = 0; a4 < cnt4; a4++) {
+              int e4 = G.mitm.adj_dr[e3][need4][a4];
+              if ((e4 >> 1) == (e0 >> 1) || (e4 >> 1) == (e1 >> 1) || (e4 >> 1) == (e2 >> 1)) continue;
+              if (!pair_ok[de[e4].p2][de[e0].p1]) continue;
+              int u[5] = {e0 >> 1, e1 >> 1, e2 >> 1, e3 >> 1, e4 >> 1};
+              for (int i = 0; i < 5; i++) for (int j = i + 1; j < 5; j++) if (u[j] < u[i]) { int t = u[i]; u[i] = u[j]; u[j] = t; }
+              uint64_t chash = (uint64_t)u[0] | ((uint64_t)u[1]<<8) | ((uint64_t)u[2]<<16) | ((uint64_t)u[3]<<24) | ((uint64_t)u[4]<<32);
+              uint32_t sh = (uint32_t)((chash ^ (chash >> 17) ^ (chash >> 31)) & 1023u);
+              int dup = 0;
+              while (G.mitm.seen_cyc[sh]) { if (G.mitm.seen_cyc[sh] == chash) { dup = 1; break; } sh = (sh + 1u) & 1023u; }
+              if (dup) continue;
+              g_wops_p += 260ULL;
+              int es[5] = {e0, e1, e2, e3, e4};
+              int bz3 = (bz0 + de[e3].dr) & 63;
+              int bzs[5] = {bz0, bz1, bz0, bz3, bz4};
+              uint8_t b3_y[10], b3_z[10], b3_m[10]; int nr_b3 = 0;
+              for (int t = 0; t < 5; t++) {
+                  int pA = de[es[t]].p2, pB = de[es[MOD5[t+1]]].p1, z = bzs[t];
+                  int yA = DIV5[pA], xA = MOD5[pA], yB = DIV5[pB], xB = MOD5[pB];
+                  int fA = -1, fB = -1;
+                  for (int i = 0; i < nr_b3; i++) { if (b3_y[i]==yA && b3_z[i]==z) fA=i; if (b3_y[i]==yB && b3_z[i]==z) fB=i; }
+                  if (fA >= 0) b3_m[fA] ^= (uint8_t)(1u << xA); else { b3_y[nr_b3]=(uint8_t)yA; b3_z[nr_b3]=(uint8_t)z; b3_m[nr_b3]=(uint8_t)(1u<<xA); nr_b3++; }
+                  if (fB >= 0) b3_m[fB] ^= (uint8_t)(1u << xB); else { b3_y[nr_b3]=(uint8_t)yB; b3_z[nr_b3]=(uint8_t)z; b3_m[nr_b3]=(uint8_t)(1u<<xB); nr_b3++; }
+              }
+              int w3 = 0, pop_b3 = 0, nr_nz = 0;
+              for (int i = 0; i < nr_b3; i++) if (b3_m[i]) {
+                  b3_y[nr_nz]=b3_y[i]; b3_z[nr_nz]=b3_z[i]; b3_m[nr_nz]=b3_m[i];
+                  w3 += CHI_WT[b3_m[i]]; pop_b3 += pop32(b3_m[i]); nr_nz++;
+              }
+              if (pop_b3 != 10 || w3 > 19) continue;
+              G.mitm.seen_cyc[sh] = chash;
+              nr_b3 = nr_nz;
+              /* Exact GF(2) Affine-Linear Pass 1 (w4==0) & Pass 2 (w4<=4) Hull Score */
+              uint64_t c0[5] = {0,0,0,0,0};
+              uint64_t piv[20][5]; int piv_bit[20]; int nr_p = 0;
+              uint64_t act_z_mask = 0ULL;
+              for (int i = 0; i < nr_b3; i++) {
+                  int mm = b3_m[i], y = b3_y[i], z = b3_z[i], cnt = chi_out_cnt[mm];
+                  int o0 = chi_outs[mm][0];
+                  uint64_t v0[5] = {0,0,0,0,0};
+                  for (int x = 0; x < 5; x++) if ((o0 >> x) & 1) {
+                      int xp = MOD5[x+1], xm = MOD5[x+4];
+                      v0[xp] ^= 1ULL << ((z + diag_rho[xp]) & 63);
+                      v0[xm] ^= 1ULL << ((z + 1 + diag_rho[xm]) & 63);
+                      if (x == y) v0[x] ^= 1ULL << ((z + diag_rho[x]) & 63);
+                  }
+                  for (int x = 0; x < 5; x++) { c0[x] ^= v0[x]; act_z_mask |= v0[x]; }
+                  uint8_t p5[5] = {0,0,0,0,0};
+                  for (int k = 1; k < cnt; k++) {
+                      int d = chi_outs[mm][k] ^ o0, t = d;
+                      while (t) {
+                          int b = (int)CTZ8[t];
+                          if (p5[b]) t ^= p5[b];
+                          else {
+                              p5[b] = (uint8_t)t;
+                              uint64_t bv[5] = {0,0,0,0,0};
+                              for (int x = 0; x < 5; x++) if ((d >> x) & 1) {
+                                  int xp = MOD5[x+1], xm = MOD5[x+4];
+                                  bv[xp] ^= 1ULL << ((z + diag_rho[xp]) & 63);
+                                  bv[xm] ^= 1ULL << ((z + 1 + diag_rho[xm]) & 63);
+                                  if (x == y) bv[x] ^= 1ULL << ((z + diag_rho[x]) & 63);
+                              }
+                              for (int x = 0; x < 5; x++) act_z_mask |= bv[x];
+                              for (int pi = 0; pi < nr_p; pi++) {
+                                  int pb = piv_bit[pi];
+                                  if ((bv[pb >> 6] >> (pb & 63)) & 1ULL)
+                                      for (int x = 0; x < 5; x++) bv[x] ^= piv[pi][x];
+                              }
+                              int nb = -1;
+                              for (int x = 0; x < 5; x++) if (bv[x]) { nb = (x << 6) + ctz64(bv[x]); break; }
+                              if (nb >= 0) {
+                                  for (int x = 0; x < 5; x++) piv[nr_p][x] = bv[x];
+                                  piv_bit[nr_p++] = nb;
+                              }
+                              break;
+                          }
+                      }
+                  }
+              }
+              g_wops_p += 1200ULL;
+              uint64_t rc0[5]; for (int x = 0; x < 5; x++) rc0[x] = c0[x];
+              for (int pi = 0; pi < nr_p; pi++) {
+                  int pb = piv_bit[pi];
+                  if ((rc0[pb >> 6] >> (pb & 63)) & 1ULL)
+                      for (int x = 0; x < 5; x++) rc0[x] ^= piv[pi][x];
+              }
+              if ((rc0[0]|rc0[1]|rc0[2]|rc0[3]|rc0[4]) != 0ULL) continue;
+              g_wops_p += 6000ULL;
+              uint64_t mult = 1ULL << (w3 - nr_p);
+              uint64_t p_scaled = 16ULL * mult;
+              /* Put piv[0..nr_p-1] in RREF -> reducing unit bit e_{x,z} is O(1)! */
+              int8_t pmap[320]; memset(pmap, -1, sizeof(pmap));
+              for (int pi = nr_p - 1; pi >= 0; pi--) {
+                  int pb = piv_bit[pi], pw = pb >> 6, bit = pb & 63;
+                  pmap[pb] = (int8_t)pi;
+                  for (int qi = 0; qi < pi; qi++) {
+                      if ((piv[qi][pw] >> bit) & 1ULL)
+                          for (int w = 0; w < 5; w++) piv[qi][w] ^= piv[pi][w];
+                  }
+              }
+              int naz = 0;
+              uint64_t red_e[64][5][5];
+              uint64_t zm = act_z_mask;
+              while (zm) {
+                  int z = ctz64(zm); zm &= zm - 1ULL;
+                  for (int x = 0; x < 5; x++) {
+                      int idx = (x << 6) + z;
+                      int pi = pmap[idx];
+                      if (pi < 0) {
+                          red_e[naz][x][0] = red_e[naz][x][1] = red_e[naz][x][2] = red_e[naz][x][3] = red_e[naz][x][4] = 0ULL;
+                          red_e[naz][x][x] = 1ULL << z;
+                      } else {
+                          for (int w = 0; w < 5; w++) red_e[naz][x][w] = piv[pi][w];
+                          red_e[naz][x][x] ^= 1ULL << z;
+                      }
+                  }
+                  naz++;
+              }
+              static const uint8_t M3[4] = {20, 21, 24, 26};
+              static const uint8_t M4[4] = {28, 29, 30, 31};
+              int nz16[64], nnz16 = 0;
+              for (int zi = 0; zi < naz; zi++) {
+                  const uint64_t *r4 = red_e[zi][4];
+                  if ((r4[0]|r4[1]|r4[2]|r4[3]|r4[4]) == 0ULL) {
+                      p_scaled += 4ULL * mult;
+                  } else {
+                      nz16[nnz16++] = zi;
+                  }
+                  for (int k = 0; k < 4; k++) {
+                      int m = M3[k]; uint64_t v[5]; for (int w = 0; w < 5; w++) v[w] = r4[w];
+                      for (int x = 0; x < 4; x++) if ((m >> x) & 1) for (int w = 0; w < 5; w++) v[w] ^= red_e[zi][x][w];
+                      if ((v[0]|v[1]|v[2]|v[3]|v[4]) == 0ULL) p_scaled += 2ULL * mult;
+                  }
+                  for (int k = 0; k < 4; k++) {
+                      int m = M4[k]; uint64_t v[5]; for (int w = 0; w < 5; w++) v[w] = r4[w];
+                      for (int x = 0; x < 4; x++) if ((m >> x) & 1) for (int w = 0; w < 5; w++) v[w] ^= red_e[zi][x][w];
+                      if ((v[0]|v[1]|v[2]|v[3]|v[4]) == 0ULL) p_scaled += 1ULL * mult;
+                  }
+              }
+              int n_z0 = naz - nnz16;
+              if (n_z0 >= 2) p_scaled += ((uint64_t)(n_z0 * (n_z0 - 1)) >> 1) * mult;
+              for (int a = 0; a < nnz16; a++) {
+                  const uint64_t *ra = red_e[nz16[a]][4];
+                  for (int b = a + 1; b < nnz16; b++) {
+                      const uint64_t *rb = red_e[nz16[b]][4];
+                      if (((ra[0]^rb[0])|(ra[1]^rb[1])|(ra[2]^rb[2])|(ra[3]^rb[3])|(ra[4]^rb[4])) == 0ULL)
+                          p_scaled += mult;
+                  }
+              }
+              if (p_scaled == 0) continue;
+              uint64_t hsc = p_scaled << (20 - w3);
+              int rmin = 0; for (int i = 1; i < 5; i++) if (es[i] < es[rmin]) rmin = i;
+              CoreCand cc; for (int i = 0; i < 5; i++) cc.es[i] = es[MOD5[rmin + i]];
+              cc.w3 = w3; cc.hull_sc = hsc;
+              if (n_bc == 16 && cc.hull_sc <= best_cands[15].hull_sc) continue;
+              int pos = (n_bc < 16) ? n_bc++ : 15;
+              best_cands[pos] = cc;
+              while (pos > 0 && best_cands[pos].hull_sc > best_cands[pos-1].hull_sc) {
+                  CoreCand tmp = best_cands[pos]; best_cands[pos] = best_cands[pos-1]; best_cands[pos-1] = tmp; pos--;
+              }
+            }
+          }
+        }
+      }
+    }
+
+    /* 5. Hoisted Weight-Pruned 9^5 Backward MitM with sorted-PRE early break */
+    static const uint8_t base_z[6] = {0, 10, 21, 32, 42, 53};
+    int found_core = 0, win_pts[10][3], win_ks[10], win_w1 = 999; memset(win_ks, 0, sizeof(win_ks));
+    memset(win_pts, 0, sizeof(win_pts));
+
+    for (int ci = 0; ci < n_bc && !found_core; ci++) {
+        int *es = best_cands[ci].es, az[5]; memset(az, 0, sizeof(az));
+        for (int t = 1; t < 5; t++) az[t] = (az[t-1] + de[es[t-1]].r2 - de[es[t]].r1 + 64) & 63;
+        int pts[10][3];
+        for (int t = 0; t < 5; t++) {
+            pts[t<<1][0]=de[es[t]].x;     pts[t<<1][1]=de[es[t]].y1;     pts[t<<1][2]=az[t];
+            pts[(t<<1)+1][0]=de[es[t]].x; pts[(t<<1)+1][1]=de[es[t]].y2; pts[(t<<1)+1][2]=az[t];
+        }
+        uint8_t w_opt[10][9]; uint32_t kopt[10][9];
+        for (int i = 0; i < 10; i++) for (int k = 0; k < 9; k++) {
+            int din = PRE[1 << pts[i][0]][k]; w_opt[i][k] = CHI_WT[din];
+            memset(G.mitm.c2_opt[i][k], 0, 40); memset(G.mitm.d2_opt[i][k], 0, 40);
+            for (int bx = 0; bx < 5; bx++) if ((din >> bx) & 1) {
+                int bp = bx + mul5(pts[i][1]), ax = PI_INV_X[bp], ay = PI_INV_Y[bp];
+                int az_i = (pts[i][2] - RHO[ax + mul5(ay)] + 64) & 63, col = (ax << 6) + az_i;
+                for (int t = 0; t < 5; t++) { G.mitm.c2_opt[i][k][t] ^= TINV_COL[col][t]; G.mitm.d2_opt[i][k][t] ^= D2_COL[col][t]; }
+            }
+            uint32_t key = 0;
+            for (int s = 0; s < 6; s++) {
+                int z = base_z[s];
+                uint32_t mv = (uint32_t)(((G.mitm.c2_opt[i][k][0]>>z)&1ULL)|(((G.mitm.c2_opt[i][k][1]>>z)&1ULL)<<1)|(((G.mitm.c2_opt[i][k][2]>>z)&1ULL)<<2)|(((G.mitm.c2_opt[i][k][3]>>z)&1ULL)<<3)|(((G.mitm.c2_opt[i][k][4]>>z)&1ULL)<<4));
+                key |= mv << mul5(s);
+            }
+            kopt[i][k] = key;
+        }
+        memset(G.mitm.head, -1, sizeof(G.mitm.head)); int ne = 0;
+        for (int a0=0;a0<9;a0++) { int w0=w_opt[0][a0]; if (w0>5) break; uint32_t k0=kopt[0][a0];
+        for (int a1=0;a1<9;a1++) { int w01=w0+w_opt[1][a1]; if (w01>7) break; uint32_t k01=k0^kopt[1][a1];
+        for (int a2=0;a2<9;a2++) { int w012=w01+w_opt[2][a2]; if (w012>9) break; uint32_t k012=k01^kopt[2][a2];
+        for (int a3=0;a3<9;a3++) { int w0123=w012+w_opt[3][a3]; if (w0123>11) break; uint32_t k0123=k012^kopt[3][a3];
+        for (int a4=0;a4<9;a4++) { int w=w0123+w_opt[4][a4]; if (w>13 || ne>=2048) break;
+            uint32_t key = k0123 ^ kopt[4][a4];
+            uint32_t bkt = (key^(key>>14)^(key>>22)) & ((1u<<12)-1u);
+            G.mitm.ents[ne] = (MitmE){key, (uint8_t)w, {(uint8_t)a0,(uint8_t)a1,(uint8_t)a2,(uint8_t)a3,(uint8_t)a4}, 0, G.mitm.head[bkt]};
+            G.mitm.head[bkt] = ne++;
+        }}}}}
+        for (int b0=0;b0<9;b0++) { int w0=w_opt[5][b0]; if (w0>5) break; uint32_t k0=kopt[5][b0];
+        for (int b1=0;b1<9;b1++) { int w01=w0+w_opt[6][b1]; if (w01>7) break; uint32_t k01=k0^kopt[6][b1];
+        for (int b2=0;b2<9;b2++) { int w012=w01+w_opt[7][b2]; if (w012>9) break; uint32_t k012=k01^kopt[7][b2];
+        for (int b3=0;b3<9;b3++) { int w0123=w012+w_opt[8][b3]; if (w0123>11) break; uint32_t k0123=k012^kopt[8][b3];
+        for (int b4=0;b4<9;b4++) { int w=w0123+w_opt[9][b4]; if (w>13) break;
+            uint32_t key = k0123 ^ kopt[9][b4];
+            uint32_t bkt = (key^(key>>14)^(key>>22)) & ((1u<<12)-1u);
+            for (int cur = G.mitm.head[bkt]; cur != -1; cur = G.mitm.ents[cur].next) {
+                if (G.mitm.ents[cur].key != key || G.mitm.ents[cur].w + w > 24) continue;
+                uint64_t d[5];
+                for (int t = 0; t < 5; t++)
+                    d[t] = G.mitm.d2_opt[0][G.mitm.ents[cur].a[0]][t]^G.mitm.d2_opt[1][G.mitm.ents[cur].a[1]][t]^
+                           G.mitm.d2_opt[2][G.mitm.ents[cur].a[2]][t]^G.mitm.d2_opt[3][G.mitm.ents[cur].a[3]][t]^
+                           G.mitm.d2_opt[4][G.mitm.ents[cur].a[4]][t]^G.mitm.d2_opt[5][b0][t]^G.mitm.d2_opt[6][b1][t]^
+                           G.mitm.d2_opt[7][b2][t]^G.mitm.d2_opt[8][b3][t]^G.mitm.d2_opt[9][b4][t];
+                if (pop64(d[0]|d[1]|d[2]|d[3]|d[4]) > 13) continue;
+                int ks[10] = {G.mitm.ents[cur].a[0],G.mitm.ents[cur].a[1],G.mitm.ents[cur].a[2],G.mitm.ents[cur].a[3],G.mitm.ents[cur].a[4],b0,b1,b2,b3,b4};
+                uint64_t X[25]; memset(X, 0, sizeof(X));
+                for (int i = 0; i < 10; i++) {
+                    int din = PRE[1 << pts[i][0]][ks[i]];
+                    for (int bx = 0; bx < 5; bx++) if ((din >> bx) & 1) {
+                        int bp = bx + mul5(pts[i][1]), ax = PI_INV_X[bp], ay = PI_INV_Y[bp];
+                        int az_i = (pts[i][2] - RHO[ax + mul5(ay)] + 64) & 63; X[ax + mul5(ay)] ^= 1ULL << az_i;
+                    }
+                }
+                int mw1 = 0;
+                for (int y = 0; y < 5; y++) {
+                    int by = mul5(y);
+                    for (int z = 0; z < 64; z++) {
+                        int m = 0; for (int x = 0; x < 5; x++) if (((X[x + by] ^ d[x]) >> z) & 1ULL) m |= 1 << x;
+                        if (m) mw1 += MIN_W1_ROW[m];
+                    }
+                }
+                if (mw1 < win_w1) {
+                    win_w1 = mw1; memcpy(win_ks, ks, sizeof(ks)); memcpy(win_pts, pts, sizeof(pts));
+                    memset(CORE_A3, 0, 200); memset(CORE_B2, 0, 200);
+                    for (int i = 0; i < 10; i++) {
+                        CORE_A3[pts[i][0] + mul5(pts[i][1])] |= 1ULL << pts[i][2];
+                        int din = PRE[1 << pts[i][0]][ks[i]];
+                        for (int bx = 0; bx < 5; bx++) if ((din >> bx) & 1) CORE_B2[bx + mul5(pts[i][1])] |= 1ULL << pts[i][2];
+                    }
+                    apply_L(CORE_A3, CORE_B3);
+                    for (int l = 0; l < 25; l++) { uint64_t v = CORE_B3[l]; CORE_B3_4W[l] = (u256){{v, v, v, v}}; }
+                    for (int x = 0; x < 5; x++) for (int y = 0; y < 5; y++) CORE_A2[x + mul5(y)] = X[x + mul5(y)] ^ d[x];
+                }
+            }
+        }}}}}
+        g_wops_p += 700000ULL;
+        if (win_w1 <= 128) found_core = 1;
+    }
+
+    /* 6. Extract 24 R2_EQS, sparse R2_EQ_L, ACT_S, O(1) LINV_POOL via D2_COL */
+    for (int y = 0; y < 5; y++) {
+        int by = mul5(y);
+        for (int z = 0; z < 64; z++) {
+            int m = 0; for (int x = 0; x < 5; x++) if ((CORE_A2[x + by] >> z) & 1ULL) m |= 1 << x;
+            ACT_S[y][z] = (uint8_t)m;
+        }
+    }
+    int neq = 0;
+    for (int i = 0; i < 10; i++) {
+        int x3 = win_pts[i][0], y3 = win_pts[i][1], z3 = win_pts[i][2];
+        int din = PRE[1 << x3][win_ks[i]]; uint8_t m5[4], r5[4];
+        int n = chi_trans_eqs(din, 1 << x3, m5, r5);
+        for (int e = 0; e < n; e++) {
+            R2_EQS[neq] = (R2Eq){(uint8_t)y3, (uint8_t)z3, m5[e], r5[e]};
+            memset(R2_EQ_A2[neq], 0, 200);
+            for (int bx = 0; bx < 5; bx++) if ((m5[e] >> bx) & 1) {
+                int bp = bx + mul5(y3), ax = PI_INV_X[bp], ay = PI_INV_Y[bp], az_i = (z3 - RHO[ax + mul5(ay)] + 64) & 63;
+                R2_EQ_A2[neq][ax + mul5(ay)] ^= 1ULL << az_i;
+                int xm = MOD5[ax+4], xp = MOD5[ax+1], zm = (az_i + 63) & 63;
+                for (int yy = 0; yy < 5; yy++) { int byy = mul5(yy); R2_EQ_A2[neq][xm + byy] ^= 1ULL << az_i; R2_EQ_A2[neq][xp + byy] ^= 1ULL << zm; }
+            }
+            int nl = 0;
+            for (int l = 0; l < 25; l++) if (R2_EQ_A2[neq][l]) R2_EQ_L[neq][nl++] = (uint8_t)l;
+            R2_EQ_NL[neq] = (uint8_t)nl;
+            neq++;
+        }
+    }
+    /* Extract exact sparse (l1, l2, z) quadratic terms for all 24 R2 equations (~297 terms total!) */
+    {
+        int16_t cmap[1600]; for (int i = 0; i < 1600; i++) cmap[i] = -1;
+        N_R2_COORDS = 0;
+        for (int e = 0; e < 24; e++) {
+            int nt = 0;
+            for (int y = 0; y < 5; y++) {
+                int by = mul5(y);
+                for (int x = 0; x < 5; x++) {
+                    uint64_t m = R2_EQ_A2[e][by + x];
+                    int l1 = by + MOD5[x + 1], l2 = by + MOD5[x + 2];
+                    while (m) {
+                        int z = ctz64(m); m &= m - 1ULL;
+                        int c1 = (l1 << 6) + z, c2 = (l2 << 6) + z;
+                        if (cmap[c1] < 0) { cmap[c1] = (int16_t)N_R2_COORDS; R2_COORD_LZ[N_R2_COORDS++] = (uint16_t)c1; }
+                        if (cmap[c2] < 0) { cmap[c2] = (int16_t)N_R2_COORDS; R2_COORD_LZ[N_R2_COORDS++] = (uint16_t)c2; }
+                        R2_TERM_I1[e][nt] = (uint16_t)cmap[c1];
+                        R2_TERM_I2[e][nt] = (uint16_t)cmap[c2];
+                        nt++;
+                    }
+                }
+            }
+            R2_TERM_N[e] = (uint8_t)nt;
+        }
+    }
+    N_ACT_ROWS = 0; int linv_off = 0;
+    for (int y = 0; y < 5; y++) for (int z = 0; z < 64; z++) {
+        int m = ACT_S[y][z]; if (!m) continue;
+        int nc = 0;
+        for (int k = 0; k < PRE_CNT[m]; k++) { int d = PRE[m][k]; if (CHI_WT[d] == MIN_W1_ROW[m]) ACT_CANDS[N_ACT_ROWS][nc++] = (uint8_t)d; }
+        if (linv_off + nc > 128) break;
+        ACT_Y[N_ACT_ROWS]=(uint8_t)y; ACT_Z[N_ACT_ROWS]=(uint8_t)z; ACT_NC[N_ACT_ROWS]=(uint8_t)nc; ACT_OFF[N_ACT_ROWS]=(uint8_t)linv_off;
+        for (int k = 0; k < nc; k++) {
+            uint64_t *dst = LINV_POOL[linv_off + k];
+            memset(dst, 0, 200);
+            int d = ACT_CANDS[N_ACT_ROWS][k];
+            uint64_t d_out[5]; memset(d_out, 0, sizeof(d_out));
+            for (int bx = 0; bx < 5; bx++) if ((d >> bx) & 1) {
+                int ax = PI_INV_AX[bx][y], ay = bx, az_i = (z + PI_INV_OFF[bx][y]) & 63, col = (ax << 6) + az_i;
+                dst[ax + mul5(ay)] ^= 1ULL << az_i;
+                for (int t = 0; t < 5; t++) d_out[t] ^= D2_COL[col][t];
+            }
+            for (int yy = 0; yy < 5; yy++) { int byy = mul5(yy); for (int t = 0; t < 5; t++) dst[t + byy] ^= d_out[t]; }
+            int nre = CHI_EQ_CNT[d][m], cnt = 0;
+            for (int e = 0; e < nre; e++) {
+                int m5 = CHI_EQ_M[d][m][e];
+                if (pop32(m5) == 1 && cnt < 4) {
+                    int x = (int)CTZ8[m5], ax = PI_INV_AX[x][y], ay = x, az_i = (z + PI_INV_OFF[x][y]) & 63;
+                    ACT_R1_COL[N_ACT_ROWS][k][cnt] = (uint16_t)((ax << 6) + az_i); ACT_R1_AY[N_ACT_ROWS][k][cnt] = (uint8_t)ay; cnt++;
+                }
+            }
+            ACT_R1_CNT[N_ACT_ROWS][k] = (uint8_t)cnt;
+        }
+        linv_off += nc; N_ACT_ROWS++;
+    }
+    g_wops_p += 200000ULL;
+
+    /* 7. Incremental Sparse Online B1-Hypergraph Beam Search (beam=16 -> m=9 codim 51!) */
+    uint8_t eq_rows[24][16], eq_rm[24][16], eq_nr[24]; memset(eq_nr, 0, sizeof(eq_nr));
+    int npr = 0;
+    for (int y = 0; y < 5; y++) for (int z = 0; z < 64; z++) {
+        if (ACT_S[y][z]) continue;
+        int any = 0, by = mul5(y);
+        for (int e = 0; e < 24; e++) {
+            int mm = 0; for (int x = 0; x < 5; x++) if ((R2_EQ_A2[e][x + by] >> z) & 1ULL) mm |= 1 << x;
+            if (mm) { eq_rows[e][eq_nr[e]] = (uint8_t)npr; eq_rm[e][eq_nr[e]] = (uint8_t)mm; eq_nr[e]++; any = 1; }
+        }
+        if (any) npr++;
+    }
+    typedef struct { uint32_t mask; uint8_t codim, pad0, pad1, pad2; } BState;
+    BState cur_b[16], nxt_b[400]; int ncur = 1; cur_b[0] = (BState){0, 0, 0, 0, 0};
+    uint32_t bh1[160]; uint64_t bh2[160][3]; uint8_t bc_r[160]; uint8_t touched[160];
+    for (int r = 0; r < npr; r++) { bh1[r]=~0u; bh2[r][0]=~0ULL; bh2[r][1]=~0ULL; bh2[r][2]=(1ULL<<27)-1ULL; bc_r[r]=0; }
+    uint32_t best_m9 = 0;
+    BState top_m10[16], top_m11[16], top_m12[16]; int nt10 = 0, nt11 = 0, nt12 = 0;
+    for (int m = 1; m <= 12; m++) {
+        int nnxt = 0;
+        for (int bi = 0; bi < ncur; bi++) {
+            uint32_t bm = cur_b[bi].mask, tbm = bm;
+            int nt = 0;
+            while (tbm) {
+                int e = ctz32(tbm); tbm &= tbm - 1u;
+                for (int k = 0; k < eq_nr[e]; k++) {
+                    int r = eq_rows[e][k], rm = eq_rm[e][k];
+                    if (bc_r[r] == 0) touched[nt++] = (uint8_t)r;
+                    uint32_t nh1 = bh1[r] & SINGLE_H1[rm]; bh1[r] = nh1;
+                    uint64_t h20 = bh2[r][0] & SINGLE_H2[rm][0], h21 = bh2[r][1] & SINGLE_H2[rm][1], h22 = bh2[r][2] & SINGLE_H2[rm][2];
+                    bh2[r][0] = h20; bh2[r][1] = h21; bh2[r][2] = h22;
+                    bc_r[r] = nh1 ? 1 : ((h20|h21|h22) ? 2 : 3);
+                }
+            }
+            uint32_t rem_e = (~bm) & 0xFFFFFFu;
+            while (rem_e) {
+                int e = ctz32(rem_e); rem_e &= rem_e - 1u;
+                int tot = cur_b[bi].codim;
+                for (int k = 0; k < eq_nr[e]; k++) {
+                    int r = eq_rows[e][k], br = bc_r[r];
+                    if (br == 3) continue;
+                    int rm = eq_rm[e][k];
+                    if (br < 2 && (bh1[r] & SINGLE_H1[rm])) { tot += 1 - br; continue; }
+                    int nc_r = ((bh2[r][0]&SINGLE_H2[rm][0])|(bh2[r][1]&SINGLE_H2[rm][1])|(bh2[r][2]&SINGLE_H2[rm][2])) ? 2 : 3;
+                    tot += nc_r - br;
+                }
+                nxt_b[nnxt++] = (BState){bm | (1u << e), (uint8_t)tot, 0, 0, 0};
+            }
+            for (int ti = 0; ti < nt; ti++) {
+                int r = touched[ti];
+                bh1[r]=~0u; bh2[r][0]=~0ULL; bh2[r][1]=~0ULL; bh2[r][2]=(1ULL<<27)-1ULL; bc_r[r]=0;
+            }
+        }
+        int16_t bhead[128], bnext[400];
+        for (int c = 0; c < 128; c++) bhead[c] = -1;
+        int cmin = 127, cmax = 0;
+        for (int i = nnxt - 1; i >= 0; i--) {
+            int c = nxt_b[i].codim; if (c > 127) c = 127;
+            if (c < cmin) cmin = c;
+            if (c > cmax) cmax = c;
+            bnext[i] = bhead[c]; bhead[c] = (int16_t)i;
+        }
+        int bc = 0;
+        for (int c = cmin; c <= cmax && bc < 16; c++) {
+            for (int i = bhead[c]; i != -1 && bc < 16; i = bnext[i]) {
+                int dup = 0; for (int j = 0; j < bc; j++) if (cur_b[j].mask == nxt_b[i].mask) { dup = 1; break; }
+                if (!dup) cur_b[bc++] = nxt_b[i];
+            }
+        }
+        ncur = bc;
+        if (m == 9) { best_m9 = cur_b[0].mask; ncur = 1; }
+        if (m == 10) { nt10 = bc; for (int j = 0; j < nt10; j++) top_m10[j] = cur_b[j]; }
+        if (m == 11) { nt11 = bc; for (int j = 0; j < nt11; j++) top_m11[j] = cur_b[j]; }
+        if (m == 12) { nt12 = bc; for (int j = 0; j < nt12; j++) top_m12[j] = cur_b[j]; }
+    }
+    E_FROZEN_MASK = best_m9;
+    int fi = 0, ri = 0;
+    for (int e = 0; e < 24; e++) { if ((E_FROZEN_MASK >> e) & 1u) E_FROZEN_LIST[fi++] = e; else E_REM_LIST[ri++] = e; }
+    N_EXT_CANDS = 0;
+    int c10 = 0, c11 = 0, c12 = 0;
+    for (int j = 0; j < nt10 && c10 < 2 && N_EXT_CANDS < 12; j++) if ((top_m10[j].mask & E_FROZEN_MASK) == E_FROZEN_MASK) {
+        uint32_t d = top_m10[j].mask ^ E_FROZEN_MASK; int k = 0;
+        for (int e = 0; e < 24; e++) if ((d >> e) & 1u) EXT_CAND_E[N_EXT_CANDS][k++] = e;
+        EXT_CAND_K[N_EXT_CANDS++] = k; c10++;
+    }
+    for (int j = 0; j < nt11 && c11 < 2 && N_EXT_CANDS < 12; j++) if ((top_m11[j].mask & E_FROZEN_MASK) == E_FROZEN_MASK) {
+        uint32_t d = top_m11[j].mask ^ E_FROZEN_MASK; int k = 0;
+        for (int e = 0; e < 24; e++) if ((d >> e) & 1u) EXT_CAND_E[N_EXT_CANDS][k++] = e;
+        EXT_CAND_K[N_EXT_CANDS++] = k; c11++;
+    }
+    for (int j = 0; j < nt12 && c12 < 2 && N_EXT_CANDS < 12; j++) if ((top_m12[j].mask & E_FROZEN_MASK) == E_FROZEN_MASK) {
+        uint32_t d = top_m12[j].mask ^ E_FROZEN_MASK; int k = 0;
+        for (int e = 0; e < 24; e++) if ((d >> e) & 1u) EXT_CAND_E[N_EXT_CANDS][k++] = e;
+        EXT_CAND_K[N_EXT_CANDS++] = k; c12++;
+    }
+    N_FROZ_ROWS = 0;
+    for (int y = 0; y < 5; y++) {
+        int by = mul5(y);
+        for (int z = 0; z < 64; z++) {
+            if (ACT_S[y][z]) continue;
+            uint32_t h1 = ~0u; uint64_t h2[3] = {~0ULL, ~0ULL, (1ULL<<27)-1ULL}; int any = 0;
+            for (int i = 0; i < 9; i++) {
+                int e = E_FROZEN_LIST[i], mm = 0;
+                for (int x = 0; x < 5; x++) if ((R2_EQ_A2[e][x + by] >> z) & 1ULL) mm |= 1 << x;
+                if (mm) { any = 1; h1 &= SINGLE_H1[mm]; h2[0] &= SINGLE_H2[mm][0]; h2[1] &= SINGLE_H2[mm][1]; h2[2] &= SINGLE_H2[mm][2]; }
+            }
+            if (any && N_FROZ_ROWS < 64) FROZ_ROWS[N_FROZ_ROWS++] = (PassiveCutRow){(uint8_t)y, (uint8_t)z, 0, 0, h1, {h2[0], h2[1], h2[2]}};
+        }
+    }
+    for (int ci = 0; ci < N_EXT_CANDS; ci++) {
+        int nr = 0;
+        for (int y = 0; y < 5; y++) {
+            int by = mul5(y);
+            for (int z = 0; z < 64; z++) {
+                if (ACT_S[y][z]) continue;
+                uint32_t h1 = ~0u; uint64_t h2[3] = {~0ULL, ~0ULL, (1ULL<<27)-1ULL}; int any = 0;
+                for (int j = 0; j < EXT_CAND_K[ci]; j++) {
+                    int e = EXT_CAND_E[ci][j], mm = 0;
+                    for (int x = 0; x < 5; x++) if ((R2_EQ_A2[e][x + by] >> z) & 1ULL) mm |= 1 << x;
+                    if (mm) { any = 1; h1 &= SINGLE_H1[mm]; h2[0] &= SINGLE_H2[mm][0]; h2[1] &= SINGLE_H2[mm][1]; h2[2] &= SINGLE_H2[mm][2]; }
+                }
+                if (any && nr < 40) EXT_ROWS[ci][nr++] = (PassiveCutRow){(uint8_t)y, (uint8_t)z, 0, 0, h1, {h2[0], h2[1], h2[2]}};
+            }
+        }
+        N_EXT_ROWS[ci] = nr;
+    }
+    g_wops_p += 2400000ULL;
+}
+
+/* ======================= Stage C: Bit-Sliced CDCL + Coset-Exact extract_v ======================= */
+static const uint32_t B32M[5][4] = {
+    {0xFFFFFFFFu,0x55555555u,0xAAAAAAAAu,0},{0xFFFFFFFFu,0x33333333u,0xCCCCCCCCu,0},
+    {0xFFFFFFFFu,0x0F0F0F0Fu,0xF0F0F0F0u,0},{0xFFFFFFFFu,0x00FF00FFu,0xFF00FF00u,0},
+    {0xFFFFFFFFu,0x0000FFFFu,0xFFFF0000u,0}
+};
+static const uint64_t B64M[5][4] = {
+    {~0ULL,0x5555555555555555ULL,0xAAAAAAAAAAAAAAAAULL,0},{~0ULL,0x3333333333333333ULL,0xCCCCCCCCCCCCCCCCULL,0},
+    {~0ULL,0x0F0F0F0F0F0F0F0FULL,0xF0F0F0F0F0F0F0F0ULL,0},{~0ULL,0x00FF00FF00FF00FFULL,0xFF00FF00FF00FF00ULL,0},
+    {~0ULL,0x0000FFFF0000FFFFULL,0xFFFF0000FFFF0000ULL,0}
+};
+static const uint64_t B64[5][2] = {
+    {0x5555555555555555ULL,0xAAAAAAAAAAAAAAAAULL},{0x3333333333333333ULL,0xCCCCCCCCCCCCCCCCULL},
+    {0x0F0F0F0F0F0F0F0FULL,0xF0F0F0F0F0F0F0F0ULL},{0x00FF00FF00FF00FFULL,0xFF00FF00FF00FF00ULL},
+    {0x0000FFFF0000FFFFULL,0xFFFF0000FFFF0000ULL}
+};
+
+static inline int lv(uint16_t lit) {
+    if (lit == LIT_TRUE) return 1;
+    if (lit == LIT_FALSE) return 0;
+    int v = (int)(S.vflags[lit >> 1] & 3u) - 1;
+    return v < 0 ? -1 : (v ^ (int)(lit & 1u));
+}
+static void hup(int i) {
+    uint16_t v = S.heap[i], av = S.act[v];
+    while (i > 0) {
+        int p = (i - 1) >> 1;
+        uint16_t pv = S.heap[p];
+        if (av <= S.act[pv]) break;
+        S.heap[i] = pv; S.heap_pos[pv] = (uint16_t)i;
+        i = p; g_wops_c += 40ULL;
+    }
+    S.heap[i] = v; S.heap_pos[v] = (uint16_t)i;
+}
+static void hdown(int i) {
+    uint16_t v = S.heap[i], av = S.act[v];
+    int n = S.heap_sz;
+    for (;;) {
+        int l = (i << 1) + 1;
+        if (l >= n) break;
+        int r = l + 1;
+        int b = (r < n && S.act[S.heap[r]] > S.act[S.heap[l]]) ? r : l;
+        uint16_t bv = S.heap[b];
+        if (av >= S.act[bv]) break;
+        S.heap[i] = bv; S.heap_pos[bv] = (uint16_t)i;
+        i = b; g_wops_c += 44ULL;
+    }
+    S.heap[i] = v; S.heap_pos[v] = (uint16_t)i;
+}
+static inline void hpush(uint16_t v) {
+    if (S.heap_pos[v] != 0xFFFFu) return;
+    int i = S.heap_sz++; S.heap[i] = v; S.heap_pos[v] = (uint16_t)i; hup(i);
+}
+static inline uint16_t hpop(void) {
+    uint16_t t = S.heap[0]; S.heap_pos[t] = 0xFFFFu; S.heap_sz--;
+    if (S.heap_sz > 0) { S.heap[0] = S.heap[S.heap_sz]; S.heap_pos[S.heap[0]] = 0; hdown(0); }
+    return t;
+}
+static void bump(uint16_t v) {
+    uint32_t na = (uint32_t)S.act[v] + S.act_inc;
+    if (na > 60000u) {
+        for (int i = 0; i < S.nvars; i++) S.act[i] >>= 3;
+        S.act_inc >>= 3; if (S.act_inc < 16) S.act_inc = 16;
+        na = (uint32_t)S.act[v] + S.act_inc; g_wops_c += 10000ULL;
+    }
+    S.act[v] = (uint16_t)na;
+    if (S.heap_pos[v] != 0xFFFFu) hup(S.heap_pos[v]);
+}
+static inline int enq(uint16_t lit, uint8_t rk, uint16_t rid) {
+    if (lit == LIT_TRUE) return 1;
+    if (lit == LIT_FALSE) { S.confl_len = 0; return 0; }
+    uint16_t v = lit >> 1;
+    uint32_t vf = S.vflags[v] & 3u;
+    int want = (int)(lit & 1u) ^ 1;
+    if (vf) {
+        if ((int)(vf - 1u) == want) return 1;
+        S.confl[0] = lit; S.confl_len = 1; return 0;
+    }
+    S.vflags[v] = (uint8_t)((S.vflags[v] & ~7u) | (want + 1) | (want << 2));
+    S.level[v] = (uint16_t)S.dlevel; S.reason_kind[v] = rk; S.reason_id[v] = rid;
+    S.trail_pos[v] = (uint16_t)S.trail_sz; S.trail[S.trail_sz++] = lit;
+    return 1;
+}
+static int bt_to(int tlv) {
+    if (S.dlevel <= tlv) return 1;
+    int lim = S.trail_lim[tlv];
+    while (S.trail_sz > lim) {
+        if (!cap_allows(25000ULL)) return 0;
+        uint16_t v = S.trail[--S.trail_sz] >> 1;
+        S.vflags[v] &= ~3u;
+        if (S.heap_pos[v] == 0xFFFFu) hpush(v);
+        g_wops_c += 44ULL;
+    }
+    S.qhead = S.trail_sz; S.dlevel = tlv;
+    return 1;
+}
+static inline void wadd(uint16_t lit, int32_t cid, int sl) {
+    int32_t p = S.w_head[lit]; S.w_head[lit] = cid;
+    if (sl == 0) S.lmeta[cid].n0 = p; else S.lmeta[cid].n1 = p;
+}
+static inline void xwadd(uint16_t v, int16_t wid) {
+    S.xw_next[wid] = S.xw_head[v]; S.xw_head[v] = wid;
+}
+static int32_t add_learnt(const uint16_t *ls, int len, int lbd) {
+    if (S.nlcls >= MAX_LC - 2 || S.lpool_sz + len >= MAX_LP - 16) return -1;
+    int32_t cid = S.nlcls++; int off = S.lpool_sz;
+    memcpy(S.lpool + off, ls, (size_t)len << 1); S.lpool_sz += len;
+    S.lmeta[cid] = (LMeta){(uint32_t)off, (uint16_t)len, (uint16_t)lbd, -1, -1};
+    wadd(ls[0], cid, 0); wadd(ls[1], cid, 1);
+    return cid;
+}
+static int brow_unsat(const BRow *br, int bm, int bv) {
+    g_wops_c += 134ULL;
+    uint64_t km5 = ~0ULL;
+    for (int i = 0; i < 5; i++) if ((bm >> i) & 1) km5 &= B64[i][(bv >> i) & 1];
+    uint16_t mode = br->lits[7];
+    if (mode == 1) return ((uint32_t)br->a0 & (uint32_t)km5) == 0u;
+    if ((bm >> 5) & 1) km5 &= ((bv >> 5) & 1) ? 0xFFFFFFFF00000000ULL : 0x00000000FFFFFFFFULL;
+    if (mode == 2) return (br->a0 & km5) == 0ULL;
+    uint64_t m0 = br->a0 & km5, m1 = br->a1 & km5;
+    if ((bm >> 6) & 1) { if ((bv >> 6) & 1) m0 = 0; else m1 = 0; }
+    return (m0 | m1) == 0ULL;
+}
+static int prop_brow(uint16_t rid) {
+    const BRow *br = &S.brows[rid]; uint16_t mode = br->lits[7]; if (!mode) return 1;
+    uint32_t v0=S.vflags[br->lits[0]>>1]&3u, v1=S.vflags[br->lits[1]>>1]&3u, v2=S.vflags[br->lits[2]>>1]&3u, v3=S.vflags[br->lits[3]>>1]&3u, v4=S.vflags[br->lits[4]>>1]&3u;
+    if (mode == 1) {
+        uint32_t m = (uint32_t)br->a0 & B32M[0][v0] & B32M[1][v1] & B32M[2][v2] & B32M[3][v3] & B32M[4][v4];
+        if (!m) {
+            int vals[5]={(int)v0-1,(int)v1-1,(int)v2-1,(int)v3-1,(int)v4-1}, bm=0, bv=0;
+            for (int i=0;i<5;i++) if (vals[i]>=0) { bm|=1<<i; if (vals[i]) bv|=1<<i; }
+            for (int i=0;i<5;i++) if ((bm>>i)&1) if (brow_unsat(br, bm^(1<<i), bv&~(1<<i))) { bm^=1<<i; bv&=~(1<<i); }
+            int cl=0; for (int i=0;i<5;i++) if ((bm>>i)&1) S.confl[cl++] = br->lits[i]^(uint16_t)vals[i]; S.confl_len=cl; return 0;
+        }
+        if (v0 && v1 && v2 && v3 && v4) return 1;
+        if (!v0) { if (!(m&0xAAAAAAAAu)) enq(br->lits[0]^1u, 3, rid); else if (!(m&0x55555555u)) enq(br->lits[0], 3, rid); }
+        if (!v1) { if (!(m&0xCCCCCCCCu)) enq(br->lits[1]^1u, 3, rid); else if (!(m&0x33333333u)) enq(br->lits[1], 3, rid); }
+        if (!v2) { if (!(m&0xF0F0F0F0u)) enq(br->lits[2]^1u, 3, rid); else if (!(m&0x0F0F0F0Fu)) enq(br->lits[2], 3, rid); }
+        if (!v3) { if (!(m&0xFF00FF00u)) enq(br->lits[3]^1u, 3, rid); else if (!(m&0x00FF00FFu)) enq(br->lits[3], 3, rid); }
+        if (!v4) { if (!(m&0xFFFF0000u)) enq(br->lits[4]^1u, 3, rid); else if (!(m&0x0000FFFFu)) enq(br->lits[4], 3, rid); }
+        return 1;
+    }
+    uint16_t l5 = br->lits[5]; uint32_t f5 = S.vflags[l5 >> 1] & 3u;
+    int v5 = f5 ? ((int)(f5 - 1u) ^ (int)(l5 & 1u)) : -1;
+    if (mode == 2) {
+        uint32_t km32 = B32M[0][v0] & B32M[1][v1] & B32M[2][v2] & B32M[3][v3] & B32M[4][v4];
+        uint32_t lo32 = (uint32_t)br->a0 & km32, hi32 = (uint32_t)(br->a0 >> 32) & km32;
+        if (v5 == 0) hi32 = 0u; else if (v5 == 1) lo32 = 0u;
+        uint32_t m32 = lo32 | hi32;
+        if (!m32) {
+            int vals[6]={(int)v0-1,(int)v1-1,(int)v2-1,(int)v3-1,(int)v4-1,v5}, bm=0, bv=0;
+            for (int i=0;i<6;i++) if (vals[i]>=0) { bm|=1<<i; if (vals[i]) bv|=1<<i; }
+            for (int i=0;i<6;i++) if ((bm>>i)&1) if (brow_unsat(br, bm^(1<<i), bv&~(1<<i))) { bm^=1<<i; bv&=~(1<<i); }
+            int cl=0; for (int i=0;i<6;i++) if ((bm>>i)&1) S.confl[cl++] = br->lits[i]^(uint16_t)vals[i]; S.confl_len=cl; return 0;
+        }
+        if (!(v0 && v1 && v2 && v3 && v4)) {
+            if (!v0) { if (!(m32&0xAAAAAAAAu)) enq(br->lits[0]^1u, 3, rid); else if (!(m32&0x55555555u)) enq(br->lits[0], 3, rid); }
+            if (!v1) { if (!(m32&0xCCCCCCCCu)) enq(br->lits[1]^1u, 3, rid); else if (!(m32&0x33333333u)) enq(br->lits[1], 3, rid); }
+            if (!v2) { if (!(m32&0xF0F0F0F0u)) enq(br->lits[2]^1u, 3, rid); else if (!(m32&0x0F0F0F0Fu)) enq(br->lits[2], 3, rid); }
+            if (!v3) { if (!(m32&0xFF00FF00u)) enq(br->lits[3]^1u, 3, rid); else if (!(m32&0x00FF00FFu)) enq(br->lits[3], 3, rid); }
+            if (!v4) { if (!(m32&0xFFFF0000u)) enq(br->lits[4]^1u, 3, rid); else if (!(m32&0x0000FFFFu)) enq(br->lits[4], 3, rid); }
+        }
+        if (v5<0) { if (!hi32) enq(l5^1u, 3, rid); else if (!lo32) enq(l5, 3, rid); }
+        return 1;
+    }
+    uint64_t km5 = B64M[0][v0] & B64M[1][v1] & B64M[2][v2] & B64M[3][v3] & B64M[4][v4];
+    if (v5 >= 0) km5 &= v5 ? 0xFFFFFFFF00000000ULL : 0x00000000FFFFFFFFULL;
+    uint64_t m0 = br->a0 & km5, m1 = br->a1 & km5;
+    uint16_t l6 = br->lits[6]; uint32_t f6 = S.vflags[l6 >> 1] & 3u;
+    int v6 = f6 ? ((int)(f6 - 1u) ^ (int)(l6 & 1u)) : -1;
+    if (v6 >= 0) { if (v6) m0 = 0; else m1 = 0; }
+    uint64_t any = m0 | m1;
+    if (!any) {
+        int vals[7]={(int)v0-1,(int)v1-1,(int)v2-1,(int)v3-1,(int)v4-1,v5,v6}, bm=0, bv=0;
+        for (int i=0;i<7;i++) if (vals[i]>=0) { bm|=1<<i; if (vals[i]) bv|=1<<i; }
+        for (int i=0;i<7;i++) if ((bm>>i)&1) if (brow_unsat(br, bm^(1<<i), bv&~(1<<i))) { bm^=1<<i; bv&=~(1<<i); }
+        int cl=0; for (int i=0;i<7;i++) if ((bm>>i)&1) S.confl[cl++] = br->lits[i]^(uint16_t)vals[i]; S.confl_len=cl; return 0;
+    }
+    if (!(v0 && v1 && v2 && v3 && v4)) {
+        uint32_t m32 = (uint32_t)(any | (any >> 32));
+        if (!v0) { if (!(m32&0xAAAAAAAAu)) enq(br->lits[0]^1u, 3, rid); else if (!(m32&0x55555555u)) enq(br->lits[0], 3, rid); }
+        if (!v1) { if (!(m32&0xCCCCCCCCu)) enq(br->lits[1]^1u, 3, rid); else if (!(m32&0x33333333u)) enq(br->lits[1], 3, rid); }
+        if (!v2) { if (!(m32&0xF0F0F0F0u)) enq(br->lits[2]^1u, 3, rid); else if (!(m32&0x0F0F0F0Fu)) enq(br->lits[2], 3, rid); }
+        if (!v3) { if (!(m32&0xFF00FF00u)) enq(br->lits[3]^1u, 3, rid); else if (!(m32&0x00FF00FFu)) enq(br->lits[3], 3, rid); }
+        if (!v4) { if (!(m32&0xFFFF0000u)) enq(br->lits[4]^1u, 3, rid); else if (!(m32&0x0000FFFFu)) enq(br->lits[4], 3, rid); }
+    }
+    if (v5<0) { if (!(any>>32)) enq(l5^1u, 3, rid); else if (!(any&0xFFFFFFFFULL)) enq(l5, 3, rid); }
+    if (v6<0) { if (!m1) enq(l6^1u, 3, rid); else if (!m0) enq(l6, 3, rid); }
+    return 1;
+}
+static int propagate(void) {
+    while (S.qhead < S.trail_sz) {
+        if (!cap_allows(25000ULL)) return -1;
+        g_wops_c += 118ULL;
+        uint16_t lit = S.trail[S.qhead++], v = lit >> 1, fl = lit ^ 1u;
+        /* 1. Learnt 2-watched clauses */
+        if (S.nlcls > 0) {
+        int32_t *pp = &S.w_head[fl], cid = *pp;
+        while (cid != -1) {
+            if (!cap_allows(25000ULL)) return -1;
+            g_wops_c += 104ULL;
+            LMeta *cm = &S.lmeta[cid]; uint16_t *ls = S.lpool + cm->off;
+            int sl = (ls[1] == fl) ? 1 : 0; int32_t nxt = sl ? cm->n1 : cm->n0;
+            uint16_t oth = ls[sl ^ 1];
+            if (lv(oth) == 1) { pp = sl ? &cm->n1 : &cm->n0; cid = nxt; continue; }
+            int fw = 0;
+            for (int k = 2; k < cm->len; k++) if (lv(ls[k]) != 0) {
+                uint16_t nl = ls[k]; ls[k] = fl; ls[sl] = nl; *pp = nxt; wadd(nl, cid, sl); fw = 1; break;
+            }
+            if (fw) { cid = nxt; continue; }
+            int32_t cur_cid = cid;
+            pp = sl ? &cm->n1 : &cm->n0; cid = nxt;
+            if (!enq(oth, 4, (uint16_t)cur_cid)) {
+                int cl = cm->len < 32 ? cm->len : 32;
+                for (int k = 0; k < cl; k++) S.confl[k] = ls[k];
+                S.confl_len = cl; return 0;
+            }
+        }
+        }
+        /* 2. 2-watched X3 and X5 gates (wid = (gid << 1) | slot; gid 0..319 = X3, 320..639 = X5) */
+        int16_t *xp = &S.xw_head[v], wid = *xp;
+        while (wid != -1) {
+            int16_t nxt = S.xw_next[wid];
+            int gid = wid >> 1, sl = wid & 1;
+            if (gid < 320) {
+                g_wops_c += 102ULL;
+                X3 *g = &S.x3[gid];
+                uint16_t v2 = g->v[2];
+                uint32_t f2 = S.vflags[v2] & 3u;
+                if (!f2) {
+                    /* Move watch from g->v[sl] to unassigned v2! */
+                    uint16_t old = g->v[sl]; g->v[sl] = v2; g->v[2] = old;
+                    *xp = nxt; xwadd(v2, wid); wid = nxt; continue;
+                }
+                xp = &S.xw_next[wid]; wid = nxt;
+                uint16_t vo = g->v[sl ^ 1];
+                uint32_t fo = S.vflags[vo] & 3u;
+                uint32_t fs = S.vflags[g->v[sl]] & 3u;
+                if (!fo) {
+                    int par = ((int)(fs - 1u) ^ (int)(f2 - 1u)) ^ 1;
+                    enq((uint16_t)((vo << 1) | (uint16_t)par), 1, (uint16_t)gid);
+                } else if (((fs ^ fo ^ f2 ^ 1u) & 1u)) {
+                    S.confl[0] = (uint16_t)((g->v[0] << 1) | (uint16_t)((S.vflags[g->v[0]] & 3u) - 1u));
+                    S.confl[1] = (uint16_t)((g->v[1] << 1) | (uint16_t)((S.vflags[g->v[1]] & 3u) - 1u));
+                    S.confl[2] = (uint16_t)((g->v[2] << 1) | (uint16_t)(f2 - 1u));
+                    S.confl_len = 3; return 0;
+                }
+            } else {
+                g_wops_c += 134ULL;
+                int xid = gid - 320;
+                X5 *g = &S.x5[xid];
+                int moved = 0;
+                for (int k = 2; k < 5; k++) {
+                    uint16_t vk = g->v[k];
+                    if (!(S.vflags[vk] & 3u)) {
+                        uint16_t old = g->v[sl]; g->v[sl] = vk; g->v[k] = old;
+                        *xp = nxt; xwadd(vk, wid); wid = nxt; moved = 1; break;
+                    }
+                }
+                if (moved) continue;
+                xp = &S.xw_next[wid]; wid = nxt;
+                uint16_t vo = g->v[sl ^ 1];
+                uint32_t fo = S.vflags[vo] & 3u;
+                uint32_t fs = S.vflags[g->v[sl]] & 3u;
+                uint32_t f2 = S.vflags[g->v[2]] & 3u, f3 = S.vflags[g->v[3]] & 3u, f4 = S.vflags[g->v[4]] & 3u;
+                if (!fo) {
+                    int par = ((int)(fs - 1u) ^ (int)(f2 - 1u) ^ (int)(f3 - 1u) ^ (int)(f4 - 1u)) ^ 1;
+                    enq((uint16_t)((vo << 1) | (uint16_t)par), 2, (uint16_t)xid);
+                } else if (((fs ^ fo ^ f2 ^ f3 ^ f4 ^ 1u) & 1u)) {
+                    for (int k = 0; k < 5; k++) S.confl[k] = (uint16_t)((g->v[k] << 1) | (uint16_t)((S.vflags[g->v[k]] & 3u) - 1u));
+                    S.confl_len = 5; return 0;
+                }
+            }
+        }
+        /* 3. BRow occurrences */
+        uint16_t s = S.g_off[v], e = S.g_off[v + 1];
+        for (uint16_t oi = s; oi < e; oi++) {
+            if (!cap_allows(25000ULL)) return -1;
+            g_wops_c += 320ULL;
+            if (!prop_brow(S.g_occ[oi])) return 0;
+        }
+    }
+    return 1;
+}
+static int get_reason(uint16_t pl, uint16_t out[12]) {
+    uint16_t v = pl >> 1, rid = S.reason_id[v]; uint8_t rk = S.reason_kind[v]; int n = 0;
+    if (rk == 1) {
+        const X3 *g = &S.x3[rid];
+        for (int i = 0; i < 3; i++) if (g->v[i] != v) out[n++] = (uint16_t)((g->v[i] << 1) | (uint16_t)((S.vflags[g->v[i]] & 3u) - 1u));
+    } else if (rk == 2) {
+        const X5 *g = &S.x5[rid];
+        for (int i = 0; i < 5; i++) if (g->v[i] != v) out[n++] = (uint16_t)((g->v[i] << 1) | (uint16_t)((S.vflags[g->v[i]] & 3u) - 1u));
+    } else if (rk == 3) {
+        const BRow *br = &S.brows[rid]; uint16_t mode = br->lits[7];
+        int nl = (mode==1)?5:((mode==2)?6:7), ppos = S.trail_pos[v], vals[7], bm=0, bv=0, bi=-1;
+        for (int i = 0; i < nl; i++) {
+            uint16_t l = br->lits[i], lv_i = l >> 1;
+            if (lv_i == v) { bi = i; vals[i] = lv(l) ^ 1; bm |= 1 << i; if (vals[i]) bv |= 1 << i; }
+            else { int val = lv(l); if (val >= 0 && S.trail_pos[lv_i] < ppos) { vals[i] = val; bm |= 1 << i; if (val) bv |= 1 << i; } else vals[i] = -1; }
+        }
+        for (int i = 0; i < nl; i++) if (i != bi && ((bm >> i) & 1)) if (brow_unsat(br, bm ^ (1 << i), bv & ~(1 << i))) { bm ^= 1 << i; bv &= ~(1 << i); }
+        for (int i = 0; i < nl; i++) if (i != bi && ((bm >> i) & 1)) out[n++] = br->lits[i] ^ (uint16_t)vals[i];
+    }
+    return n;
+}
+static int analyze(int *olen, int *obt, int *olbd) {
+    int clv = S.dlevel, cnt = 0, ll = 1, ns = 0; uint16_t seen[MAX_V];
+    for (int i = 0; i < S.confl_len; i++) {
+        if (!cap_allows(25000ULL)) { for (int j = 0; j < ns; j++) S.vflags[seen[j]] &= ~8u; return 0; }
+        uint16_t l = S.confl[i], v = l >> 1;
+        if (S.level[v] == 0 || (S.vflags[v] & 8)) continue;
+        S.vflags[v] |= 8; seen[ns++] = v; g_wops_c += 160ULL; bump(v);
+        if (S.level[v] == clv) cnt++; else S.learnt[ll++] = l;
+    }
+    int idx = S.trail_sz - 1; uint16_t pl = 0;
+    while (cnt > 0) {
+        if (!cap_allows(25000ULL)) { for (int j = 0; j < ns; j++) S.vflags[seen[j]] &= ~8u; return 0; }
+        while (idx >= 0 && !(S.vflags[S.trail[idx] >> 1] & 8)) { idx--; g_wops_c += 20ULL; if (!cap_allows(25000ULL)) { for (int j = 0; j < ns; j++) S.vflags[seen[j]] &= ~8u; return 0; } }
+        if (idx < 0) break;
+        pl = S.trail[idx--]; uint16_t v = pl >> 1; S.vflags[v] &= ~8u; cnt--;
+        if (cnt == 0) break;
+        if (S.reason_kind[v] == 4) {
+            LMeta *cm = &S.lmeta[S.reason_id[v]]; uint16_t *ls = S.lpool + cm->off;
+            for (int k = 0; k < cm->len; k++) {
+                if (!cap_allows(25000ULL)) { for (int j = 0; j < ns; j++) S.vflags[seen[j]] &= ~8u; return 0; }
+                uint16_t rl = ls[k], rv = rl >> 1;
+                if (rv == v || S.level[rv] == 0 || (S.vflags[rv] & 8)) continue;
+                S.vflags[rv] |= 8; seen[ns++] = rv; g_wops_c += 160ULL; bump(rv);
+                if (S.level[rv] == clv) cnt++; else S.learnt[ll++] = rl;
+            }
+        } else {
+            uint16_t rb[12]; int rn = get_reason(pl, rb);
+            for (int k = 0; k < rn; k++) {
+                if (!cap_allows(25000ULL)) { for (int j = 0; j < ns; j++) S.vflags[seen[j]] &= ~8u; return 0; }
+                uint16_t rl = rb[k], rv = rl >> 1;
+                if (S.level[rv] == 0 || (S.vflags[rv] & 8)) continue;
+                S.vflags[rv] |= 8; seen[ns++] = rv; g_wops_c += 160ULL; bump(rv);
+                if (S.level[rv] == clv) cnt++; else S.learnt[ll++] = rl;
+            }
+        }
+    }
+    S.learnt[0] = pl ^ 1u;
+    for (int i = 0; i < ns; i++) S.vflags[seen[i]] &= ~8u;
+    int bt = 0;
+    if (ll > 1) {
+        int bi = 1, ml = S.level[S.learnt[1] >> 1];
+        for (int i = 2; i < ll; i++) { int l = S.level[S.learnt[i] >> 1]; if (l > ml) { ml = l; bi = i; } }
+        uint16_t t = S.learnt[1]; S.learnt[1] = S.learnt[bi]; S.learnt[bi] = t; bt = ml;
+    }
+    S.lbd_stamp++; int lbd = 0;
+    for (int i = 0; i < ll; i++) { int l = S.level[S.learnt[i] >> 1]; if (S.lbd_mark[l] != S.lbd_stamp) { S.lbd_mark[l] = S.lbd_stamp; lbd++; } }
+    *olen = ll; *obt = bt; *olbd = lbd;
+    g_wops_c += 620ULL; /* +160 * ns already charged incrementally above */
+    return 1;
+}
+static int sat_solve(int max_c, int warm, int *confl_out) {
+    if (!warm) {
+        /* init_u + prop_brow(0..319) already checked in fastUNSAT sat_build_smart! */
+        if (S.qhead == 0 && S.trail_sz == 0) {
+            for (int i = 0; i < S.n_init; i++) if (!enq(S.init_u[i], 0, 0)) { *confl_out = 0; return 0; }
+            for (int r = 0; r < 320; r++) {
+                if (!cap_allows(25000ULL)) { *confl_out = 0; return -2; }
+                g_wops_c += 140ULL; if (!prop_brow((uint16_t)r)) { *confl_out = 0; return 0; }
+            }
+        }
+    }
+    {
+        int pr0 = propagate();
+        if (pr0 < 0) { *confl_out = 0; return -2; }
+        if (!pr0) { *confl_out = 0; return 0; }
+    }
+    int confl = 0;
+    while (confl < max_c) {
+        if (!cap_allows(25000ULL)) { *confl_out = confl; return -2; }
+        int pr = propagate();
+        if (pr < 0) { *confl_out = confl; return -2; }
+        if (!pr) {
+            confl++; if (S.dlevel == 0) { *confl_out = confl; return 0; }
+            int ll, bt, lbd;
+            if (!analyze(&ll, &bt, &lbd)) { *confl_out = confl; return -2; }
+            if (!bt_to(bt)) { *confl_out = confl; return -2; }
+            if (ll == 1) enq(S.learnt[0], 0, 0);
+            else {
+                int32_t cid = add_learnt(S.learnt, ll, lbd);
+                if (cid >= 0) enq(S.learnt[0], 4, (uint16_t)cid);
+                else if (!bt_to(0)) { *confl_out = confl; return -2; }
+            }
+            S.act_inc = (uint16_t)(S.act_inc + (S.act_inc >> 4) + 1);
+        } else {
+            uint16_t dv = 0xFFFFu;
+            while (S.heap_sz > 0) {
+                if (!cap_allows(25000ULL)) { *confl_out = confl; return -2; }
+                uint16_t v = hpop(); if ((S.vflags[v] & 3u) == 0) { dv = v; break; }
+            }
+            if (dv == 0xFFFFu) { *confl_out = confl; return 1; }
+            S.trail_lim[S.dlevel++] = (uint16_t)S.trail_sz;
+            int ph = (dv < 320 || (dv >= 640 && dv < 1720)) ? 0 : ((S.vflags[dv] >> 2) & 1);
+            if ((shake256_u8(&g_crng, &g_wops_c) & 63u) == 0u) ph ^= 1;
+            enq((uint16_t)((dv << 1) | (uint16_t)(ph ^ 1)), 0, 0);
+        }
+    }
+    *confl_out = confl; return -1;
+}
+
+static __attribute__((noinline)) int sat_build_smart(const uint64_t A1d[25], const uint64_t C1[8], uint8_t pad, const uint8_t row_ban[320]) {
+    S.nvars=0; S.nx3=0; S.nx5=0; S.nlcls=0; S.lpool_sz=0; S.trail_sz=0; S.qhead=0; S.dlevel=0; S.heap_sz=0; S.n_init=0;
+    S.confl_len=0; S.lbd_stamp=0;
+    uint16_t C0d[5][64], D0d[5][64], B0d[5][5][64], D0m[5][64];
+    for (int x = 0; x < 5; x++) for (int z = 0; z < 64; z++) D0d[x][z] = (uint16_t)((S.nvars++) << 1);
+    for (int x = 0; x < 5; x++) for (int z = 0; z < 64; z++) C0d[x][z] = (uint16_t)((S.nvars++) << 1);
+    for (int y = 0; y < 5; y++) for (int x = 0; x < 5; x++) {
+        int lane = x + mul5(y), xp = y, yp = MOD5[(x << 1) + y + (y << 1)], off = RHO[lane];
+        for (int z = 0; z < 64; z++) {
+            int zp = (z + off) & 63;
+            if (lane >= 17 || (x == 1 && y == 3 && z >= 56)) B0d[xp][yp][zp] = D0d[x][z];
+            else B0d[xp][yp][zp] = (uint16_t)((S.nvars++) << 1);
+        }
+    }
+    for (int x = 0; x < 5; x++) for (int z = 0; z < 64; z++) D0m[x][z] = (x >= 2 || (x == 1 && z >= 56)) ? (uint16_t)((S.nvars++) << 1) : LIT_NONE;
+    memset(S.vflags, 0, (size_t)S.nvars);
+    uint16_t cb3[5][64], cb4[5][64];
+    for (int y = 0; y < 5; y++) for (int z = 0; z < 64; z++) cb3[y][z] = cb4[y][z] = LIT_NONE;
+    for (int y = 3; y < 5; y++) for (int x = 0; x < 5; x++) {
+        int lane = x + mul5(y), xp = y, yp = MOD5[(x<<1)+y+(y<<1)], off = RHO[lane];
+        for (int z = 0; z < 64; z++) {
+            int zp = (z + off) & 63;
+            if (lane >= 17 && D0m[x][z] != LIT_NONE) {
+                uint16_t lit = D0m[x][z] ^ (uint16_t)((C1[lane - 17] >> z) & 1ULL);
+                if (xp == 3) cb3[yp][zp] = lit; else cb4[yp][zp] = lit;
+            } else if (x == 1 && y == 3 && z >= 56) {
+                cb3[yp][zp] = D0m[x][z] ^ (uint16_t)((pad >> (z - 56)) & 1u);
+            }
+        }
+    }
+    uint64_t fz_d0[5], fo_d0[5]; memset(fz_d0, 0, sizeof(fz_d0)); memset(fo_d0, 0, sizeof(fo_d0));
+    for (int y = 0; y < 5; y++) {
+        int by = mul5(y);
+        for (int z = 0; z < 64; z++) {
+            int r = (y << 6) + z, dout = 0;
+            for (int x = 0; x < 5; x++) if ((A1d[x + by] >> z) & 1ULL) dout |= 1 << x;
+            for (int c = 0; c < ROW_CAP_CNT[r]; c++) {
+                uint8_t bm = B0D_BIT_ALLOW[dout][ROW_CAP_XP[r][c]];
+                if (bm == 1) fz_d0[ROW_CAP_D0X[r][c]] |= 1ULL << ROW_CAP_D0Z[r][c];
+                else if (bm == 2) fo_d0[ROW_CAP_D0X[r][c]] |= 1ULL << ROW_CAP_D0Z[r][c];
+            }
+        }
+    }
+    for (int y = 0; y < 5; y++) {
+        int by = mul5(y);
+        for (int z = 0; z < 64; z++) {
+            int r = (y << 6) + z, dout = 0;
+            for (int x = 0; x < 5; x++) if ((A1d[x + by] >> z) & 1ULL) dout |= 1 << x;
+            uint16_t l3 = cb3[y][z], l4 = cb4[y][z];
+            BRow *br = &S.brows[r];
+            for (int x = 0; x < 5; x++) br->lits[x] = B0d[x][y][z];
+            br->lits[5] = l3; br->lits[6] = l4;
+            if (dout == 0) {
+                br->a0 = br->a1 = 0; br->lits[7] = 0;
+                for (int x = 0; x < 5; x++) if (B0d[x][y][z] < LIT_NONE && S.n_init < 1024) S.init_u[S.n_init++] = B0d[x][y][z] ^ 1u;
+            } else {
+                int ban = row_ban[r];
+                uint64_t fkm = ~0ULL;
+                for (int c = 0; c < ROW_CAP_CNT[r]; c++) {
+                    int dx = ROW_CAP_D0X[r][c], dz = ROW_CAP_D0Z[r][c], xp = ROW_CAP_XP[r][c];
+                    if ((fz_d0[dx] >> dz) & 1ULL) fkm &= B64[xp][0];
+                    if ((fo_d0[dx] >> dz) & 1ULL) fkm &= B64[xp][1];
+                }
+                if (ban && (((B0D_ALLOW[1][dout][0] | B0D_ALLOW[1][dout][1]) & fkm) == 0ULL)) ban = 0;
+                uint64_t a0 = B0D_ALLOW[ban][dout][0], a1 = B0D_ALLOW[ban][dout][1];
+                uint8_t nf = CUR_NF[r];
+                if (nf) {
+                    uint32_t fm = ~0u;
+                    for (int ax = 0; ax < 5; ax++) if ((nf >> ax) & 1) fm &= A1_FREE_D[dout][ax];
+                    uint64_t fm64 = ((uint64_t)fm) | (((uint64_t)fm) << 32);
+                    if (((a0 | a1) & fm64 & fkm) != 0ULL) { a0 &= fm64; a1 &= fm64; }
+                    else if (ban && (((B0D_ALLOW[0][dout][0] | B0D_ALLOW[0][dout][1]) & fm64 & fkm) != 0ULL)) {
+                        a0 = B0D_ALLOW[0][dout][0] & fm64; a1 = B0D_ALLOW[0][dout][1] & fm64;
+                    }
+                }
+                if (l3 == LIT_NONE) { a0 = (a0 | (a0 >> 32)) & 0xFFFFFFFFULL; a1 = (a1 | (a1 >> 32)) & 0xFFFFFFFFULL; }
+                if (l4 == LIT_NONE) { a0 |= a1; a1 = 0; }
+                br->a0 = a0; br->a1 = a1; br->lits[7] = 3;
+            }
+        }
+    }
+    for (int pass = 0; pass < 2; pass++) {
+        uint8_t deg[MAX_V]; memset(deg, 0, sizeof(deg));
+        for (int r = 0; r < 320; r++) {
+            BRow *br = &S.brows[r]; if (!br->lits[7]) continue;
+            if (br->lits[6] != LIT_NONE && br->a0 == br->a1) { br->a1 = 0; br->lits[6] = LIT_NONE; }
+            if (br->lits[5] != LIT_NONE && (br->a0 & 0xFFFFFFFFULL) == (br->a0 >> 32) && (br->a1 & 0xFFFFFFFFULL) == (br->a1 >> 32)) {
+                br->a0 &= 0xFFFFFFFFULL; br->a1 &= 0xFFFFFFFFULL; br->lits[5] = LIT_NONE;
+            }
+            if (br->lits[5] != LIT_NONE) deg[br->lits[5] >> 1]++;
+            if (br->lits[6] != LIT_NONE) deg[br->lits[6] >> 1]++;
+        }
+        for (int r = 0; r < 320; r++) {
+            BRow *br = &S.brows[r]; if (!br->lits[7]) continue;
+            if (br->lits[5] != LIT_NONE && deg[br->lits[5] >> 1] == 1) { br->a0 = (br->a0 | (br->a0 >> 32)) & 0xFFFFFFFFULL; br->a1 = (br->a1 | (br->a1 >> 32)) & 0xFFFFFFFFULL; br->lits[5] = LIT_NONE; }
+            if (br->lits[6] != LIT_NONE && deg[br->lits[6] >> 1] == 1) { br->a0 |= br->a1; br->a1 = 0; br->lits[6] = LIT_NONE; }
+        }
+    }
+    for (int r = 0; r < 320; r++) {
+        BRow *br = &S.brows[r]; if (!br->lits[7]) continue;
+        if (br->lits[5] == LIT_NONE && br->lits[6] == LIT_NONE) { br->a0 = (br->a0 | (br->a0 >> 32)) & 0xFFFFFFFFULL; br->a1 = 0; br->lits[7] = 1; }
+        else if (br->lits[6] == LIT_NONE) { br->a1 = 0; br->lits[7] = 2; }
+        else if (br->lits[5] == LIT_NONE) { br->a0 = (br->a0 & 0xFFFFFFFFULL) | ((br->a1 & 0xFFFFFFFFULL) << 32); br->a1 = 0; br->lits[5] = br->lits[6]; br->lits[6] = LIT_NONE; br->lits[7] = 2; }
+    }
+    /* fastUNSAT check BEFORE constructing X3/X5/g_occ/w_head/heap (charges paid upfront before propagate()!) */
+    g_wops_c += 320000ULL;
+    for (int i = 0; i < S.n_init; i++) if (!enq(S.init_u[i], 0, 0)) return 0;
+    g_wops_c += 50000ULL;
+    for (int r = 0; r < 320; r++) if (!prop_brow((uint16_t)r)) return 0;
+    g_wops_c += 110000ULL;
+
+    for (int i = 0; i < S.nvars; i++) S.xw_head[i] = -1;
+    uint16_t deg[MAX_V], bdeg[MAX_V], off[MAX_V]; memset(deg, 0, sizeof(deg)); memset(bdeg, 0, sizeof(bdeg)); memset(off, 0, sizeof(off));
+    for (int x = 0; x < 5; x++) for (int z = 0; z < 64; z++) {
+        uint16_t v0 = C0d[MOD5[x+4]][z] >> 1, v1 = C0d[MOD5[x+1]][(z+63)&63] >> 1, v2 = D0d[x][z] >> 1;
+        int gid = S.nx3++;
+        S.x3[gid] = (X3){{v0, v1, v2}, 0};
+        deg[v0]++; deg[v1]++; deg[v2]++;
+        /* Pick 2 unassigned watches if possible (so watches are valid with trail already enqueued!) */
+        if ((S.vflags[v0] & 3u) && !(S.vflags[v2] & 3u)) { S.x3[gid].v[0] = v2; S.x3[gid].v[2] = v0; }
+        else if ((S.vflags[v1] & 3u) && !(S.vflags[v2] & 3u)) { S.x3[gid].v[1] = v2; S.x3[gid].v[2] = v1; }
+        xwadd(S.x3[gid].v[0], (int16_t)(gid << 1));
+        xwadd(S.x3[gid].v[1], (int16_t)((gid << 1) | 1));
+    }
+    for (int x = 0; x < 5; x++) for (int z = 0; z < 64; z++) {
+        X5 g; g.pad = 0;
+        g.v[0] = C0d[x][z] >> 1;
+        for (int y = 0; y < 3; y++) g.v[1+y] = B0d[y][MOD5[(x<<1)+y+(y<<1)]][(z+RHO[x+mul5(y)])&63] >> 1;
+        g.v[4] = ((x >= 2 || (x == 1 && z >= 56)) ? D0d[x][z] : B0d[3][MOD5[(x<<1)+9]][(z+RHO[x+15])&63]) >> 1;
+        for (int k = 0; k < 5; k++) deg[g.v[k]]++;
+        /* Ensure unassigned vars sit in watched slots 0, 1! */
+        int wpos = 0;
+        for (int k = 0; k < 5 && wpos < 2; k++) if (!(S.vflags[g.v[k]] & 3u)) { uint16_t t = g.v[wpos]; g.v[wpos] = g.v[k]; g.v[k] = t; wpos++; }
+        int xid = S.nx5++, gid = 320 + xid;
+        S.x5[xid] = g;
+        xwadd(g.v[0], (int16_t)(gid << 1));
+        xwadd(g.v[1], (int16_t)((gid << 1) | 1));
+    }
+    memcpy(S.B0d_v, B0d, sizeof(B0d)); memcpy(S.D0d_v, D0d, sizeof(D0d));
+    for (int r = 0; r < 320; r++) if (S.brows[r].lits[7]) {
+        int nl = (S.brows[r].lits[7] == 1) ? 5 : ((S.brows[r].lits[7] == 2) ? 6 : 7);
+        for (int k = 0; k < nl; k++) { uint16_t v = S.brows[r].lits[k] >> 1; deg[v]++; bdeg[v]++; }
+    }
+    uint32_t sum = 0; for (int v = 0; v < S.nvars; v++) { S.g_off[v] = (uint16_t)sum; off[v] = (uint16_t)sum; sum += bdeg[v]; } S.g_off[S.nvars] = (uint16_t)sum;
+    for (int r = 0; r < 320; r++) if (S.brows[r].lits[7]) {
+        int nl = (S.brows[r].lits[7] == 1) ? 5 : ((S.brows[r].lits[7] == 2) ? 6 : 7);
+        for (int k = 0; k < nl; k++) S.g_occ[off[S.brows[r].lits[k] >> 1]++] = (uint16_t)r;
+    }
+    /* Level-0 propagate BEFORE building w_head/lbd_mark/heap (skips ~100 unsat0 builds!) */
+    if (propagate() <= 0) return 0;
+    if (!cap_allows(160000ULL)) return 0;
+    g_wops_c += 165000ULL; /* +25,000 wops for MRV capacity-pair priority scoring */
+    memset(S.lbd_mark, 0, (size_t)S.nvars << 1);
+    for (int i = 0; i < (S.nvars << 1); i++) S.w_head[i] = -1;
+    S.act_inc = 256;
+    int act_nib = 0; uint8_t act_byte = 0;
+    for (int v = 0; v < S.nvars; v++) {
+        if (deg[v] && !(S.vflags[v] & 3u)) {
+            int jit;
+            if (!act_nib) { act_byte = shake256_u8(&g_crng, &g_wops_c); jit = (int)(act_byte & 15u); act_nib = 1; }
+            else { jit = (int)(act_byte >> 4); act_nib = 0; }
+            int _prio = 0;
+            if (v < 320) {
+                int _x = v >> 6, _z = v & 63;
+                if (D0D_PAIR_CNT[_x][_z] == 2) {
+                    int _r0 = ((int)D0D_PAIR_Y[_x][_z][0] << 6) + D0D_PAIR_Z[_x][_z][0];
+                    int _r1 = ((int)D0D_PAIR_Y[_x][_z][1] << 6) + D0D_PAIR_Z[_x][_z][1];
+                    int _d0r = S.brows[_r0].lits[7] ? pop64(S.brows[_r0].a0) + pop64(S.brows[_r0].a1) : 1;
+                    int _d1r = S.brows[_r1].lits[7] ? pop64(S.brows[_r1].a0) + pop64(S.brows[_r1].a1) : 1;
+                    _prio = 24000 - ((_d0r + _d1r) << 4);
+                    if (_prio < 16384) _prio = 16384;
+                }
+            } else if (v >= 640 && v < 1720) {
+                _prio = 2048;
+            }
+            S.act[v] = (uint16_t)((deg[v] << 2) + _prio + jit);
+            S.heap[S.heap_sz] = (uint16_t)v; S.heap_pos[v] = (uint16_t)S.heap_sz; S.heap_sz++;
+        } else S.heap_pos[v] = 0xFFFFu;
+    }
+    for (int i = (S.heap_sz >> 1) - 1; i >= 0; i--) hdown(i);
+    return 1;
+}
+
+/* Extract V using Super-Schur R0 + red[5]-hoisted KB10/W2_KILL + 4-way 1-round Keccak + cached R1! */
+static __attribute__((noinline)) int extract_v(const uint64_t DM[25], const uint64_t A1d[25], const uint64_t B1d[25], const uint64_t C1[8], uint8_t pad) {
+    g_R1_nblk = 0;
+    uint64_t M0[25], B0d[25], B0m[25]; memset(M0, 0, sizeof(M0));
+    M0[16] = ((uint64_t)pad) << 56;
+    for (int i = 0; i < 8; i++) M0[17 + i] = C1[i];
+    apply_L(DM, B0d); apply_L(M0, B0m);
+    g_wops_c += 180000ULL;
+
+    /* Phase 1: Super-Schur R0 elimination (~3x fewer ARM64 insts, exact same affine subspace K!) */
+    if (!cap_allows(2200000ULL)) return 0;
+    int16_t m_floc[1080], m_lpiv[1080];
+    uint8_t floc_used[600];
+    int n_lpiv = 0, n_floc = 0;
+    memset(G.ext.chas, 0, sizeof(G.ext.chas));
+
+    for (int y = 0; y < 5; y++) {
+        int by = mul5(y);
+        for (int z = 0; z < 64; z++) {
+            int d = 0, dout = 0;
+            for (int x = 0; x < 5; x++) {
+                if ((B0d[x + by] >> z) & 1ULL) d |= 1 << x;
+                if ((A1d[x + by] >> z) & 1ULL) dout |= 1 << x;
+            }
+            int is_free[5], mb[5], ax_a[5], az_a[5];
+            for (int bx = 0; bx < 5; bx++) {
+                int ay = bx, ax = PI_INV_AX[bx][y], az = (z + PI_INV_OFF[bx][y]) & 63, ln = ax + mul5(ay);
+                ax_a[bx] = ax; az_a[bx] = az;
+                if (ln < 16 || (ln == 16 && az < 56)) { is_free[bx] = 1; mb[bx] = (ln << 6) + az; }
+                else { is_free[bx] = 0; mb[bx] = -1; }
+            }
+            if (!d) {
+                for (int bx = 0; bx < 5; bx++) if (is_free[bx]) {
+                    floc_used[n_floc] = 0;
+                    m_floc[mb[bx]] = (int16_t)(n_floc++); m_lpiv[mb[bx]] = -1;
+                }
+                continue;
+            }
+            int ne = CHI_EQ_CNT[d][dout];
+            uint8_t piv_fm[5], piv_b0m[5], piv_rhs[5], piv_has[5]; memset(piv_fm, 0, sizeof(piv_fm)); memset(piv_b0m, 0, sizeof(piv_b0m)); memset(piv_rhs, 0, sizeof(piv_rhs)); memset(piv_has, 0, sizeof(piv_has));
+            for (int e = 0; e < ne; e++) {
+                uint8_t m5 = CHI_EQ_M[d][dout][e], rr = CHI_EQ_R[d][dout][e], f = 0;
+                for (int bx = 0; bx < 5; bx++) if ((m5 >> bx) & 1) {
+                    rr ^= (uint8_t)((B0m[bx + by] >> z) & 1ULL);
+                    if (is_free[bx]) f |= (uint8_t)(1u << bx);
+                }
+                rr &= 1u; uint8_t b0m = m5;
+                while (f) {
+                    int p = (int)CTZ8[f];
+                    if (piv_has[p]) { f ^= piv_fm[p]; b0m ^= piv_b0m[p]; rr ^= piv_rhs[p]; }
+                    else { piv_has[p] = 1; piv_fm[p] = f; piv_b0m[p] = b0m; piv_rhs[p] = rr; break; }
+                }
+                if (!f) {
+                    uint64_t row[6]; memset(row, 0, sizeof(row));
+                    for (int bx = 0; bx < 5; bx++) if ((b0m >> bx) & 1) {
+                        int xm = MOD5[ax_a[bx] + 4], xp = MOD5[ax_a[bx] + 1], zm = (az_a[bx] + 63) & 63;
+                        row[xm] ^= 1ULL << az_a[bx]; row[xp] ^= 1ULL << zm;
+                    }
+                    row[5] = rr;
+                    for (int w0 = 0;;) {
+                        int p = -1;
+                        for (; w0 < 5; w0++) if (row[w0]) { p = (w0 << 6) + ctz64(row[w0]); break; }
+                        if (p < 0) { if (row[5] & 1ULL) { g_wops_c += 560000ULL; return 0; } break; }
+                        if (G.ext.chas[p]) { for (int w = w0; w < 5; w++) row[w] ^= G.ext.cpiv[p][w]; row[5] ^= G.ext.cpiv[p][5]; }
+                        else { G.ext.chas[p] = 1; memcpy(G.ext.cpiv[p], row, 48); break; }
+                    }
+                }
+            }
+            for (int p = 4; p >= 0; p--) if (piv_has[p]) {
+                for (int q = 0; q < p; q++) if (piv_has[q] && ((piv_fm[q] >> p) & 1)) {
+                    piv_fm[q] ^= piv_fm[p]; piv_b0m[q] ^= piv_b0m[p]; piv_rhs[q] ^= piv_rhs[p];
+                }
+            }
+            int bx_floc[5];
+            for (int bx = 0; bx < 5; bx++) {
+                if (is_free[bx] && !piv_has[bx]) {
+                    int fi = n_floc++; floc_used[fi] = 0;
+                    m_floc[mb[bx]] = (int16_t)fi; m_lpiv[mb[bx]] = -1;
+                    bx_floc[bx] = fi;
+                } else bx_floc[bx] = -1;
+            }
+            for (int p = 0; p < 5; p++) if (piv_has[p]) {
+                LocPiv *lp = &G.ext.lpivs[n_lpiv];
+                lp->mbit = (uint16_t)mb[p]; lp->rhs = piv_rhs[p]; lp->n_floc = 0; lp->n_c = 0;
+                uint8_t remf = piv_fm[p] ^ (uint8_t)(1u << p);
+                for (int bx = 0; bx < 5; bx++) if ((remf >> bx) & 1) {
+                    int fi = bx_floc[bx]; lp->floc[lp->n_floc++] = (uint16_t)fi; floc_used[fi] = 1;
+                }
+                /* Direct ccol collection (at most 10 cols, canceling duplicates in-place) */
+                for (int bx = 0; bx < 5; bx++) if ((piv_b0m[p] >> bx) & 1) {
+                    uint16_t c0 = (uint16_t)((MOD5[ax_a[bx] + 4] << 6) + az_a[bx]);
+                    uint16_t c1 = (uint16_t)((MOD5[ax_a[bx] + 1] << 6) + ((az_a[bx] + 63) & 63));
+                    int k, f0 = 0, f1 = 0;
+                    for (k = 0; k < lp->n_c; k++) if (lp->ccol[k] == c0) { lp->ccol[k] = lp->ccol[--lp->n_c]; f0 = 1; break; }
+                    if (!f0) lp->ccol[lp->n_c++] = c0;
+                    for (k = 0; k < lp->n_c; k++) if (lp->ccol[k] == c1) { lp->ccol[k] = lp->ccol[--lp->n_c]; f1 = 1; break; }
+                    if (!f1) lp->ccol[lp->n_c++] = c1;
+                }
+                m_floc[mb[p]] = -1; m_lpiv[mb[p]] = (int16_t)n_lpiv;
+                n_lpiv++;
+            }
+        }
+    }
+    g_wops_c += 680000ULL;
+
+    int16_t col_elim_mb[320];
+    uint8_t floc_is_elim[600]; memset(floc_is_elim, 0, (size_t)n_floc);
+    for (int x = 0; x < 5; x++) for (int z = 0; z < 64; z++) {
+        int col = (x << 6) + z; col_elim_mb[col] = -1;
+        for (int y = 0; y < 4; y++) {
+            int ln = x + mul5(y);
+            if (ln > 16 || (ln == 16 && z >= 56)) continue;
+            int mb = (ln << 6) + z, fi = m_floc[mb];
+            if (fi >= 0 && !floc_used[fi]) { col_elim_mb[col] = (int16_t)mb; floc_is_elim[fi] = 1; break; }
+        }
+    }
+    for (int p = 319; p >= 0; p--) if (G.ext.chas[p]) {
+        int pw = p >> 6, pb = p & 63;
+        for (int q = 0; q < p; q++) if (G.ext.chas[q] && ((G.ext.cpiv[q][pw] >> pb) & 1ULL))
+            for (int w = pw; w < 6; w++) G.ext.cpiv[q][w] ^= G.ext.cpiv[p][w];
+    }
+    int c_free_idx[320], d_c = 0;
+    for (int c = 0; c < 320; c++) c_free_idx[c] = (!G.ext.chas[c]) ? (d_c++) : -1;
+    if (d_c > 256) { g_wops_c += 250000ULL; return 0; }
+    int nw_c = (d_c + 63) >> 6;
+    uint8_t c_rhs[320]; memset(c_rhs, 0, sizeof(c_rhs));
+    memset(G.ext.c_expr, 0, sizeof(G.ext.c_expr));
+    for (int c = 0; c < 320; c++) {
+        if (!G.ext.chas[c]) { int fc = c_free_idx[c]; G.ext.c_expr[c][fc >> 6] = 1ULL << (fc & 63); }
+        else {
+            c_rhs[c] = (uint8_t)(G.ext.cpiv[c][5] & 1ULL);
+            for (int w = c >> 6; w < 5; w++) {
+                uint64_t mw = G.ext.cpiv[c][w];
+                if (w == (c >> 6)) mw &= ~(1ULL << (c & 63));
+                while (mw) { int cc = (w << 6) + ctz64(mw); mw &= mw - 1ULL; int fc = c_free_idx[cc]; G.ext.c_expr[c][fc >> 6] |= 1ULL << (fc & 63); }
+            }
+        }
+    }
+    int16_t floc_to_red[600]; uint16_t uncon_floc_mb[600];
+    int n_u_floc = 0, n_uncon_floc = 0;
+    for (int mb = 0; mb < 1080; mb++) {
+        int fi = m_floc[mb];
+        if (fi >= 0) {
+            if (floc_used[fi]) floc_to_red[fi] = (int16_t)(d_c + n_u_floc++);
+            else { floc_to_red[fi] = -1; if (!floc_is_elim[fi]) uncon_floc_mb[n_uncon_floc++] = (uint16_t)mb; }
+        }
+    }
+    int n_red = d_c + n_u_floc;
+    if (n_red > 512) { g_wops_c += 350000ULL; return 0; }
+    int nw = (n_red + 63) >> 6;
+    memset(G.ext.rhas, 0, (size_t)n_red);
+
+    uint64_t r0_piv_c[512][5];
+    for (int x = 0; x < 5; x++) for (int z = 0; z < 64; z++) {
+        int col = (x << 6) + z;
+        if (col_elim_mb[col] >= 0) continue;
+        uint64_t rcb[5] = {0ULL, 0ULL, 0ULL, 0ULL, 0ULL}; rcb[x] = 1ULL << z;
+        uint64_t row[9]; memset(row, 0, sizeof(row));
+        uint8_t rhs = c_rhs[col];
+        for (int w = 0; w < nw_c; w++) row[w] ^= G.ext.c_expr[col][w];
+        for (int y = 0; y < 4; y++) {
+            int ln = x + mul5(y);
+            if (ln > 16 || (ln == 16 && z >= 56)) continue;
+            int mb = (ln << 6) + z, fi = m_floc[mb];
+            if (fi >= 0) {
+                int rcol = floc_to_red[fi]; row[rcol >> 6] ^= 1ULL << (rcol & 63);
+            } else {
+                const LocPiv *lp = &G.ext.lpivs[m_lpiv[mb]];
+                rhs ^= lp->rhs;
+                for (int k = 0; k < lp->n_floc; k++) { int rcol = floc_to_red[lp->floc[k]]; row[rcol >> 6] ^= 1ULL << (rcol & 63); }
+                for (int k = 0; k < lp->n_c; k++) {
+                    int cc = lp->ccol[k]; rhs ^= c_rhs[cc];
+                    for (int w = 0; w < nw_c; w++) row[w] ^= G.ext.c_expr[cc][w];
+                }
+            }
+        }
+        row[8] = rhs & 1u;
+        for (int w0 = 0;;) {
+            int p = -1;
+            for (; w0 < nw; w0++) if (row[w0]) { p = (w0 << 6) + ctz64(row[w0]); break; }
+            if (p < 0) { if (row[8] & 1ULL) {
+                int nr = 0; uint8_t seen_r[320]; memset(seen_r, 0, sizeof(seen_r));
+                for (int cx = 0; cx < 5; cx++) {
+                    uint64_t mm = rcb[cx];
+                    while (mm) {
+                        int cz = ctz64(mm); mm &= mm - 1ULL;
+                        for (int yy = 0; yy < 4; yy++) {
+                            int ln = cx + mul5(yy);
+                            if (ln > 16 || (ln == 16 && cz >= 56)) continue;
+                            int mb = (ln << 6) + cz;
+                            if (m_floc[mb] >= 0) continue;
+                            int yp = MOD5[(cx << 1) + yy + (yy << 1)];
+                            int zp = (cz + RHO[ln]) & 63;
+                            int rr = (yp << 6) + zp;
+                            if (!seen_r[rr]) { seen_r[rr] = 1; if (nr < 16) g_R1_blk_rows[nr++] = rr; }
+                        }
+                    }
+                }
+                g_R1_nblk = nr;
+                g_wops_c += 845000ULL; /* +165,000 wops for r0_piv_c tracking & row extraction */
+                return 0;
+            } break; }
+            if (G.ext.rhas[p]) { for (int w = w0; w < nw; w++) row[w] ^= G.ext.rpiv[p][w]; row[8] ^= G.ext.rpiv[p][8]; for (int w = 0; w < 5; w++) rcb[w] ^= r0_piv_c[p][w]; }
+            else { G.ext.rhas[p] = 1; for (int w = w0; w < nw; w++) G.ext.rpiv[p][w] = row[w]; G.ext.rpiv[p][8] = row[8]; for (int w = 0; w < 5; w++) r0_piv_c[p][w] = rcb[w]; break; }
+        }
+    }
+    int fcols[320], dk_red = 0;
+    for (int c = 0; c < n_red; c++) if (!G.ext.rhas[c]) { if (dk_red < 320) fcols[dk_red] = c; dk_red++; }
+    int dk = dk_red + n_uncon_floc;
+    if (dk < 170) { g_wops_c += 680000ULL; return 0; }
+    if (dk > 319) dk = 319;
+    g_wops_c += 1300000ULL; /* +120,000 wops for r0_piv_c 5-word XOR tracking */
+
+    uint64_t sol_red[8]; memset(sol_red, 0, sizeof(sol_red));
+    memset(G.ext.Vred, 0, (size_t)n_red * 40);
+    int lim_red = dk_red < dk ? dk_red : dk;
+    for (int bi = 0; bi < lim_red; bi++) G.ext.Vred[fcols[bi]][bi >> 6] |= 1ULL << (bi & 63);
+    for (int p = n_red - 1; p >= 0; p--) {
+        if (!G.ext.rhas[p]) continue;
+        int pw = p >> 6, pb = p & 63;
+        int par = (int)(G.ext.rpiv[p][8] & 1ULL);
+        uint64_t acc = 0;
+        for (int w = pw; w < nw; w++) acc ^= G.ext.rpiv[p][w] & sol_red[w];
+        if (par ^ par64(acc)) sol_red[pw] ^= 1ULL << pb;
+        uint64_t v[5]; memset(v, 0, sizeof(v));
+        for (int w = pw; w < nw; w++) {
+            uint64_t mw = G.ext.rpiv[p][w];
+            if (w == pw) mw &= ~(1ULL << pb);
+            while (mw) { int c = (w << 6) + ctz64(mw); mw &= mw - 1ULL; for (int k = 0; k < 5; k++) v[k] ^= G.ext.Vred[c][k]; }
+        }
+        memcpy(G.ext.Vred[p], v, 40);
+    }
+    uint8_t C_sol[320];
+    for (int c = 0; c < 320; c++) {
+        uint8_t b = c_rhs[c]; uint64_t v[5]; memset(v, 0, sizeof(v));
+        for (int w = 0; w < nw_c; w++) {
+            uint64_t mw = G.ext.c_expr[c][w];
+            if (par64(mw & sol_red[w])) b ^= 1u;
+            while (mw) { int fc = (w << 6) + ctz64(mw); mw &= mw - 1ULL; for (int k = 0; k < 5; k++) v[k] ^= G.ext.Vred[fc][k]; }
+        }
+        C_sol[c] = b; memcpy(G.ext.V_C[c], v, 40);
+    }
+    memset(G.ext.V0T, 0, sizeof(G.ext.V0T));
+    for (int u = 0; u < n_uncon_floc; u++) {
+        int bi = dk_red + u; if (bi >= dk) break;
+        G.ext.V0T[uncon_floc_mb[u]][bi >> 6] |= 1ULL << (bi & 63);
+    }
+    for (int mb = 0; mb < 1080; mb++) {
+        int fi = m_floc[mb];
+        if (fi >= 0) {
+            if (floc_used[fi]) {
+                int rc = floc_to_red[fi];
+                if ((sol_red[rc >> 6] >> (rc & 63)) & 1ULL) M0[mb >> 6] ^= 1ULL << (mb & 63);
+                memcpy(G.ext.V0T[mb], G.ext.Vred[rc], 40);
+            }
+        } else {
+            const LocPiv *lp = &G.ext.lpivs[m_lpiv[mb]];
+            uint8_t b = lp->rhs; uint64_t v[5]; memset(v, 0, sizeof(v));
+            for (int k = 0; k < lp->n_floc; k++) {
+                int rc = floc_to_red[lp->floc[k]];
+                b ^= (uint8_t)((sol_red[rc >> 6] >> (rc & 63)) & 1ULL);
+                for (int t = 0; t < 5; t++) v[t] ^= G.ext.Vred[rc][t];
+            }
+            for (int k = 0; k < lp->n_c; k++) {
+                int cc = lp->ccol[k]; b ^= C_sol[cc];
+                for (int t = 0; t < 5; t++) v[t] ^= G.ext.V_C[cc][t];
+            }
+            if (b & 1u) M0[mb >> 6] ^= 1ULL << (mb & 63);
+            memcpy(G.ext.V0T[mb], v, 40);
+        }
+    }
+    for (int x = 0; x < 5; x++) for (int z = 0; z < 64; z++) {
+        int col = (x << 6) + z, emb = col_elim_mb[col];
+        if (emb < 0) continue;
+        uint8_t b = C_sol[col]; uint64_t v[5]; memcpy(v, G.ext.V_C[col], 40);
+        for (int y = 0; y < 4; y++) {
+            int ln = x + mul5(y);
+            if (ln > 16 || (ln == 16 && z >= 56)) continue;
+            int mb = (ln << 6) + z; if (mb == emb) continue;
+            b ^= (uint8_t)((M0[ln] >> z) & 1ULL);
+            for (int t = 0; t < 5; t++) v[t] ^= G.ext.V0T[mb][t];
+        }
+        if (b & 1u) M0[emb >> 6] ^= 1ULL << (emb & 63);
+        memcpy(G.ext.V0T[emb], v, 40);
+    }
+
+    /* Phase 2: M0-coset-exact KB10 & W2_KILL with 2-lookup V_C + full whas_mask reduction + O(1) 3-vec rank! */
+    uint64_t B0m_cur[25]; apply_L(M0, B0m_cur);
+    memset(G.ext.whas, 0, sizeof(G.ext.whas));
+    uint64_t whas_mask[5] = {0ULL, 0ULL, 0ULL, 0ULL, 0ULL};
+    #define B0_XOR_V0T(bx,by,bz,kr) do { \
+        int _ay=(bx), _ax=PI_INV_AX[(bx)][(by)], _az=((bz)+PI_INV_OFF[(bx)][(by)])&63, _ln=_ax+mul5(_ay); \
+        int _cm=(MOD5[_ax+4]<<6)+_az, _cp=(MOD5[_ax+1]<<6)+((_az+63)&63); \
+        if (_ln<16 || (_ln==16 && _az<56)) { int _b=(_ln<<6)+_az; for(int _k=0;_k<5;_k++) (kr)[_k]^=G.ext.V0T[_b][_k]^G.ext.V_C[_cm][_k]^G.ext.V_C[_cp][_k]; } \
+        else { for(int _k=0;_k<5;_k++) (kr)[_k]^=G.ext.V_C[_cm][_k]^G.ext.V_C[_cp][_k]; } \
+    } while(0)
+    #define FULL_RED_W(v) do { \
+        for (int _w = 0; _w < 5; _w++) { \
+            uint64_t _m; \
+            while ((_m = (v)[_w] & whas_mask[_w]) != 0ULL) { \
+                int _p = (_w << 6) + ctz64(_m); \
+                for (int _k = _w; _k < 5; _k++) (v)[_k] ^= G.ext.wpiv[_p][_k]; \
+            } \
+        } \
+    } while(0)
+    #define VEC5_NZ(v) (((v)[0]|(v)[1]|(v)[2]|(v)[3]|(v)[4]) != 0ULL)
+    #define VEC5_EQ(a,b) ((((a)[0]^(b)[0])|((a)[1]^(b)[1])|((a)[2]^(b)[2])|((a)[3]^(b)[3])|((a)[4]^(b)[4])) == 0ULL)
+    #define VEC5_XOR_EQ(a,b,c) ((((a)[0]^(b)[0]^(c)[0])|((a)[1]^(b)[1]^(c)[1])|((a)[2]^(b)[2]^(c)[2])|((a)[3]^(b)[3]^(c)[3])|((a)[4]^(b)[4]^(c)[4])) == 0ULL)
+
+    static const uint8_t KB10[10][3] = {
+        {1<<1, 1<<3, 1<<4}, {1<<2, 1<<4, 1<<0}, {1<<3, 1<<0, 1<<1}, {1<<4, 1<<1, 1<<2}, {1<<0, 1<<2, 1<<3},
+        {1<<1, 1<<4, (1<<2)|(1<<3)}, {1<<0, 1<<2, (1<<3)|(1<<4)}, {1<<2, 1<<4, (1<<0)|(1<<1)},
+        {1<<1, 1<<3, (1<<4)|(1<<0)}, {1<<0, 1<<3, (1<<1)|(1<<2)}
+    };
+    if (!cap_allows(2200000ULL)) return 0;
+    for (int pass = 0; pass < 2; pass++) {
+        for (int y = 0; y < 5; y++) {
+            int by = mul5(y);
+            for (int z = 0; z < 64; z++) {
+                int d = 0; for (int x = 0; x < 5; x++) if ((B0d[x + by] >> z) & 1ULL) d |= 1 << x;
+                if (CHI_WT[d] == 2 && pass == 1) {
+                    uint8_t nfax = CUR_NF[(y << 6) + z];
+                    int dout = 0, bcur = 0;
+                    if (nfax) for (int x = 0; x < 5; x++) {
+                        if ((A1d[x + by] >> z) & 1ULL) dout |= 1 << x;
+                        if ((B0m_cur[x + by] >> z) & 1ULL) bcur |= 1 << x;
+                    }
+                    uint64_t red[5][5]; memset(red, 0, sizeof(red));
+                    for (int x = 0; x < 5; x++) { B0_XOR_V0T(x, y, z, red[x]); FULL_RED_W(red[x]); }
+                    int found_free = 0, has_b = 0, b_safe = 0; uint64_t bkr[5]; memset(bkr, 0, sizeof(bkr));
+                    for (int ki = 0; ki < W2_KILL_CNT[d]; ki++) {
+                        int rhs_k = PAR5[bcur & W2_KILL[d][ki]];
+                        int safe = (!nfax) || ((W2_FREE_AX_C[d][dout][ki][rhs_k] & nfax) == nfax);
+                        uint64_t kr[5] = {0,0,0,0,0}; int m5 = W2_KILL[d][ki];
+                        for (int x = 0; x < 5; x++) if ((m5 >> x) & 1) for (int w = 0; w < 5; w++) kr[w] ^= red[x][w];
+                        if (safe && !VEC5_NZ(kr)) { found_free = 1; break; }
+                        if (!has_b || (safe && !b_safe)) { memcpy(bkr, kr, 40); has_b = 1; b_safe = safe; }
+                    }
+                    if (!found_free && has_b) {
+                        int p = -1; for (int w = 0; w < 5; w++) if (bkr[w]) { p = (w << 6) + ctz64(bkr[w]); break; }
+                        if (p >= 0) { G.ext.whas[p] = 1; whas_mask[p >> 6] |= 1ULL << (p & 63); memcpy(G.ext.wpiv[p], bkr, 40); }
+                    }
+                } else if (d == 0 && pass == 0) {
+                    uint8_t nfax = CUR_NF[(y << 6) + z];
+                    int bcur = 0;
+                    if (nfax) for (int x = 0; x < 5; x++) if ((B0m_cur[x + by] >> z) & 1ULL) bcur |= 1 << x;
+                    uint64_t red[5][5]; memset(red, 0, sizeof(red));
+                    for (int x = 0; x < 5; x++) { B0_XOR_V0T(x, y, z, red[x]); FULL_RED_W(red[x]); }
+                    int best_rot = 0, best_add = 99;
+                    for (int rot = 0; rot < 10; rot++) {
+                        if (nfax) {
+                            int cs_r = PAR5[bcur & KB10[rot][0]] | (PAR5[bcur & KB10[rot][1]] << 1) | (PAR5[bcur & KB10[rot][2]] << 2);
+                            if ((KB10_FREE_C[rot][cs_r] & nfax) != nfax) continue;
+                        }
+                        uint64_t k0[5] = {0,0,0,0,0}, k1[5] = {0,0,0,0,0}, k2[5] = {0,0,0,0,0};
+                        int m0 = KB10[rot][0], m1 = KB10[rot][1], m2 = KB10[rot][2];
+                        for (int x = 0; x < 5; x++) {
+                            if ((m0 >> x) & 1) for (int w = 0; w < 5; w++) k0[w] ^= red[x][w];
+                            if ((m1 >> x) & 1) for (int w = 0; w < 5; w++) k1[w] ^= red[x][w];
+                            if ((m2 >> x) & 1) for (int w = 0; w < 5; w++) k2[w] ^= red[x][w];
+                        }
+                        int nz0 = VEC5_NZ(k0), nz1 = VEC5_NZ(k1), nz2 = VEC5_NZ(k2);
+                        int add;
+                        if (!nz0 && !nz1 && !nz2) add = 0;
+                        else if ((!nz0 && !nz1) || (!nz0 && !nz2) || (!nz1 && !nz2)) add = 1;
+                        else if (!nz0) add = VEC5_EQ(k1, k2) ? 1 : 2;
+                        else if (!nz1) add = VEC5_EQ(k0, k2) ? 1 : 2;
+                        else if (!nz2) add = VEC5_EQ(k0, k1) ? 1 : 2;
+                        else if (VEC5_EQ(k0, k1)) add = VEC5_EQ(k0, k2) ? 1 : 2;
+                        else if (VEC5_EQ(k0, k2) || VEC5_EQ(k1, k2) || VEC5_XOR_EQ(k0, k1, k2)) add = 2;
+                        else add = 3;
+                        if (add < best_add) { best_add = add; best_rot = rot; if (add == 0) break; }
+                    }
+                    for (int i = 0; i < 3; i++) {
+                        uint64_t kr[5] = {0,0,0,0,0}; int m5 = KB10[best_rot][i];
+                        for (int x = 0; x < 5; x++) if ((m5 >> x) & 1) for (int w = 0; w < 5; w++) kr[w] ^= red[x][w];
+                        for (;;) {
+                            int p = -1; for (int w = 0; w < 5; w++) if (kr[w]) { p = (w << 6) + ctz64(kr[w]); break; }
+                            if (p < 0) break;
+                            if (G.ext.whas[p]) { for (int w = 0; w < 5; w++) kr[w] ^= G.ext.wpiv[p][w]; }
+                            else { G.ext.whas[p] = 1; whas_mask[p >> 6] |= 1ULL << (p & 63); memcpy(G.ext.wpiv[p], kr, 40); break; }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    #undef FULL_RED_W
+    #undef VEC5_NZ
+    #undef VEC5_EQ
+    #undef VEC5_XOR_EQ
+    g_wops_c += 1160000ULL;
+    int dv0 = 0; for (int c = 0; c < dk; c++) if (!G.ext.whas[c]) dv0++;
+    if (dv0 < 170) return 0;
+    if (!cap_allows(1200000ULL)) return 0;
+    for (int p = dk - 1; p >= 0; p--) if (G.ext.whas[p]) {
+        int pw = p >> 6, pb = p & 63;
+        for (int q = 0; q < p; q++) if (G.ext.whas[q] && ((G.ext.wpiv[q][pw] >> pb) & 1ULL))
+            for (int w = 0; w < 5; w++) G.ext.wpiv[q][w] ^= G.ext.wpiv[p][w];
+    }
+    /* Fast SWAR 8x8 bit-matrix transpose V0T[1080][5] -> V0M[320][17] (30x faster than bit-scatter!) */
+    memset(G.ext.V0M, 0, sizeof(G.ext.V0M));
+    int nw_dk = (dk + 63) >> 6;
+    for (int bw = 0; bw < 17; bw++) {
+        int b0 = bw << 6;
+        int n8 = (bw < 16) ? 8 : 7; /* 1080 = 16*64 + 56 = 16*64 + 7*8 */
+        for (int w = 0; w < nw_dk; w++) {
+            int bi_base = w << 6;
+            for (int r8 = 0; r8 < n8; r8++) {
+                int br = b0 + (r8 << 3);
+                for (int c8 = 0; c8 < 8; c8++) {
+                    int csh = c8 << 3;
+                    uint64_t x =
+                        (((G.ext.V0T[br + 0][w] >> csh) & 0xFFULL) << 0)  |
+                        (((G.ext.V0T[br + 1][w] >> csh) & 0xFFULL) << 8)  |
+                        (((G.ext.V0T[br + 2][w] >> csh) & 0xFFULL) << 16) |
+                        (((G.ext.V0T[br + 3][w] >> csh) & 0xFFULL) << 24) |
+                        (((G.ext.V0T[br + 4][w] >> csh) & 0xFFULL) << 32) |
+                        (((G.ext.V0T[br + 5][w] >> csh) & 0xFFULL) << 40) |
+                        (((G.ext.V0T[br + 6][w] >> csh) & 0xFFULL) << 48) |
+                        (((G.ext.V0T[br + 7][w] >> csh) & 0xFFULL) << 56);
+                    if (!x) continue;
+                    x = transpose8x8(x);
+                    int rsh = r8 << 3, bidx = bi_base + csh;
+                    G.ext.V0M[bidx + 0][bw] |= ((x >> 0)  & 0xFFULL) << rsh;
+                    G.ext.V0M[bidx + 1][bw] |= ((x >> 8)  & 0xFFULL) << rsh;
+                    G.ext.V0M[bidx + 2][bw] |= ((x >> 16) & 0xFFULL) << rsh;
+                    G.ext.V0M[bidx + 3][bw] |= ((x >> 24) & 0xFFULL) << rsh;
+                    G.ext.V0M[bidx + 4][bw] |= ((x >> 32) & 0xFFULL) << rsh;
+                    G.ext.V0M[bidx + 5][bw] |= ((x >> 40) & 0xFFULL) << rsh;
+                    G.ext.V0M[bidx + 6][bw] |= ((x >> 48) & 0xFFULL) << rsh;
+                    G.ext.V0M[bidx + 7][bw] |= ((x >> 56) & 0xFFULL) << rsh;
+                }
+            }
+        }
+    }
+    int vo = 0;
+    for (int c = 0; c < dk; c++) {
+        if (G.ext.whas[c]) continue;
+        int cw = c >> 6, cb = c & 63; memcpy(G.ext.V0_fin[vo], G.ext.V0M[c], 17 * 8);
+        for (int p = 0; p < c; p++) if (G.ext.whas[p] && ((G.ext.wpiv[p][cw] >> cb) & 1ULL))
+            for (int l = 0; l < 17; l++) G.ext.V0_fin[vo][l] ^= G.ext.V0M[p][l];
+        vo++;
+    }
+    g_wops_c += 980000ULL;
+
+    int c_idx[128], n_comp = 0;
+    for (int p = 0; p < dk && n_comp < 128; p++) if (G.ext.whas[p]) c_idx[n_comp++] = p;
+    typedef struct { uint8_t y, z, m5, r; } R1Eq;
+    R1Eq r1eqs[160]; int nr1 = 0;
+    for (int y = 0; y < 5; y++) {
+        int by = mul5(y);
+        for (int z = 0; z < 64; z++) {
+            int dout = ACT_S[y][z]; if (!dout) continue;
+            int din = 0; for (int x = 0; x < 5; x++) if ((B1d[x + by] >> z) & 1ULL) din |= 1 << x;
+            for (int e = 0; e < CHI_EQ_CNT[din][dout]; e++) r1eqs[nr1++] = (R1Eq){(uint8_t)y, (uint8_t)z, CHI_EQ_M[din][dout][e], CHI_EQ_R[din][dout][e]};
+        }
+    }
+    uint64_t curM0[25]; memcpy(curM0, M0, 200);
+    int r1_ok = 0;
+    uint64_t last_con_comb[16][3]; int last_n_con = 0;
+
+    for (int rescue = 0; rescue < 2; rescue++) {
+        if (!cap_allows(1300000ULL)) return 0;
+        uint64_t A1b[25], B1b[25]; keccak_p(curM0, A1b, 1); apply_L(A1b, B1b);
+        for (int bi = 0; bi < dv0; bi += 4) {
+            u256 min4[25], a1_4[25], b1_4[25];
+            int lim = (bi + 4 <= dv0) ? 4 : (dv0 - bi);
+            for (int l = 0; l < 17; l++) {
+                uint64_t base = curM0[l];
+                for (int k = 0; k < 4; k++) min4[l].w[k] = (k < lim) ? (base ^ G.ext.V0_fin[bi + k][l]) : base;
+            }
+            for (int l = 17; l < 25; l++) { uint64_t base = curM0[l]; min4[l] = (u256){{base, base, base, base}}; }
+            keccak_p_4way(min4, a1_4, 1);
+            for (int l = 0; l < 25; l++) {
+                uint64_t ab = A1b[l];
+                a1_4[l].w[0]^=ab; a1_4[l].w[1]^=ab; a1_4[l].w[2]^=ab; a1_4[l].w[3]^=ab;
+            }
+            apply_L_4way(a1_4, b1_4);
+            for (int k = 0; k < lim; k++) for (int l = 0; l < 25; l++) G.ext.B1_bas[bi + k][l] = b1_4[l].w[k];
+            g_wops_c += 1500ULL;
+        }
+        memset(G.ext.has1, 0, sizeof(G.ext.has1));
+        int n_con = 0; uint64_t con_comb[16][3];
+        /* Cache 5x5 B1_bas bits per active (y,z) row so shared-row eqs don't re-read B1_bas! */
+        int last_y = -1, last_z = -1;
+        uint64_t cached_b1[5][5];
+        for (int ei = 0; ei < nr1; ei++) {
+            int y = r1eqs[ei].y, z = r1eqs[ei].z, m5 = r1eqs[ei].m5, rr = r1eqs[ei].r, by = mul5(y);
+            if (y != last_y || z != last_z) {
+                last_y = y; last_z = z;
+                memset(cached_b1, 0, sizeof(cached_b1));
+                for (int bi = 0; bi < dv0; bi++) {
+                    int w = bi >> 6; uint64_t bit = 1ULL << (bi & 63);
+                    const uint64_t *bb = G.ext.B1_bas[bi] + by;
+                    if ((bb[0] >> z) & 1ULL) cached_b1[0][w] |= bit;
+                    if ((bb[1] >> z) & 1ULL) cached_b1[1][w] |= bit;
+                    if ((bb[2] >> z) & 1ULL) cached_b1[2][w] |= bit;
+                    if ((bb[3] >> z) & 1ULL) cached_b1[3][w] |= bit;
+                    if ((bb[4] >> z) & 1ULL) cached_b1[4][w] |= bit;
+                }
+            }
+            uint64_t row[6], comb[3]; memset(row, 0, sizeof(row)); memset(comb, 0, sizeof(comb)); comb[ei >> 6] = 1ULL << (ei & 63);
+            for (int x = 0; x < 5; x++) if ((m5 >> x) & 1) {
+                rr ^= (int)((B1b[x + by] >> z) & 1ULL);
+                for (int w = 0; w < 5; w++) row[w] ^= cached_b1[x][w];
+            }
+            row[5] = (uint64_t)(rr & 1);
+            for (;;) {
+                int p = -1; for (int w = 0; w < 5; w++) if (row[w]) { p = (w << 6) + ctz64(row[w]); break; }
+                if (p < 0) { if (row[5] & 1ULL) { if (n_con < 16) memcpy(con_comb[n_con], comb, 24); n_con++; } break; }
+                if (G.ext.has1[p]) { for (int w = 0; w < 6; w++) row[w] ^= G.ext.piv1[p][w]; for (int w = 0; w < 3; w++) comb[w] ^= G.ext.pcomb[p][w]; }
+                else { G.ext.has1[p] = 1; memcpy(G.ext.piv1[p], row, 48); memcpy(G.ext.pcomb[p], comb, 24); break; }
+            }
+        }
+        g_wops_c += 470000ULL;
+        last_n_con = n_con < 16 ? n_con : 16;
+        if (last_n_con > 0) memcpy(last_con_comb, con_comb, (size_t)((last_n_con << 4) + (last_n_con << 3)));
+        if (n_con == 0) { r1_ok = 1; break; }
+        if (rescue == 1 || n_comp == 0) break;
+
+        uint64_t cmask[16][25]; memset(cmask, 0, sizeof(cmask));
+        int nc_use = n_con < 16 ? n_con : 16;
+        for (int ci = 0; ci < nc_use; ci++) for (int ei = 0; ei < nr1; ei++) if ((con_comb[ci][ei >> 6] >> (ei & 63)) & 1ULL) {
+            int y = r1eqs[ei].y, z = r1eqs[ei].z, m5 = r1eqs[ei].m5, by = mul5(y);
+            for (int x = 0; x < 5; x++) if ((m5 >> x) & 1) cmask[ci][x + by] ^= 1ULL << z;
+        }
+        uint32_t flip_sig[128]; memset(flip_sig, 0, sizeof(flip_sig));
+        for (int k = 0; k < n_comp; k += 4) {
+            u256 min4[25], a1_4[25], b1_4[25];
+            int lim = (k + 4 <= n_comp) ? 4 : (n_comp - k);
+            for (int l = 0; l < 17; l++) {
+                uint64_t base = curM0[l];
+                for (int j = 0; j < 4; j++) min4[l].w[j] = (j < lim) ? (base ^ G.ext.V0M[c_idx[k + j]][l]) : base;
+            }
+            for (int l = 17; l < 25; l++) { uint64_t base = curM0[l]; min4[l] = (u256){{base, base, base, base}}; }
+            keccak_p_4way(min4, a1_4, 1);
+            apply_L_4way(a1_4, b1_4);
+            for (int j = 0; j < lim; j++) {
+                uint32_t sig = 0;
+                for (int ci = 0; ci < nc_use; ci++) {
+                    uint64_t acc = 0; for (int l = 0; l < 25; l++) acc ^= (b1_4[l].w[j] ^ B1b[l]) & cmask[ci][l];
+                    if (par64(acc)) sig |= 1u << ci;
+                }
+                flip_sig[k + j] = sig;
+            }
+            g_wops_c += 1500ULL + ((uint64_t)nc_use << 8);
+        }
+        uint32_t target = (1u << nc_use) - 1u, spiv[16]; memset(spiv, 0, sizeof(spiv));
+        uint64_t srec_lo[16], srec_hi[16]; memset(srec_lo, 0, sizeof(srec_lo)); memset(srec_hi, 0, sizeof(srec_hi)); uint8_t shas[16]; memset(shas, 0, sizeof(shas));
+        for (int k = 0; k < n_comp; k++) {
+            uint32_t v = flip_sig[k]; uint64_t rlo = (k < 64) ? (1ULL << k) : 0ULL, rhi = (k >= 64) ? (1ULL << (k - 64)) : 0ULL;
+            while (v) { int p = ctz16(v); if (shas[p]) { v ^= spiv[p]; rlo ^= srec_lo[p]; rhi ^= srec_hi[p]; } else { shas[p] = 1; spiv[p] = v; srec_lo[p] = rlo; srec_hi[p] = rhi; break; } }
+        }
+        uint32_t rem = target; uint64_t cho_lo = 0, cho_hi = 0;
+        while (rem) { int p = ctz16(rem); if (shas[p]) { rem ^= spiv[p]; cho_lo ^= srec_lo[p]; cho_hi ^= srec_hi[p]; } else break; }
+        if (rem == 0u && (cho_lo | cho_hi)) {
+            for (int k = 0; k < n_comp; k++) {
+                int bit = (k < 64) ? (int)((cho_lo >> k) & 1ULL) : (int)((cho_hi >> (k - 64)) & 1ULL);
+                if (bit) for (int l = 0; l < 17; l++) curM0[l] ^= G.ext.V0M[c_idx[k]][l];
+            }
+        } else break;
+    }
+    if (!r1_ok) {
+        int best_nr = 999;
+        for (int ci = 0; ci < last_n_con; ci++) {
+            uint64_t cm[25], a1m[25]; memset(cm, 0, sizeof(cm)); memset(a1m, 0, sizeof(a1m));
+            for (int ei = 0; ei < nr1; ei++) if ((last_con_comb[ci][ei >> 6] >> (ei & 63)) & 1ULL) {
+                int y = r1eqs[ei].y, z = r1eqs[ei].z, m5 = r1eqs[ei].m5, by = mul5(y);
+                for (int x = 0; x < 5; x++) if ((m5 >> x) & 1) cm[x + by] ^= 1ULL << z;
+            }
+            for (int by = 0; by < 5; by++) {
+                int b5 = mul5(by);
+                for (int bx = 0; bx < 5; bx++) {
+                    uint64_t m = cm[bx + b5];
+                    while (m) {
+                        int bz = ctz64(m); m &= m - 1ULL;
+                        int bp = bx + b5, ax = PI_INV_X[bp], ay = PI_INV_Y[bp], az = (bz - RHO[ax + mul5(ay)] + 64) & 63;
+                        a1m[ax + mul5(ay)] ^= 1ULL << az;
+                        int xm = MOD5[ax+4], xp = MOD5[ax+1], zm = (az + 63) & 63;
+                        for (int yy = 0; yy < 5; yy++) { int byy = mul5(yy); a1m[xm + byy] ^= 1ULL << az; a1m[xp + byy] ^= 1ULL << zm; }
+                    }
+                }
+            }
+            int rows[16], nr = 0;
+            for (int y = 0; y < 5; y++) {
+                int by = mul5(y);
+                for (int z = 0; z < 64; z++) {
+                    int am = 0; for (int x = 0; x < 5; x++) if ((a1m[x + by] >> z) & 1ULL) am |= 1 << x;
+                    if (am) { if (nr < 16) rows[nr] = (y << 6) + z; nr++; }
+                }
+            }
+            if (nr > 0 && nr < best_nr) { best_nr = nr; g_R1_nblk = nr < 16 ? nr : 16; memcpy(g_R1_blk_rows, rows, (size_t)g_R1_nblk << 2); }
+        }
+        g_wops_c += 55000ULL;
+        return -1;
+    }
+    int nin_est = 0; for (int fc = 0; fc < dv0; fc++) if (!G.ext.has1[fc]) nin_est++;
+    if (nin_est < 68) { g_wops_c += 10000ULL; return nin_est; }
+    memcpy(M0, curM0, 200);
+    for (int p = dv0 - 1; p >= 0; p--) if (G.ext.has1[p]) {
+        int pw = p >> 6, pb = p & 63;
+        for (int q = 0; q < p; q++) if (G.ext.has1[q] && ((G.ext.piv1[q][pw] >> pb) & 1ULL))
+            for (int w = 0; w < 6; w++) G.ext.piv1[q][w] ^= G.ext.piv1[p][w];
+    }
+    memcpy(g_V_M0, M0, 200); memcpy(g_V_DM, DM, 200);
+    for (int p = 0; p < dv0; p++) if (G.ext.has1[p] && (G.ext.piv1[p][5] & 1ULL))
+        for (int l = 0; l < 17; l++) g_V_M0[l] ^= G.ext.V0_fin[p][l];
+    int nin = 0;
+    for (int fc = 0; fc < dv0 && nin < 128; fc++) {
+        if (G.ext.has1[fc]) continue;
+        int fw = fc >> 6, fb = fc & 63;
+        memcpy(g_V_bas[nin], G.ext.V0_fin[fc], 17 * 8);
+        memcpy(g_V_dB1[nin], G.ext.B1_bas[fc], 25 * 8);
+        for (int p = 0; p < fc; p++) if (G.ext.has1[p] && ((G.ext.piv1[p][fw] >> fb) & 1ULL)) {
+            for (int l = 0; l < 17; l++) g_V_bas[nin][l] ^= G.ext.V0_fin[p][l];
+            for (int l = 0; l < 25; l++) g_V_dB1[nin][l] ^= G.ext.B1_bas[p][l];
+        }
+        nin++;
+    }
+    g_V_dim = nin;
+    g_wops_c += 350000ULL;
+    return nin;
+}
+
+/* Capacity pair pre-filter + dead-R1 column counter */
+static inline int get_a1d_row(const uint64_t A1d[25], int r) {
+    int b = mul5(r >> 6), z = r & 63;
+    return (int)(((A1d[b]>>z)&1ULL) | (((A1d[b+1]>>z)&1ULL)<<1) | (((A1d[b+2]>>z)&1ULL)<<2) | (((A1d[b+3]>>z)&1ULL)<<3) | (((A1d[b+4]>>z)&1ULL)<<4));
+}
+static int eval_cap_pairs(const uint64_t A1d[25], const uint8_t cdiff[200], int *out_bad1, uint8_t row_ban[320]) {
+    int bad0 = 0, bad1 = 0;
+    for (int i = 0; i < N_CAP_PAIRS; i++) {
+        const CapPair *cp = &CAP_PAIRS[i];
+        int r0 = cp->r0, r1 = cp->r1;
+        int d0 = get_a1d_row(A1d, r0), d1 = get_a1d_row(A1d, r1);
+        int x0 = cp->xp0 - 3, x1 = cp->xp1 - 3, cd = cdiff[i];
+        uint8_t m0_0 = PAIR_OK[0][d0][x0], m1_0 = PAIR_OK[0][d1][x1];
+        if (cd) m1_0 = (uint8_t)(((m1_0 & 5u) << 1) | ((m1_0 & 10u) >> 1));
+        if (!(m0_0 & m1_0)) { bad0++; if (!row_ban) return bad0; continue; }
+        uint8_t m0_1 = PAIR_OK[1][d0][x0], m1_1 = PAIR_OK[1][d1][x1];
+        if (cd) m1_1 = (uint8_t)(((m1_1 & 5u) << 1) | ((m1_1 & 10u) >> 1));
+        if (m0_1 & m1_1) continue;
+        bad1++;
+        if (row_ban) {
+            if (m0_0 & m1_1) row_ban[r0] = 0;
+            else if (m0_1 & m1_0) row_ban[r1] = 0;
+            else { row_ban[r0] = 0; row_ban[r1] = 0; }
+        }
+    }
+    *out_bad1 = bad1;
+    return bad0;
+}
+
+static int count_dead_r1(const uint64_t A1d[25], const uint8_t ch[64]) {
+    uint8_t ccnt[320], cays[320][5]; memset(ccnt, 0, sizeof(ccnt));
+    uint16_t cols[64]; int ncols = 0;
+    for (int i = 0; i < N_ACT_ROWS; i++) {
+        int k = ch[i], nc = ACT_R1_CNT[i][k];
+        for (int c = 0; c < nc; c++) {
+            int col = ACT_R1_COL[i][k][c];
+            if (ccnt[col] == 1 && ncols < 64) cols[ncols++] = (uint16_t)col;
+            if (ccnt[col] < 5) cays[col][ccnt[col]] = ACT_R1_AY[i][k][c];
+            ccnt[col]++;
+        }
+    }
+    int dead = 0;
+    for (int ci = 0; ci < ncols; ci++) {
+        int col = cols[ci], ax = col >> 6, az = col & 63, cnt = ccnt[col] > 5 ? 5 : ccnt[col], nz = 0;
+        for (int j = 0; j < cnt; j++) {
+            int ay = cays[col][j], by = mul5(ay), dout = 0;
+            for (int x = 0; x < 5; x++) if ((A1d[x + by] >> az) & 1ULL) dout |= 1 << x;
+            if (!HAS_A1_FREE[dout][ax]) nz++;
+        }
+        if (nz >= 2) dead += (nz - 1);
+    }
+    return dead;
+}
+
+/* ======================= Stage E: Invariant-K0 S_9 + Dickson + Blocked-Gray FES + 4-Way R2 ======================= */
+static inline u128 u128_xor(u128 a, u128 b) { return (u128){a.lo ^ b.lo, a.hi ^ b.hi}; }
+static inline int  u128_nz(u128 a) { return (a.lo | a.hi) != 0ULL; }
+static inline int  u128_ctz(u128 a) { return a.lo ? ctz64(a.lo) : (64 + ctz64(a.hi)); }
+static inline u128 u128_bit(int p) { return (p < 64) ? (u128){1ULL << p, 0ULL} : (u128){0ULL, 1ULL << (p - 64)}; }
+static inline int  u128_get(u128 a, int p) { return (p < 64) ? (int)((a.lo >> p) & 1ULL) : (int)((a.hi >> (p - 64)) & 1ULL); }
+
+static int piv_add(u128 piv[128], uint8_t has[128], u128 v) {
+    while (u128_nz(v)) {
+        int p = u128_ctz(v);
+        if (has[p]) v = u128_xor(v, piv[p]);
+        else { has[p] = 1; piv[p] = v; return 1; }
+    }
+    return 0;
+}
+static int piv_null(const u128 piv_in[128], const uint8_t has[128], int N, u128 out[128]) {
+    u128 rp[128]; memcpy(rp, piv_in, (size_t)N << 4);
+    for (int p = N - 1; p >= 0; p--) if (has[p])
+        for (int q = 0; q < p; q++) if (has[q] && u128_get(rp[q], p)) rp[q] = u128_xor(rp[q], rp[p]);
+    int d = 0;
+    for (int c = 0; c < N; c++) {
+        if (has[c]) continue;
+        u128 v = u128_bit(c);
+        for (int p = 0; p < c; p++) if (has[p] && u128_get(rp[p], c)) v = u128_xor(v, u128_bit(p));
+        out[d++] = v;
+    }
+    return d;
+}
+
+static int build_k0_frozen(int N) {
+    memset(g_K0_has, 0, sizeof(g_K0_has));
+    u128 has_mask = {0ULL, 0ULL};
+    int rk = 0;
+    for (int r = 0; r < N_FROZ_ROWS; r++) {
+        int y = FROZ_ROWS[r].y, z = FROZ_ROWS[r].z, by = mul5(y);
+        u128 red[5];
+        for (int x = 0; x < 5; x++) {
+            int ln = x + by; u128 tv = {0ULL, 0ULL};
+            for (int k = 0; k < N; k++) if ((g_V_dB1[k][ln] >> z) & 1ULL) {
+                if (k < 64) tv.lo |= 1ULL << k; else tv.hi |= 1ULL << (k - 64);
+            }
+            /* Full pivot reduction against ALL active pivots in has_mask -> (tv & has_mask) == 0! */
+            uint64_t m;
+            while ((m = tv.lo & has_mask.lo) != 0ULL) tv = u128_xor(tv, g_K0_piv[ctz64(m)]);
+            while ((m = tv.hi & has_mask.hi) != 0ULL) tv = u128_xor(tv, g_K0_piv[64 + ctz64(m)]);
+            red[x] = tv;
+        }
+        uint32_t h1_ok = FROZ_ROWS[r].h1_ok;
+        if (h1_ok) {
+            int bh1 = -1, fz = 0; uint32_t hm = h1_ok;
+            while (hm) {
+                int h = ctz32(hm); hm &= hm - 1u;
+                u128 tv = {0, 0}; for (int x = 0; x < 5; x++) if ((h >> x) & 1) tv = u128_xor(tv, red[x]);
+                if (!u128_nz(tv)) { fz = 1; bh1 = h; break; }
+                if (bh1 < 0) bh1 = h;
+            }
+            if (!fz && bh1 >= 0) {
+                u128 fv = {0, 0}; for (int x = 0; x < 5; x++) if ((bh1 >> x) & 1) fv = u128_xor(fv, red[x]);
+                if (u128_nz(fv)) {
+                    int p = u128_ctz(fv); g_K0_has[p] = 1; g_K0_piv[p] = fv;
+                    if (p < 64) has_mask.lo |= 1ULL << p; else has_mask.hi |= 1ULL << (p - 64);
+                    rk++;
+                }
+            }
+            continue;
+        }
+        int ba = 99, h1b = -1, h2b = -1;
+        for (int w = 0; w < 3 && ba > 0; w++) {
+            uint64_t hm = FROZ_ROWS[r].h2[w];
+            while (hm && ba > 0) {
+                int pi = (w << 6) + ctz64(hm); hm &= hm - 1ULL;
+                int h1 = H2_PAIR[pi][0], h2v = H2_PAIR[pi][1];
+                u128 t1 = {0,0}, t2 = {0,0};
+                for (int x = 0; x < 5; x++) { if ((h1>>x)&1) t1 = u128_xor(t1, red[x]); if ((h2v>>x)&1) t2 = u128_xor(t2, red[x]); }
+                int nz1 = u128_nz(t1), nz2 = u128_nz(t2);
+                int add = (!nz1 && !nz2) ? 0 : ((!nz1 || !nz2 || (t1.lo == t2.lo && t1.hi == t2.hi)) ? 1 : 2);
+                if (add < ba) { ba = add; h1b = h1; h2b = h2v; }
+            }
+        }
+        if (h1b >= 0) {
+            u128 f1 = {0,0}, f2 = {0,0};
+            for (int x = 0; x < 5; x++) { if ((h1b>>x)&1) f1 = u128_xor(f1, red[x]); if ((h2b>>x)&1) f2 = u128_xor(f2, red[x]); }
+            if (u128_nz(f1)) {
+                int p = u128_ctz(f1); g_K0_has[p] = 1; g_K0_piv[p] = f1;
+                if (p < 64) has_mask.lo |= 1ULL << p; else has_mask.hi |= 1ULL << (p - 64);
+                rk++;
+            }
+            while (u128_nz(f2)) {
+                int p = u128_ctz(f2);
+                if (g_K0_has[p]) f2 = u128_xor(f2, g_K0_piv[p]);
+                else {
+                    g_K0_has[p] = 1; g_K0_piv[p] = f2;
+                    if (p < 64) has_mask.lo |= 1ULL << p; else has_mask.hi |= 1ULL << (p - 64);
+                    rk++; break;
+                }
+            }
+        }
+    }
+    g_wops_c += 660000ULL;
+    return N - rk;
+}
+
+static uint32_t eval_r2_from_b1(const uint64_t B1[25]) {
+    uint64_t A2[25], B2[25];
+    for (int y = 0; y < 5; y++) {
+        int b = mul5(y);
+        uint64_t t0=B1[b], t1=B1[b+1], t2=B1[b+2], t3=B1[b+3], t4=B1[b+4];
+        A2[b]  =t0^((~t1)&t2); A2[b+1]=t1^((~t2)&t3); A2[b+2]=t2^((~t3)&t4);
+        A2[b+3]=t3^((~t4)&t0); A2[b+4]=t4^((~t0)&t1);
+    }
+    A2[0] ^= RC[1];
+    apply_L(A2, B2);
+    uint32_t res = 0;
+    for (int e = 0; e < 24; e++) {
+        int y = R2_EQS[e].y, z = R2_EQS[e].z, m5 = R2_EQS[e].m5, bit = R2_EQS[e].r, by = mul5(y);
+        for (int x = 0; x < 5; x++) if ((m5 >> x) & 1) bit ^= (int)((B2[x + by] >> z) & 1ULL);
+        if (bit & 1) res |= 1u << e;
+    }
+    return res;
+}
+
+static int dickson_max_iso(int d, const uint32_t A[32], uint32_t out_iso[32]) {
+    uint32_t basis[32]; for (int i = 0; i < d; i++) basis[i] = 1u << i;
+    int nb = d, n_iso = 0;
+    while (nb > 0) {
+        int pi = -1, pj = -1;
+        for (int i = 0; i < nb && pi < 0; i++) {
+            uint32_t ri = 0, bm = basis[i];
+            while (bm) { int b = ctz32(bm); bm &= bm - 1u; ri ^= A[b]; }
+            for (int j = i + 1; j < nb; j++) if (par32(ri & basis[j])) { pi = i; pj = j; break; }
+        }
+        if (pi < 0) { for (int i = 0; i < nb; i++) out_iso[n_iso++] = basis[i]; break; }
+        uint32_t u = basis[pi], v = basis[pj];
+        out_iso[n_iso++] = u;
+        uint32_t ru = 0, rv = 0, m = u;
+        while (m) { int b = ctz32(m); m &= m - 1u; ru ^= A[b]; }
+        m = v; while (m) { int b = ctz32(m); m &= m - 1u; rv ^= A[b]; }
+        int nnb = 0;
+        for (int i = 0; i < nb; i++) {
+            if (i == pi || i == pj) continue;
+            uint32_t w = basis[i];
+            if (par32(ru & w)) w ^= v;
+            if (par32(rv & w)) w ^= u;
+            basis[nnb++] = w;
+        }
+        nb = nnb;
+    }
+    return n_iso;
+}
+
+
+
+/* Pack 25 uint64 lanes into 7 u256 words (helper for direct dB1_W kernel) */
+static inline void pack25_to_u256(const uint64_t src[25], u256 dst[7]) {
+    for (int g = 0; g < 6; g++) {
+        int b = g << 2;
+        dst[g].w[0] = src[b]; dst[g].w[1] = src[b+1]; dst[g].w[2] = src[b+2]; dst[g].w[3] = src[b+3];
+    }
+    dst[6].w[0] = src[24]; dst[6].w[1] = 0ULL; dst[6].w[2] = 0ULL; dst[6].w[3] = 0ULL;
+}
+
+/* Final scalar digest check ONLY for rare 4-way R4-CAN_COLLIDE survivors (~1 in 2^14 R2 hits!) */
+static int verify_r4_survivor(
+    const uint64_t M_out[25], uint64_t s9_shift,
+    const uint64_t Yin_K0[20], const uint64_t Up_K0[32],
+    uint32_t y_mask, uint32_t u0, uint32_t w_bits, const uint32_t W_vec[22],
+    const uint64_t B3[25], const uint64_t M1[25], const uint64_t ST1[25],
+    uint8_t msgA[271], uint8_t msgB[271], uint8_t dig[32])
+{
+    g_wops_ev += 1800ULL;
+    uint64_t A4a[25], A4d[25], B4a[25], B4d[25];
+    for (int y = 0; y < 5; y++) {
+        int b = mul5(y);
+        uint64_t a0=B3[b], a1=B3[b+1], a2=B3[b+2], a3=B3[b+3], a4=B3[b+4];
+        uint64_t b0=a0^CORE_B3[b], b1=a1^CORE_B3[b+1], b2=a2^CORE_B3[b+2], b3=a3^CORE_B3[b+3], b4=a4^CORE_B3[b+4];
+        A4a[b]=a0^((~a1)&a2); A4a[b+1]=a1^((~a2)&a3); A4a[b+2]=a2^((~a3)&a4); A4a[b+3]=a3^((~a4)&a0); A4a[b+4]=a4^((~a0)&a1);
+        A4d[b]  =A4a[b]  ^(b0^((~b1)&b2)); A4d[b+1]=A4a[b+1]^(b1^((~b2)&b3)); A4d[b+2]=A4a[b+2]^(b2^((~b3)&b4));
+        A4d[b+3]=A4a[b+3]^(b3^((~b4)&b0)); A4d[b+4]=A4a[b+4]^(b4^((~b0)&b1));
+    }
+    A4a[0] ^= RC[3];
+    apply_L(A4a, B4a); apply_L(A4d, B4d);
+    uint64_t a0=B4a[0], a1=B4a[1], a2=B4a[2], a3=B4a[3], a4=B4a[4];
+    uint64_t b0=a0^B4d[0], b1=a1^B4d[1], b2=a2^B4d[2], b3=a3^B4d[3], b4=a4^B4d[4];
+    uint64_t d0 = (a0^((~a1)&a2)) ^ (b0^((~b1)&b2));
+    uint64_t d1 = (a1^((~a2)&a3)) ^ (b1^((~b2)&b3));
+    uint64_t d2 = (a2^((~a3)&a4)) ^ (b2^((~b3)&b4));
+    uint64_t d3 = (a3^((~a4)&a0)) ^ (b3^((~b4)&b0));
+    if ((d0 | d1 | d2 | d3) != 0ULL) return 0;
+
+    /* Lazy w->u->k0_mask->M_w reconstruction & 2x full 5-round SHA3-256 verification */
+    g_wops_ev += 9500ULL;
+    uint32_t u = u0, wm = w_bits;
+    while (wm) { int a = ctz32(wm); wm &= wm - 1u; u ^= W_vec[a]; }
+    uint64_t k0m = s9_shift;
+    uint32_t ym = y_mask; while (ym) { int j = ctz32(ym); ym &= ym - 1u; k0m ^= Yin_K0[j]; }
+    uint32_t um = u; while (um) { int a = ctz32(um); um &= um - 1u; k0m ^= Up_K0[a]; }
+    uint64_t M_w[17];
+    for (int l = 0; l < 17; l++) M_w[l] = M_out[l];
+    while (k0m) { int b = ctz64(k0m); k0m &= k0m - 1ULL; for (int l = 0; l < 17; l++) M_w[l] ^= G.es.dM_K0[b][l]; }
+    for (int l = 0; l < 17; l++) {
+        uint64_t v = M1[l]; int b0i = l << 3;
+        for (int b = 0; b < 8; b++) { msgA[b0i + b] = (uint8_t)(v >> (b << 3)); msgB[b0i + b] = (uint8_t)(v >> (b << 3)); }
+    }
+    uint8_t b2a[136], b2b[136];
+    for (int l = 0; l < 17; l++) {
+        uint64_t va = M_w[l] ^ ST1[l], vb = (M_w[l] ^ g_V_DM[l]) ^ ST1[l]; int b0i = l << 3;
+        for (int b = 0; b < 8; b++) { b2a[b0i + b] = (uint8_t)(va >> (b << 3)); b2b[b0i + b] = (uint8_t)(vb >> (b << 3)); }
+    }
+    if (b2a[135] != 0x86u || b2b[135] != 0x86u) return 0;
+    memcpy(msgA + 136, b2a, 135); memcpy(msgB + 136, b2b, 135);
+    if (memcmp(msgA, msgB, 271) == 0) return 0;
+    uint8_t da[32], db[32];
+    sha3_256_r5_271(msgA, da); sha3_256_r5_271(msgB, db);
+    if (memcmp(da, db, 32) != 0) return 0;
+    memcpy(dig, da, 32);
+    return 1;
+}
+
+/* Literal 16-register 4-way 256-bit R2-hit batch filter reading packed 7-word slots via pack4_7w (1,638 ops -> charge 1,650!) */
+static int flush_r2_batch4(
+    const uint64_t M_out[25], uint64_t s9_shift,
+    const uint64_t Yin_K0[20], const uint64_t Up_K0[32],
+    const uint32_t buf_ym[4], const uint32_t buf_u0[4], const uint32_t buf_w[4],
+    const uint32_t buf_W[4][22], const u256 buf_B1_w[4][7], int cnt,
+    const uint64_t M1[25], const uint64_t ST1[25],
+    uint8_t msgA[271], uint8_t msgB[271], uint8_t dig[32],
+    uint64_t *r2_hits_cnt)
+{
+    if (cnt <= 0) return 0;
+    *r2_hits_cnt += (uint64_t)cnt;
+    g_wops_ev += 1650ULL; /* audited 1,638 literal strict 16-reg flat-1D WordRAM256 ops (direct pack4_7w + 2r + CAN_COLLIDE_R4!) */
+
+    /* Literal pack4_7w: transpose 4 slots x 7 packed 256-bit words directly into 25 4-way lanes (zero 25-lane unpack!) */
+    u256 st[25], tmp[25], A4d[25];
+    for (int g = 0; g < 6; g++) {
+        int b = g << 2;
+        for (int c = 0; c < 4; c++) {
+            for (int k = 0; k < 4; k++) st[b + c].w[k] = buf_B1_w[(k < cnt) ? k : 0][g].w[c];
+        }
+    }
+    for (int k = 0; k < 4; k++) st[24].w[k] = buf_B1_w[(k < cnt) ? k : 0][6].w[0];
+    chi_iota_4way(st, tmp, 1);
+    apply_L_4way(tmp, st);
+    chi_iota_4way(st, tmp, 2);
+    apply_L_4way(tmp, st);
+
+    for (int y = 0; y < 5; y++) {
+        int b = mul5(y);
+        u256 a[5], c[5];
+        for (int x = 0; x < 5; x++) { a[x] = st[b + x]; c[x] = u256_xor(a[x], CORE_B3_4W[b + x]); }
+        for (int x = 0; x < 5; x++) {
+            int x1 = MOD5[x+1], x2 = MOD5[x+2];
+            u256 v1 = u256_xor(a[x], u256_and(u256_not(a[x1]), a[x2]));
+            u256 v2 = u256_xor(c[x], u256_and(u256_not(c[x1]), c[x2]));
+            A4d[b + x] = u256_xor(v1, v2);
+        }
+    }
+    u256 C4[5], D4[5], B4d_y0[5];
+    for (int x = 0; x < 5; x++)
+        C4[x] = u256_xor(u256_xor(u256_xor(A4d[x], A4d[x+5]), u256_xor(A4d[x+10], A4d[x+15])), A4d[x+20]);
+    for (int x = 0; x < 5; x++)
+        D4[x] = u256_xor(C4[MOD5[x+4]], u256_rol64(C4[MOD5[x+1]], 1));
+    for (int x = 0; x < 5; x++) {
+        int idx = x + mul5(x);
+        B4d_y0[x] = u256_rol64(u256_xor(A4d[idx], D4[x]), RHO[idx]);
+    }
+    u256 t_any = u256_or(u256_or(B4d_y0[0], B4d_y0[1]), u256_or(B4d_y0[2], B4d_y0[3]));
+    u256 bad = u256_or(
+        u256_or(u256_and(u256_not(B4d_y0[4]), t_any), u256_and(B4d_y0[0], u256_not(B4d_y0[2]))),
+        u256_and(B4d_y0[1], u256_not(B4d_y0[3]))
+    );
+    for (int k = 0; k < cnt; k++) {
+        if (bad.w[k] == 0ULL) {
+            uint64_t B3k[25]; for (int l = 0; l < 25; l++) B3k[l] = st[l].w[k];
+            if (verify_r4_survivor(M_out, s9_shift, Yin_K0, Up_K0, buf_ym[k], buf_u0[k], buf_w[k], buf_W[k], B3k, M1, ST1, msgA, msgB, dig)) return 1;
+        }
+    }
+    return 0;
+}
+
+/* Precomputed scalar y_in rebuild + SWAR transpose wops tables (zero runtime mul, covers dup<=32, dw_use<=22!) */
+static const uint16_t YIN_QUAD_WOPS[24] = {
+    0, 16, 64, 144, 256, 400, 576, 784, 1024, 1296, 1600, 1936,
+    2304, 2704, 3136, 3600, 4096, 4624, 5184, 5776, 6400, 7056, 7744, 8464
+};
+static inline uint64_t yin_scal_wops(int nr_p, int dup, int dw_use) {
+    /* Scalar Gray y_in + pivot solve + P_SUM/PP_SUM + l_w/q_w + SWAR 8x8 transpose (audited via E_AUDIT) */
+    uint64_t base = 3200ULL + YIN_QUAD_WOPS[dw_use < 24 ? dw_use : 23];
+    uint64_t d = (uint64_t)(dup < 33 ? dup : 32);
+    if (nr_p <= 1) base += (d << 7) + (d << 6);                   /* 192 * dup */
+    else if (nr_p == 2) base += (d << 8) + (d << 5);              /* 288 * dup */
+    else if (nr_p == 3) base += (d << 8) + (d << 7) + (d << 6);   /* 448 * dup */
+    else base += (d << 9) + (d << 7) + (d << 6);                  /* 704 * dup */
+    return base;
+}
+static inline uint64_t yin_total_wops(int nr_p, int dup, int dw_use, int e_fast, int d_blk) {
+    /* Scalar rebuild+SWAR + init_fd + init_qp + QMAP (audited Reg16RAM all db=5..14, ef=11..14, ratio 0.914..0.944 <= 1.00!) +
+     * Direct 256-bit build_dB1_W (400 + 36*(1<<nr_p) + 48*dw_use, audited max 1,974<=2,032!) */
+    uint64_t scal = yin_scal_wops(nr_p, dup, dw_use);
+    uint64_t ef = (uint64_t)e_fast;
+    uint64_t e36 = (ef << 5) + (ef << 2);                /* 36 * ef */
+    uint64_t init256 = e36;                              /* 36 * ef * (d_blk + 1) */
+    for (int b = 0; b < d_blk; b++) init256 += e36;
+    /* 5 * ef * d_blk * (d_blk - 1) + 40 * ef (zero runtime mul!) */
+    uint64_t e5 = (ef << 2) + ef;
+    uint64_t db_pairs = 0;
+    for (int b = 0; b < d_blk; b++) db_pairs += (uint64_t)b;
+    db_pairs <<= 1; /* d_blk * (d_blk - 1) */
+    uint64_t qp_cost = (ef << 5) + (ef << 3);            /* 40 * ef */
+    for (uint64_t i = 0; i < db_pairs; i++) qp_cost += e5;
+    uint64_t b1_build = 400ULL + (36ULL << (nr_p < 5 ? nr_p : 4)) + ((uint64_t)dw_use << 5) + ((uint64_t)dw_use << 4);
+    return scal + init256 + qp_cost + b1_build;
+}
+static inline uint64_t bg32_step_wops(int e_fast) {
+    /* Strict 16-reg four-half B=32 equation-outer Blocked Gray FES (b32_4p), worst-case all-1s:
+     * audited Reg16RAM max 64.28 / 69.91 / 75.53 / 81.16 -> charge 65 / 70 / 76 / 82 ops/step! */
+    if (e_fast <= 11) return 65ULL;
+    if (e_fast == 12) return 70ULL;
+    if (e_fast == 13) return 76ULL;
+    return 82ULL;
+}
+
+static uint64_t est_e_cost_int(int m, int k, int dw, int dy_c) {
+    int db = dw - 8; if (db > 14) db = 14;
+    int duse = 8 + db, ef = 24 - m;
+    uint64_t ws = bg32_step_wops(ef);
+    uint64_t wy = yin_total_wops(k, dw + k, duse, ef, db);
+    uint64_t wy_per = wy >> db;
+    int shift_s9 = db + (dy_c < 18 ? dy_c : 18);
+    uint64_t s9_amort = (shift_s9 < 24) ? (560000ULL >> shift_s9) : 0ULL;
+    uint64_t per_step = ws + wy_per + s9_amort;
+    return ((per_step << (16 - m)) + 850ULL) << 4;
+}
+
+/* Stage E: Invariant-K0 Nested S_9 + Dickson +1 + EqMajor LUT_XX + B=8 FES + Direct dB1_W */
+static __attribute__((noinline)) int stage_e_solve(
+    const uint64_t M1[25], const uint64_t ST1[25],
+    uint8_t msgA[271], uint8_t msgB[271], uint8_t dig[32],
+    int *out_m, int *out_dw, int *out_d0, uint64_t *out_r2hits, uint64_t *out_steps, int e_audit_mode)
+{
+    int N = g_V_dim;
+    *out_m = 0; *out_dw = 0; *out_d0 = 0; *out_r2hits = 0; *out_steps = 0;
+
+    if (!cap_allows(7100000ULL)) return 0;
+    /* Exact Z_2 twin-symmetry quotient: if DM in span(V_1) and DM in span(K_0), enforce M_w[l0, z0] == 0! */
+    {
+        int l0 = -1, z0 = -1;
+        for (int l = 0; l < 17; l++) if (g_V_DM[l]) { l0 = l; z0 = ctz64(g_V_DM[l]); break; }
+        if (l0 >= 0) {
+            uint64_t bp[128][17]; u128 bc[128]; int16_t bmap[1088]; int nbp = 0;
+            for (int t = 0; t < 1088; t++) bmap[t] = -1;
+            for (int k = 0; k < N; k++) {
+                uint64_t r[17]; memcpy(r, g_V_bas[k], 17 * 8); u128 cc = u128_bit(k);
+                int p = -1, l0w = 0;
+                for (;;) {
+                    p = -1;
+                    for (; l0w < 17; l0w++) if (r[l0w]) { p = (l0w << 6) + ctz64(r[l0w]); break; }
+                    if (p < 0) break;
+                    int f = bmap[p];
+                    if (f >= 0) { for (int t = l0w; t < 17; t++) r[t] ^= bp[f][t]; cc = u128_xor(cc, bc[f]); }
+                    else break;
+                }
+                if (p >= 0) { bmap[p] = (int16_t)nbp; memcpy(bp[nbp], r, 17 * 8); bc[nbp] = cc; nbp++; }
+            }
+            uint64_t dv[17]; memcpy(dv, g_V_DM, 17 * 8); u128 dm_coord = {0, 0}; int in_v1 = 1;
+            for (int l0w = 0;;) {
+                int p = -1;
+                for (; l0w < 17; l0w++) if (dv[l0w]) { p = (l0w << 6) + ctz64(dv[l0w]); break; }
+                if (p < 0) break;
+                int f = bmap[p];
+                if (f >= 0) { for (int t = l0w; t < 17; t++) dv[t] ^= bp[f][t]; dm_coord = u128_xor(dm_coord, bc[f]); }
+                else { in_v1 = 0; break; }
+            }
+            if (in_v1) {
+                int ok_k0 = 1;
+                for (int p = 0; p < N; p++) if (g_K0_has[p]) {
+                    if (par64((g_K0_piv[p].lo & dm_coord.lo) ^ (g_K0_piv[p].hi & dm_coord.hi))) { ok_k0 = 0; break; }
+                }
+                if (ok_k0) {
+                    if ((g_V_M0[l0] >> z0) & 1ULL) for (int l = 0; l < 17; l++) g_V_M0[l] ^= g_V_DM[l];
+                    u128 f_l0 = {0, 0};
+                    for (int k = 0; k < N; k++) if ((g_V_bas[k][l0] >> z0) & 1ULL) f_l0 = u128_xor(f_l0, u128_bit(k));
+                    piv_add(g_K0_piv, g_K0_has, f_l0);
+                }
+            }
+        }
+        g_wops_es += 220000ULL;
+    }
+    u128 K0[128];
+    int d0 = piv_null(g_K0_piv, g_K0_has, N, K0);
+    *out_d0 = d0;
+    if (d0 <= 11 || d0 > 62) { g_wops_es += 120000ULL; return 0; }
+
+    int y_out_idx[12], n_yout = 0;
+    for (int p = 0; p < N && n_yout < 8; p++) if (g_K0_has[p]) y_out_idx[n_yout++] = p;
+
+    for (int i = 0; i < d0; i++) {
+        memset(G.es.dM_K0[i], 0, 17 * 8); memset(G.es.dB1_K0[i], 0, 200);
+        uint64_t lo = K0[i].lo, hi = K0[i].hi;
+        while (lo) { int k = ctz64(lo); lo &= lo - 1ULL; for (int l = 0; l < 17; l++) G.es.dM_K0[i][l] ^= g_V_bas[k][l]; for (int l = 0; l < 25; l++) G.es.dB1_K0[i][l] ^= g_V_dB1[k][l]; }
+        while (hi) { int k = 64 + ctz64(hi); hi &= hi - 1ULL; for (int l = 0; l < 17; l++) G.es.dM_K0[i][l] ^= g_V_bas[k][l]; for (int l = 0; l < 25; l++) G.es.dB1_K0[i][l] ^= g_V_dB1[k][l]; }
+    }
+    uint64_t A1_V0[25], B1_V0[25]; keccak_p(g_V_M0, A1_V0, 1); apply_L(A1_V0, B1_V0);
+
+    /* Once-per-seed invariant K_0 precomputation via 11/22-bit sparse bit-packed coordinate transpose! */
+    memset(G.es.Q_K0, 0, sizeof(G.es.Q_K0));
+    uint64_t uk0[512]; uint16_t uout[512];
+    for (int c = 0; c < N_R2_COORDS; c++) {
+        int ln = R2_COORD_LZ[c] >> 6, z = R2_COORD_LZ[c] & 63;
+        uint64_t m = 0ULL;
+        for (int i = 0; i < d0; i++) if ((G.es.dB1_K0[i][ln] >> z) & 1ULL) m |= 1ULL << i;
+        uk0[c] = m;
+        uint16_t om = 0u;
+        for (int ob = 0; ob < n_yout; ob++) if ((g_V_dB1[y_out_idx[ob]][ln] >> z) & 1ULL) om |= (uint16_t)(1u << ob);
+        uout[c] = om;
+    }
+    for (int ri = 0; ri < 15; ri++) {
+        int e = E_REM_LIST[ri], nt = R2_TERM_N[e];
+        uint64_t *qr = G.es.Q_K0[ri];
+        for (int t = 0; t < nt; t++) {
+            uint64_t a = uk0[R2_TERM_I1[e][t]], b = uk0[R2_TERM_I2[e][t]];
+            uint64_t ma = a; while (ma) { int i = ctz64(ma); ma &= ma - 1ULL; qr[i] ^= b; }
+            uint64_t mb = b; while (mb) { int i = ctz64(mb); mb &= mb - 1ULL; qr[i] ^= a; }
+        }
+    }
+    uint32_t r2_out = eval_r2_from_b1(B1_V0);
+    uint32_t lin_K0[64], lin_OUT[12], CROSS_OUT_K0[12][64], Q_OUT[12][12];
+    for (int i = 0; i < d0; i++) {
+        uint64_t B1t[25]; for (int l = 0; l < 25; l++) B1t[l] = B1_V0[l] ^ G.es.dB1_K0[i][l];
+        lin_K0[i] = eval_r2_from_b1(B1t) ^ r2_out;
+    }
+    memset(CROSS_OUT_K0, 0, sizeof(CROSS_OUT_K0));
+    memset(Q_OUT, 0, sizeof(Q_OUT));
+    for (int ob = 0; ob < n_yout; ob++) {
+        int vk = y_out_idx[ob];
+        uint64_t B1t[25]; for (int l = 0; l < 25; l++) B1t[l] = B1_V0[l] ^ g_V_dB1[vk][l];
+        lin_OUT[ob] = eval_r2_from_b1(B1t) ^ r2_out;
+    }
+    for (int e = 0; e < 24; e++) {
+        int nt = R2_TERM_N[e]; uint32_t ebit = 1u << e;
+        uint64_t ck_row[12]; memset(ck_row, 0, sizeof(ck_row));
+        uint16_t qo_row[12]; memset(qo_row, 0, sizeof(qo_row));
+        for (int t = 0; t < nt; t++) {
+            int c1 = R2_TERM_I1[e][t], c2 = R2_TERM_I2[e][t];
+            uint64_t k1 = uk0[c1], k2 = uk0[c2];
+            uint16_t o1 = uout[c1], o2 = uout[c2];
+            uint16_t m1 = o1; while (m1) { int ob = ctz16(m1); m1 &= (uint16_t)(m1 - 1u); ck_row[ob] ^= k2; qo_row[ob] ^= o2; }
+            uint16_t m2 = o2; while (m2) { int ob = ctz16(m2); m2 &= (uint16_t)(m2 - 1u); ck_row[ob] ^= k1; qo_row[ob] ^= o1; }
+        }
+        for (int ob = 0; ob < n_yout; ob++) {
+            uint64_t km = ck_row[ob];
+            while (km) { int i = ctz64(km); km &= km - 1ULL; CROSS_OUT_K0[ob][i] |= ebit; }
+            uint16_t om = qo_row[ob];
+            while (om) { int ob2 = ctz16(om); om &= (uint16_t)(om - 1u); Q_OUT[ob][ob2] |= ebit; }
+        }
+    }
+    /* Precompute Q_pair_raw[d0][d0] (uint16_t over all 15 E_REM_LIST eqs) ONCE for fast o0! */
+    for (int a = 0; a < d0; a++) {
+        memset(G.es.Q_pair_raw[a], 0, (size_t)d0 << 1);
+        for (int ri = 0; ri < 15; ri++) {
+            uint64_t m = G.es.Q_K0[ri][a]; uint16_t bit = (uint16_t)(1u << ri);
+            while (m) { int c = ctz64(m); m &= m - 1ULL; G.es.Q_pair_raw[a][c] |= bit; }
+        }
+    }
+    int eq_to_ri[24]; for (int e = 0; e < 24; e++) eq_to_ri[e] = -1;
+    for (int ri = 0; ri < 15; ri++) eq_to_ri[E_REM_LIST[ri]] = ri;
+
+    for (int ci = 0; ci < N_EXT_CANDS; ci++) {
+        int k = EXT_CAND_K[ci]; if (k < 1 || k > 3) { G.es.dum_cand[ci] = 0; continue; }
+        uint64_t hp[64]; memset(hp, 0, sizeof(hp)); uint8_t hh[64]; memset(hh, 0, sizeof(hh));
+        uint64_t hh_mask = 0ULL;
+        for (int r = 0; r < N_EXT_ROWS[ci]; r++) {
+            int y = EXT_ROWS[ci][r].y, z = EXT_ROWS[ci][r].z, by = mul5(y);
+            uint64_t red[5];
+            for (int x = 0; x < 5; x++) {
+                int ln = x + by; uint64_t v = 0ULL;
+                for (int i = 0; i < d0; i++) if ((G.es.dB1_K0[i][ln] >> z) & 1ULL) v |= 1ULL << i;
+                uint64_t m;
+                while ((m = v & hh_mask) != 0ULL) v ^= hp[ctz64(m)];
+                red[x] = v;
+            }
+            uint32_t h1_ok = EXT_ROWS[ci][r].h1_ok;
+            if (h1_ok) {
+                int bh1 = -1, fz = 0; uint32_t hm = h1_ok;
+                while (hm) {
+                    int h = ctz32(hm); hm &= hm - 1u;
+                    uint64_t tv = 0; for (int x = 0; x < 5; x++) if ((h >> x) & 1) tv ^= red[x];
+                    if (!tv) { fz = 1; bh1 = h; break; }
+                    if (bh1 < 0) bh1 = h;
+                }
+                if (!fz && bh1 >= 0) {
+                    uint64_t fv = 0; for (int x = 0; x < 5; x++) if ((bh1 >> x) & 1) fv ^= red[x];
+                    if (fv) { int p = ctz64(fv); hh[p] = 1; hh_mask |= 1ULL << p; hp[p] = fv; }
+                }
+                continue;
+            }
+            int ba = 99, h1b = -1, h2b = -1;
+            for (int w = 0; w < 3 && ba > 0; w++) {
+                uint64_t hm = EXT_ROWS[ci][r].h2[w];
+                while (hm && ba > 0) {
+                    int pi = (w << 6) + ctz64(hm); hm &= hm - 1ULL;
+                    int h1 = H2_PAIR[pi][0], h2v = H2_PAIR[pi][1];
+                    uint64_t t1 = 0, t2 = 0; for (int x = 0; x < 5; x++) { if ((h1>>x)&1) t1^=red[x]; if ((h2v>>x)&1) t2^=red[x]; }
+                    int add = (!t1 && !t2) ? 0 : ((!t1 || !t2 || t1 == t2) ? 1 : 2);
+                    if (add < ba) { ba = add; h1b = h1; h2b = h2v; }
+                }
+            }
+            if (h1b >= 0) {
+                uint64_t f1 = 0, f2 = 0; for (int x = 0; x < 5; x++) { if ((h1b>>x)&1) f1^=red[x]; if ((h2b>>x)&1) f2^=red[x]; }
+                if (f1) { int p = ctz64(f1); hh[p] = 1; hh_mask |= 1ULL << p; hp[p] = f1; }
+                while (f2) { int p = ctz64(f2); if (hh[p]) f2 ^= hp[p]; else { hh[p] = 1; hh_mask |= 1ULL << p; hp[p] = f2; break; } }
+            }
+        }
+        for (int p = d0 - 1; p >= 0; p--) if (hh[p]) for (int q = 0; q < p; q++) if (hh[q] && ((hp[q] >> p) & 1ULL)) hp[q] ^= hp[p];
+        int dum = 0;
+        for (int c = 0; c < d0; c++) {
+            if (hh[c]) continue;
+            uint64_t v = 1ULL << c; for (int p = 0; p < c; p++) if (hh[p] && ((hp[p] >> c) & 1ULL)) v |= 1ULL << p;
+            G.es.Um_cand[ci][dum++] = v;
+        }
+        uint64_t upiv[64], epiv[64], ep2[64]; memset(upiv, 0, sizeof(upiv)); memset(epiv, 0, sizeof(epiv)); memset(ep2, 0, sizeof(ep2));
+        uint8_t hup[64], hep[64]; memset(hup, 0, sizeof(hup)); memset(hep, 0, sizeof(hep));
+        for (int i = 0; i < dum; i++) {
+            uint64_t tv = G.es.Um_cand[ci][i]; while (tv) { int p = ctz64(tv); if (hup[p]) tv ^= upiv[p]; else { hup[p] = 1; upiv[p] = tv; break; } }
+            for (int j = 0; j < k; j++) {
+                int ri = eq_to_ri[EXT_CAND_E[ci][j]]; uint64_t rm = 0, mm = G.es.Um_cand[ci][i];
+                while (mm) { int b = ctz64(mm); mm &= mm - 1ULL; rm ^= G.es.Q_K0[ri][b]; }
+                while (rm) { int p = ctz64(rm); if (hep[p]) rm ^= epiv[p]; else { hep[p] = 1; epiv[p] = rm; break; } }
+            }
+        }
+        memcpy(ep2, epiv, (size_t)d0 << 3);
+        for (int p = d0 - 1; p >= 0; p--) if (hep[p]) for (int q = 0; q < p; q++) if (hep[q] && ((ep2[q] >> p) & 1ULL)) ep2[q] ^= ep2[p];
+        for (;;) {
+            uint64_t bv = 0; int ba = 999;
+            for (int c = 0; c < d0; c++) {
+                if (hep[c]) continue;
+                uint64_t cv = 1ULL << c; for (int p = 0; p < c; p++) if (hep[p] && ((ep2[p] >> c) & 1ULL)) cv |= 1ULL << p;
+                uint64_t tv = cv; int ind = 0; while (tv) { int p = ctz64(tv); if (hup[p]) tv ^= upiv[p]; else { ind = 1; break; } }
+                if (!ind) continue;
+                uint8_t undo[8]; int nu = 0, add = 0;
+                for (int j = 0; j < k && add < ba; j++) {
+                    int ri = eq_to_ri[EXT_CAND_E[ci][j]]; uint64_t rm = 0, mm = cv;
+                    while (mm) { int b = ctz64(mm); mm &= mm - 1ULL; rm ^= G.es.Q_K0[ri][b]; }
+                    while (rm) { int p = ctz64(rm); if (hep[p]) rm ^= epiv[p]; else { hep[p] = 1; epiv[p] = rm; undo[nu++] = (uint8_t)p; add++; break; } }
+                }
+                for (int t = 0; t < nu; t++) hep[undo[t]] = 0;
+                if (add < ba) { ba = add; bv = cv; if (add == 0) break; }
+            }
+            if (!bv) break;
+            uint64_t tv = bv; while (tv) { int p = ctz64(tv); if (hup[p]) tv ^= upiv[p]; else { hup[p] = 1; upiv[p] = tv; break; } }
+            G.es.Um_cand[ci][dum++] = bv;
+            for (int j = 0; j < k; j++) {
+                int ri = eq_to_ri[EXT_CAND_E[ci][j]]; uint64_t rm = 0, mm = bv;
+                while (mm) { int b = ctz64(mm); mm &= mm - 1ULL; rm ^= G.es.Q_K0[ri][b]; }
+                while (rm) {
+                    int p = ctz64(rm);
+                    if (hep[p]) rm ^= epiv[p];
+                    else {
+                        hep[p] = 1; epiv[p] = rm;
+                        uint64_t r2 = rm;
+                        for (int q = p + 1; q < d0; q++) if (hep[q] && ((r2 >> q) & 1ULL)) r2 ^= ep2[q];
+                        ep2[p] = r2;
+                        for (int q = 0; q < p; q++) if (hep[q] && ((ep2[q] >> p) & 1ULL)) ep2[q] ^= r2;
+                        break;
+                    }
+                }
+            }
+        }
+        G.es.dum_cand[ci] = dum;
+    }
+    g_wops_es += 4300000ULL; /* calibrated v4.5 sparse bit-packed Q_K0/CROSS_OUT_K0 + hoisted EXT_ROWS */
+
+    int win_ci = -1, win_use_dickson = 0, win_q_ready = 0;
+    uint16_t win_dick_mask = 0;
+    uint16_t F_mask[15]; memset(F_mask, 0, sizeof(F_mask));
+    uint64_t Q_dick_comb[64]; memset(Q_dick_comb, 0, sizeof(Q_dick_comb));
+    uint64_t M_out[25], B1_out[25];
+    memcpy(M_out, g_V_M0, 200); memcpy(B1_out, B1_V0, 200);
+    int max_outer = 1 << n_yout;
+    uint32_t prev_og = 0;
+
+    /* Direct packed 7-word 4-way R2-hit buffer + current ostep state for lazy M_w recon on rare R4 survivor */
+    u256 r2_buf_B1_w[4][7];
+    uint32_t r2_buf_ym[4], r2_buf_u0[4], r2_buf_w[4], r2_buf_W[4][22]; memset(r2_buf_ym, 0, sizeof(r2_buf_ym)); memset(r2_buf_u0, 0, sizeof(r2_buf_u0)); memset(r2_buf_w, 0, sizeof(r2_buf_w));
+    int r2_buf_cnt = 0;
+    uint64_t cur_s9_shift = 0, cur_Yin_K0[20], cur_Up_K0[32]; memset(cur_Yin_K0, 0, sizeof(cur_Yin_K0)); memset(cur_Up_K0, 0, sizeof(cur_Up_K0));
+
+    for (int ostep = 0; ostep < max_outer; ostep++) {
+        if (!cap_allows(win_ci < 0 ? 2500000ULL : 800000ULL)) break;
+        if (ostep > 0) {
+            uint32_t og = (uint32_t)(ostep ^ (ostep >> 1));
+            int ob = ctz32(og ^ prev_og);
+            r2_out ^= lin_OUT[ob];
+            uint32_t pm = prev_og;
+            while (pm) { int j2 = ctz32(pm); pm &= pm - 1u; r2_out ^= Q_OUT[ob][j2]; }
+            prev_og = og;
+            for (int i = 0; i < d0; i++) lin_K0[i] ^= CROSS_OUT_K0[ob][i];
+            if (win_q_ready) for (int i = 0; i < d0; i++) G.es.lin_K0_F_base[i] ^= G.es.CROSS_OUT_K0_F[ob][i];
+            int vk = y_out_idx[ob];
+            for (int l = 0; l < 17; l++) M_out[l] ^= g_V_bas[vk][l];
+            for (int l = 0; l < 25; l++) B1_out[l] ^= g_V_dB1[vk][l];
+        }
+
+        uint64_t lpiv[64]; memset(lpiv, 0, sizeof(lpiv)); uint8_t lhas[64], lrhs[64]; memset(lhas, 0, sizeof(lhas)); memset(lrhs, 0, sizeof(lrhs));
+        int ok9 = 1;
+        for (int fi = 0; fi < 9; fi++) {
+            int e = E_FROZEN_LIST[fi]; uint64_t row = 0; int rhs = (int)((r2_out >> e) & 1u);
+            for (int i = 0; i < d0; i++) if ((lin_K0[i] >> e) & 1u) row |= 1ULL << i;
+            while (row) { int p = ctz64(row); if (lhas[p]) { row ^= lpiv[p]; rhs ^= lrhs[p]; } else { lhas[p] = 1; lpiv[p] = row; lrhs[p] = (uint8_t)rhs; break; } }
+            if (!row && rhs) { ok9 = 0; break; }
+        }
+        if (!ok9) { g_wops_es += 12000ULL; continue; }
+        for (int p = d0 - 1; p >= 0; p--) if (lhas[p])
+            for (int q = 0; q < p; q++) if (lhas[q] && ((lpiv[q] >> p) & 1ULL)) { lpiv[q] ^= lpiv[p]; lrhs[q] ^= lrhs[p]; }
+
+        uint64_t s9_shift = 0;
+        for (int p = 0; p < d0; p++) if (lhas[p] && lrhs[p]) s9_shift |= 1ULL << p;
+        uint64_t S9_vec[64]; int d9 = 0;
+        for (int fc = 0; fc < d0; fc++) {
+            if (lhas[fc]) continue;
+            uint64_t v = 1ULL << fc;
+            for (int p = 0; p < fc; p++) if (lhas[p] && ((lpiv[p] >> fc) & 1ULL)) v |= 1ULL << p;
+            S9_vec[d9++] = v;
+        }
+        if (d9 < 12) { g_wops_es += 45000ULL; continue; }
+
+        uint64_t froz_row[9];
+        for (int fi = 0; fi < 9; fi++) {
+            int e = E_FROZEN_LIST[fi]; uint64_t rw = 0;
+            for (int i = 0; i < d0; i++) if ((lin_K0[i] >> e) & 1u) rw |= 1ULL << i;
+            froz_row[fi] = rw;
+        }
+
+        uint64_t best_cost = ~0ULL;
+        int best_k = 0, best_dup = 0, best_ci_now = -1, best_dick_now = 0;
+        uint16_t best_dick_mask_now = 0;
+        uint64_t best_Up_K0[32]; uint64_t best_Up_Um[32]; memset(best_Up_Um, 0, sizeof(best_Up_Um)); uint16_t best_lin_mask[4]; memset(best_lin_mask, 0, sizeof(best_lin_mask));
+
+        int ci_lo = (win_ci >= 0) ? win_ci : 0;
+        int ci_hi = (win_ci >= 0) ? (win_ci + 1) : N_EXT_CANDS;
+
+        for (int ci = ci_lo; ci < ci_hi; ci++) {
+            int k = EXT_CAND_K[ci], dum = G.es.dum_cand[ci];
+            if (k < 1 || k > 3 || dum <= 9) continue;
+            uint64_t fp[64]; memset(fp, 0, sizeof(fp)); uint8_t fh[64]; memset(fh, 0, sizeof(fh));
+            for (int fi = 0; fi < 9; fi++) {
+                uint64_t row = 0, fr = froz_row[fi];
+                for (int i = 0; i < dum; i++) if (par64(G.es.Um_cand[ci][i] & fr)) row |= 1ULL << i;
+                while (row) { int p = ctz64(row); if (fh[p]) row ^= fp[p]; else { fh[p] = 1; fp[p] = row; break; } }
+            }
+            for (int p = dum - 1; p >= 0; p--) if (fh[p]) for (int q = 0; q < p; q++) if (fh[q] && ((fp[q] >> p) & 1ULL)) fp[q] ^= fp[p];
+            uint64_t Up_K0[48], Up_Um[48]; int dup = 0;
+            for (int c = 0; c < dum && dup < 32; c++) {
+                if (fh[c]) continue;
+                uint64_t vk0 = G.es.Um_cand[ci][c], vum = 1ULL << c;
+                for (int p = 0; p < c; p++) if (fh[p] && ((fp[p] >> c) & 1ULL)) { vk0 ^= G.es.Um_cand[ci][p]; vum |= 1ULL << p; }
+                Up_K0[dup] = vk0; Up_Um[dup] = vum; dup++;
+            }
+            int dw = dup - k, m = 9 + k;
+            if (dw >= 13 && (win_ci < 0 || !win_use_dickson)) {
+                uint64_t cost = est_e_cost_int(m, k, dw, d9 - dup);
+                if (cost < best_cost) {
+                    best_cost = cost; best_k = k; best_dup = dup; best_ci_now = ci; best_dick_now = 0;
+                    memcpy(best_Up_K0, Up_K0, (size_t)dup << 3); memcpy(best_Up_Um, Up_Um, (size_t)dup << 3);
+                    for (int j = 0; j < k; j++) best_lin_mask[j] = (uint16_t)(1u << eq_to_ri[EXT_CAND_E[ci][j]]);
+                }
+            }
+            if ((k == 1 || k == 2 || k == 3) && dup >= 14 && (win_ci < 0 || win_use_dickson)) {
+                if (win_ci >= 0 && win_use_dickson) {
+                    uint32_t Ad[32];
+                    for (int a = 0; a < dup; a++) {
+                        uint64_t rm = 0, mm = Up_K0[a]; while (mm) { int b = ctz64(mm); mm &= mm - 1ULL; rm ^= Q_dick_comb[b]; }
+                        uint32_t rw = 0; for (int b = 0; b < dup; b++) if (par64(rm & Up_K0[b])) rw |= 1u << b;
+                        Ad[a] = rw;
+                    }
+                    uint32_t iso[32]; int niso = dickson_max_iso(dup, Ad, iso);
+                    if (niso - (k + 1) >= 13) {
+                        best_k = k + 1; best_dup = niso; best_ci_now = ci; best_dick_now = 1; best_dick_mask_now = win_dick_mask;
+                        for (int i = 0; i < niso; i++) {
+                            uint64_t v = 0, vu = 0; uint32_t mi = iso[i];
+                            while (mi) { int b = ctz32(mi); mi &= mi - 1u; v ^= Up_K0[b]; vu ^= Up_Um[b]; }
+                            best_Up_K0[i] = v; best_Up_Um[i] = vu;
+                        }
+                        for (int j = 0; j < k; j++) best_lin_mask[j] = (uint16_t)(1u << eq_to_ri[EXT_CAND_E[ci][j]]);
+                        best_lin_mask[k] = win_dick_mask;
+                    }
+                } else {
+                    if (est_e_cost_int(9 + k + 1, k + 1, dup - (k + 1), d9 - dup) >= best_cost) continue;
+                    uint16_t used_ri = 0;
+                    for (int j = 0; j < k; j++) used_ri |= (uint16_t)(1u << eq_to_ri[EXT_CAND_E[ci][j]]);
+                    uint32_t R[14][32]; memset(R, 0, sizeof(R)); int r_ri[14], nr_rem = 0;
+                    for (int ri = 0; ri < 15; ri++) if (!((used_ri >> ri) & 1u)) r_ri[nr_rem++] = ri;
+                    for (int a = 0; a < dup; a++) {
+                        uint16_t rU[64]; memset(rU, 0, (size_t)d0 << 1);
+                        uint64_t mm = Up_K0[a];
+                        while (mm) {
+                            int b = ctz64(mm); mm &= mm - 1ULL;
+                            const uint16_t *qb = G.es.Q_pair_raw[b];
+                            for (int c = 0; c < d0; c++) rU[c] ^= qb[c];
+                        }
+                        for (int b = a + 1; b < dup; b++) {
+                            uint16_t mask = 0; uint64_t m2 = Up_K0[b];
+                            while (m2) { int c = ctz64(m2); m2 &= m2 - 1ULL; mask ^= rU[c]; }
+                            for (int rj = 0; rj < nr_rem; rj++) if ((mask >> r_ri[rj]) & 1u) {
+                                R[rj][a] |= 1u << b; R[rj][b] |= 1u << a;
+                            }
+                        }
+                    }
+                    int min_rk = 99, best_a = -1, best_b = -1;
+                    for (int a = 0; a < nr_rem; a++) {
+                        uint32_t piv[32], ph_m = 0; int rk = 0;
+                        for (int r = 0; r < dup; r++) {
+                            uint32_t v = R[a][r];
+                            while (v) { int p = ctz32(v); if ((ph_m >> p) & 1u) v ^= piv[p]; else { ph_m |= 1u << p; piv[p] = v; rk++; break; } }
+                            if (rk >= min_rk - 1) { rk = min_rk; break; }
+                        }
+                        if (rk < min_rk) { min_rk = rk; best_a = a; best_b = -1; }
+                        for (int b = a + 1; b < nr_rem; b++) {
+                            uint32_t piv2[32], ph2_m = 0; int rk2 = 0;
+                            for (int r = 0; r < dup; r++) {
+                                uint32_t v = R[a][r] ^ R[b][r];
+                                while (v) { int p = ctz32(v); if ((ph2_m >> p) & 1u) v ^= piv2[p]; else { ph2_m |= 1u << p; piv2[p] = v; rk2++; break; } }
+                                if (rk2 >= min_rk - 1) { rk2 = min_rk; break; }
+                            }
+                            if (rk2 < min_rk) { min_rk = rk2; best_a = a; best_b = b; }
+                        }
+                    }
+                    int kn = k + 1, mn = 9 + kn, dupn = dup - (min_rk >> 1), dwn = dupn - kn;
+                    if (dwn >= 13 && best_a >= 0) {
+                        uint64_t cost = est_e_cost_int(mn, kn, dwn, d9 - dupn);
+                        if (cost < best_cost) {
+                            uint32_t Ad[32];
+                            for (int r = 0; r < dup; r++) Ad[r] = (best_b < 0) ? R[best_a][r] : (R[best_a][r] ^ R[best_b][r]);
+                            uint32_t iso[32]; int niso = dickson_max_iso(dup, Ad, iso);
+                            if (niso == dupn) {
+                                best_cost = cost; best_k = kn; best_dup = niso; best_ci_now = ci; best_dick_now = 1;
+                                best_dick_mask_now = (uint16_t)((1u << r_ri[best_a]) | (best_b >= 0 ? (1u << r_ri[best_b]) : 0u));
+                                for (int i = 0; i < niso; i++) {
+                                    uint64_t v = 0, vu = 0; uint32_t m_iso = iso[i];
+                                    while (m_iso) { int b = ctz32(m_iso); m_iso &= m_iso - 1u; v ^= Up_K0[b]; vu ^= Up_Um[b]; }
+                                    best_Up_K0[i] = v; best_Up_Um[i] = vu;
+                                }
+                                for (int j = 0; j < k; j++) best_lin_mask[j] = (uint16_t)(1u << eq_to_ri[EXT_CAND_E[ci][j]]);
+                                best_lin_mask[k] = best_dick_mask_now;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (best_k == 0) {
+            g_wops_es += (win_ci < 0) ? 2300000ULL : 720000ULL;
+            if (e_audit_mode == 1) return 0;
+            continue;
+        }
+        if (win_ci < 0) {
+            win_ci = best_ci_now; win_use_dickson = best_dick_now; win_dick_mask = best_dick_mask_now;
+            g_wops_es += 2300000ULL; /* calibrated v4.3 symmetric Q_pair_raw R[nr_rem] */
+        } else {
+            g_wops_es += 720000ULL;  /* calibrated v4.5 Um-basis ostep */
+        }
+
+        int k = best_k, m = 9 + k, dup = best_dup, e_rem = 24 - m;
+        if (*out_m == 0) { *out_m = m; *out_dw = dup - k; }
+
+        /* Build invariant F_mask, Q_K0_F, and Q_dick_comb ONCE when win_ci is locked in! */
+        if (!win_q_ready) {
+            win_q_ready = 1;
+            uint16_t bpiv[15]; memset(bpiv, 0, sizeof(bpiv)); uint8_t bhas[15]; memset(bhas, 0, sizeof(bhas));
+            for (int j = 0; j < k; j++) { F_mask[j] = best_lin_mask[j]; uint16_t v = F_mask[j]; while (v) { int p = ctz16(v); if (bhas[p]) v ^= bpiv[p]; else { bhas[p] = 1; bpiv[p] = v; break; } } }
+            int fcnt = k;
+            for (int ri = 0; ri < 15; ri++) { uint16_t v = (uint16_t)(1u << ri), tv = v; while (tv) { int p = ctz16(tv); if (bhas[p]) tv ^= bpiv[p]; else { bhas[p] = 1; bpiv[p] = tv; F_mask[fcnt++] = v; break; } } }
+            for (int fi = 0; fi < 15; fi++) {
+                memset(G.es.Q_K0_F[fi], 0, (size_t)d0 << 3);
+                uint16_t fm = F_mask[fi];
+                while (fm) { int ri = ctz16(fm); fm &= (uint16_t)(fm - 1u); for (int b = 0; b < d0; b++) G.es.Q_K0_F[fi][b] ^= G.es.Q_K0[ri][b]; }
+            }
+            for (int a = 0; a < d0; a++) {
+                memset(G.es.Q_pair[a], 0, (size_t)d0 << 1);
+                for (int fi = 0; fi < 15; fi++) {
+                    uint64_t m = G.es.Q_K0_F[fi][a]; uint16_t bit = (uint16_t)(1u << fi);
+                    while (m) { int c = ctz64(m); m &= m - 1ULL; G.es.Q_pair[a][c] |= bit; }
+                }
+            }
+            if (win_use_dickson) {
+                memset(Q_dick_comb, 0, (size_t)d0 << 3);
+                uint16_t dm = win_dick_mask;
+                while (dm) { int ri = ctz16(dm); dm &= (uint16_t)(dm - 1u); for (int i = 0; i < d0; i++) Q_dick_comb[i] ^= G.es.Q_K0[ri][i]; }
+            }
+            /* Precompute lin_K0_F_base, CROSS_OUT_K0_F, dB1_Um, Q_Um_K0, Q_Um_pair ONCE when win_ci locks in! */
+            for (int i = 0; i < d0; i++) {
+                uint16_t lv15 = 0; uint32_t lk = lin_K0[i];
+                for (int fi = 0; fi < 15; fi++) {
+                    int bit = 0; uint16_t fm = F_mask[fi];
+                    while (fm) { int ri = ctz16(fm); fm &= (uint16_t)(fm - 1u); bit ^= (int)((lk >> E_REM_LIST[ri]) & 1u); }
+                    if (bit) lv15 |= (uint16_t)(1u << fi);
+                }
+                G.es.lin_K0_F_base[i] = lv15;
+            }
+            for (int ob = 0; ob < n_yout; ob++) {
+                for (int i = 0; i < d0; i++) {
+                    uint16_t lv15 = 0; uint32_t lk = CROSS_OUT_K0[ob][i];
+                    for (int fi = 0; fi < 15; fi++) {
+                        int bit = 0; uint16_t fm = F_mask[fi];
+                        while (fm) { int ri = ctz16(fm); fm &= (uint16_t)(fm - 1u); bit ^= (int)((lk >> E_REM_LIST[ri]) & 1u); }
+                        if (bit) lv15 |= (uint16_t)(1u << fi);
+                    }
+                    G.es.CROSS_OUT_K0_F[ob][i] = lv15;
+                }
+            }
+            int dum_w = G.es.dum_cand[win_ci];
+            for (int u = 0; u < dum_w; u++) {
+                memset(G.es.dB1_Um[u], 0, 200);
+                memset(G.es.Q_Um_K0[u], 0, (size_t)d0 << 1);
+                uint64_t mm = G.es.Um_cand[win_ci][u];
+                uint16_t uq = 0;
+                while (mm) {
+                    int b = ctz64(mm); mm &= mm - 1ULL;
+                    for (int l = 0; l < 25; l++) G.es.dB1_Um[u][l] ^= G.es.dB1_K0[b][l];
+                    const uint16_t *qb = G.es.Q_pair[b];
+                    for (int c = 0; c < d0; c++) G.es.Q_Um_K0[u][c] ^= qb[c];
+                    uint64_t m2 = mm; while (m2) { int c = ctz64(m2); m2 &= m2 - 1ULL; uq ^= qb[c]; }
+                }
+                G.es.Um_quad_15[u] = uq;
+            }
+            for (int u = 0; u < dum_w; u++) {
+                G.es.Q_Um_pair[u][u] = 0;
+                const uint16_t *qu = G.es.Q_Um_K0[u];
+                for (int v = u + 1; v < dum_w; v++) {
+                    uint16_t mask = 0; uint64_t m2 = G.es.Um_cand[win_ci][v];
+                    while (m2) { int c = ctz64(m2); m2 &= m2 - 1ULL; mask ^= qu[c]; }
+                    G.es.Q_Um_pair[u][v] = G.es.Q_Um_pair[v][u] = mask;
+                }
+            }
+        }
+
+        uint64_t upiv[64]; memset(upiv, 0, sizeof(upiv)); uint8_t hup[64]; memset(hup, 0, sizeof(hup));
+        for (int i = 0; i < dup; i++) { uint64_t tv = best_Up_K0[i]; while (tv) { int p = ctz64(tv); if (hup[p]) tv ^= upiv[p]; else { hup[p] = 1; upiv[p] = tv; break; } } }
+        int dy = 0; uint64_t Yin_K0[20];
+        for (int s = 0; s < d9 && dy < 20; s++) {
+            uint64_t tv = S9_vec[s]; int ind = 0;
+            while (tv) { int p = ctz64(tv); if (hup[p]) tv ^= upiv[p]; else { hup[p] = 1; upiv[p] = tv; ind = 1; break; } }
+            if (ind) Yin_K0[dy++] = S9_vec[s];
+        }
+        cur_s9_shift = s9_shift;
+        memcpy(cur_Up_K0, best_Up_K0, (size_t)dup << 3);
+        memcpy(cur_Yin_K0, Yin_K0, (size_t)dy << 3);
+
+        /* Fast Um-basis + lin_K0_F_base ostep rebuild (4-8x fewer XORs than K0-basis!) */
+        uint16_t lin_K0_F[64];
+        uint16_t c_S9_15 = 0;
+        {
+            uint16_t r2_f = 0;
+            for (int fi = 0; fi < 15; fi++) {
+                int bit = 0; uint16_t fm = F_mask[fi];
+                while (fm) { int ri = ctz16(fm); fm &= (uint16_t)(fm - 1u); bit ^= (int)((r2_out >> E_REM_LIST[ri]) & 1u); }
+                if (bit) r2_f |= (uint16_t)(1u << fi);
+            }
+            memcpy(lin_K0_F, G.es.lin_K0_F_base, (size_t)d0 << 1);
+            c_S9_15 = r2_f;
+            uint64_t sm = s9_shift;
+            while (sm) {
+                int a = ctz64(sm); sm &= sm - 1ULL; c_S9_15 ^= lin_K0_F[a];
+                uint64_t sm2 = sm;
+                while (sm2) { int b = ctz64(sm2); sm2 &= sm2 - 1ULL; c_S9_15 ^= G.es.Q_pair[a][b]; }
+            }
+            sm = s9_shift;
+            while (sm) {
+                int b = ctz64(sm); sm &= sm - 1ULL;
+                const uint16_t *qb = G.es.Q_pair[b];
+                for (int i = 0; i < d0; i++) lin_K0_F[i] ^= qb[i];
+            }
+        }
+        uint16_t l_U_15[32], l_Y_15[20]; memset(l_U_15, 0, sizeof(l_U_15)); memset(l_Y_15, 0, sizeof(l_Y_15));
+        uint64_t B1_S9[25]; memcpy(B1_S9, B1_out, 200);
+        { uint64_t sm = s9_shift; while (sm) { int b = ctz64(sm); sm &= sm - 1ULL; for (int l = 0; l < 25; l++) B1_S9[l] ^= G.es.dB1_K0[b][l]; } }
+        int dum_w = G.es.dum_cand[win_ci];
+        uint16_t l_Um_15[48];
+        for (int u = 0; u < dum_w; u++) {
+            uint16_t lv = G.es.Um_quad_15[u]; uint64_t mm = G.es.Um_cand[win_ci][u];
+            while (mm) { int b = ctz64(mm); mm &= mm - 1ULL; lv ^= lin_K0_F[b]; }
+            l_Um_15[u] = lv;
+        }
+        for (int i = 0; i < dup; i++) {
+            memset(G.es.dB1_U[i], 0, 200);
+            uint16_t lv15 = 0; uint64_t mu = best_Up_Um[i];
+            while (mu) {
+                int u = ctz64(mu); mu &= mu - 1ULL;
+                lv15 ^= l_Um_15[u];
+                for (int l = 0; l < 25; l++) G.es.dB1_U[i][l] ^= G.es.dB1_Um[u][l];
+                const uint16_t *qu = G.es.Q_Um_pair[u];
+                uint64_t m2 = mu; while (m2) { int v = ctz64(m2); m2 &= m2 - 1ULL; lv15 ^= qu[v]; }
+            }
+            l_U_15[i] = lv15;
+        }
+        for (int j = 0; j < dy; j++) {
+            memset(G.es.dB1_Y[j], 0, 200);
+            uint16_t lv15 = 0; uint64_t mm = Yin_K0[j];
+            while (mm) {
+                int b = ctz64(mm); mm &= mm - 1ULL; lv15 ^= lin_K0_F[b];
+                for (int l = 0; l < 25; l++) G.es.dB1_Y[j][l] ^= G.es.dB1_K0[b][l];
+                const uint16_t *qb = G.es.Q_pair[b];
+                uint64_t m2 = mm; while (m2) { int c = ctz64(m2); m2 &= m2 - 1ULL; lv15 ^= qb[c]; }
+            }
+            l_Y_15[j] = lv15;
+        }
+
+        uint16_t Q_Us[32][32]; memset(Q_Us, 0, sizeof(Q_Us));
+        uint16_t C_UY[20][32]; memset(C_UY, 0, sizeof(C_UY));
+        uint16_t Q_YY[20][20]; memset(Q_YY, 0, sizeof(Q_YY));
+        uint32_t C_lin[20][4]; memset(C_lin, 0, sizeof(C_lin));
+
+        for (int a = 0; a < dup; a++) {
+            uint16_t rUm[48]; memset(rUm, 0, (size_t)dum_w << 1);
+            uint16_t rUK[64]; memset(rUK, 0, (size_t)d0 << 1);
+            uint64_t mu = best_Up_Um[a];
+            while (mu) {
+                int u = ctz64(mu); mu &= mu - 1ULL;
+                const uint16_t *qu = G.es.Q_Um_pair[u];
+                for (int v = 0; v < dum_w; v++) rUm[v] ^= qu[v];
+                const uint16_t *qk = G.es.Q_Um_K0[u];
+                for (int c = 0; c < d0; c++) rUK[c] ^= qk[c];
+            }
+            for (int b = a + 1; b < dup; b++) {
+                uint16_t mask = 0; uint64_t m2 = best_Up_Um[b];
+                while (m2) { int v = ctz64(m2); m2 &= m2 - 1ULL; mask ^= rUm[v]; }
+                Q_Us[a][b] = Q_Us[b][a] = (uint16_t)(mask >> k);
+            }
+            for (int j = 0; j < dy; j++) {
+                uint16_t mask = 0; uint64_t m2 = Yin_K0[j];
+                while (m2) { int c = ctz64(m2); m2 &= m2 - 1ULL; mask ^= rUK[c]; }
+                C_UY[j][a] = mask;
+                for (int t = 0; t < k; t++) if ((mask >> t) & 1u) C_lin[j][t] |= 1u << a;
+            }
+        }
+        for (int j1 = 0; j1 < dy; j1++) {
+            uint16_t rY[64]; memset(rY, 0, (size_t)d0 << 1);
+            uint64_t mm = Yin_K0[j1];
+            while (mm) {
+                int b = ctz64(mm); mm &= mm - 1ULL;
+                const uint16_t *qb = G.es.Q_pair[b];
+                for (int c = 0; c < d0; c++) rY[c] ^= qb[c];
+            }
+            for (int j2 = j1 + 1; j2 < dy; j2++) {
+                uint16_t mask = 0; uint64_t m2 = Yin_K0[j2];
+                while (m2) { int c = ctz64(m2); m2 &= m2 - 1ULL; mask ^= rY[c]; }
+                Q_YY[j1][j2] = Q_YY[j2][j1] = mask;
+            }
+        }
+
+        uint32_t L_k[4]; memset(L_k, 0, sizeof(L_k));
+        for (int t = 0; t < k; t++) for (int a = 0; a < dup; a++) if ((l_U_15[a] >> t) & 1u) L_k[t] |= 1u << a;
+        uint16_t cur_c15 = c_S9_15;
+        uint16_t cur_lU[32]; memcpy(cur_lU, l_U_15, sizeof(cur_lU));
+        uint64_t B1_y[25]; memcpy(B1_y, B1_S9, 200);
+
+        if (e_audit_mode == 1) return 0;
+        if (e_audit_mode == 2) continue;
+
+        uint32_t y_mask = 0;
+        uint32_t ny_lim = 1u << (dy < 20 ? dy : 20);
+        int e_fast = e_rem;
+
+        for (uint32_t ystep = 0; ystep < ny_lim; ystep++) {
+            if (!cap_allows(4000ULL)) goto done_cap;
+            if (ystep > 0) {
+                uint32_t yg = ystep ^ (ystep >> 1);
+                int jb = ctz32(yg ^ y_mask);
+                cur_c15 ^= l_Y_15[jb];
+                uint32_t ym = y_mask;
+                while (ym) { int j2 = ctz32(ym); ym &= ym - 1u; cur_c15 ^= Q_YY[jb][j2]; }
+                y_mask = yg;
+                for (int t = 0; t < k; t++) L_k[t] ^= C_lin[jb][t];
+                for (int a = 0; a < dup; a++) cur_lU[a] ^= C_UY[jb][a];
+                for (int l = 0; l < 25; l++) B1_y[l] ^= G.es.dB1_Y[jb][l];
+            }
+            uint32_t rrow[4]; uint8_t rrhs[4], r_piv[4]; int r_ok = 1, nr_p = 0;
+            for (int t = 0; t < k; t++) { rrow[t] = L_k[t]; rrhs[t] = (uint8_t)((cur_c15 >> t) & 1u); }
+            for (int t = 0; t < k; t++) {
+                uint32_t v = rrow[t]; int rh = rrhs[t];
+                for (int p = 0; p < nr_p; p++) if ((v >> r_piv[p]) & 1u) { v ^= rrow[p]; rh ^= rrhs[p]; }
+                if (!v) { if (rh) { r_ok = 0; break; } continue; }
+                int pc = ctz32(v);
+                for (int p = 0; p < nr_p; p++) if ((rrow[p] >> pc) & 1u) { rrow[p] ^= v; rrhs[p] ^= (uint8_t)rh; }
+                rrow[nr_p] = v; rrhs[nr_p] = (uint8_t)rh; r_piv[nr_p] = (uint8_t)pc; nr_p++;
+            }
+            if (!r_ok) { g_wops_es += 1800ULL; continue; }
+            uint32_t piv_mask = 0, u0 = 0; uint8_t rhs_pmask = 0;
+            for (int p = 0; p < nr_p; p++) { piv_mask |= 1u << r_piv[p]; if (rrhs[p]) { u0 |= 1u << r_piv[p]; rhs_pmask |= (uint8_t)(1u << p); } }
+            int fc[32], dw = 0; uint32_t W_vec[32]; uint8_t pmask[32];
+            for (int c = 0; c < dup; c++) if (!((piv_mask >> c) & 1u)) {
+                fc[dw] = c; uint32_t wv = 1u << c; uint8_t pm = 0;
+                for (int p = 0; p < nr_p; p++) if ((rrow[p] >> c) & 1u) { wv |= 1u << r_piv[p]; pm |= (uint8_t)(1u << p); }
+                W_vec[dw] = wv; pmask[dw] = pm; dw++;
+            }
+            if (dw < 13) { g_wops_es += 2600ULL; continue; }
+            int d_blk = dw - 8; if (d_blk > 14) d_blk = 14;
+            int dw_use = 8 + d_blk;
+
+            /* Pre-check & charge FULL y_in rebuild + SWAR + EqMajor LUT_XX init256 + build_dB1_W BEFORE running! */
+            uint64_t yin_cost = yin_total_wops(nr_p, dup, dw_use, e_fast, d_blk);
+            if (!cap_allows(yin_cost + 4000ULL)) { g_wops_es += 2800ULL; goto done_cap; }
+            g_wops_es += yin_cost;
+
+            uint16_t c_w = (uint16_t)(cur_c15 >> k);
+            uint32_t u0t = u0;
+            while (u0t) {
+                int a = ctz32(u0t); u0t &= u0t - 1u;
+                c_w ^= (uint16_t)(cur_lU[a] >> k);
+                uint32_t u0t2 = u0t;
+                while (u0t2) { int b = ctz32(u0t2); u0t2 &= u0t2 - 1u; c_w ^= Q_Us[a][b]; }
+            }
+            int np_masks = 1 << nr_p;
+            uint16_t P_SUM[16][32], PP_SUM[16][16], P_SELF[16];
+            memset(P_SUM[0], 0, (size_t)dup << 1); P_SELF[0] = 0;
+            for (int p = 0; p < nr_p; p++) {
+                int bit = 1 << p, rp = r_piv[p];
+                for (int mk = 0; mk < bit; mk++) {
+                    for (int c = 0; c < dup; c++) P_SUM[mk | bit][c] = P_SUM[mk][c] ^ Q_Us[rp][c];
+                    P_SELF[mk | bit] = P_SELF[mk] ^ P_SUM[mk][rp];
+                }
+            }
+            for (int m1 = 0; m1 < np_masks; m1++) {
+                PP_SUM[m1][0] = 0;
+                for (int p = 0; p < nr_p; p++) {
+                    int bit = 1 << p, rp = r_piv[p];
+                    for (int m2 = 0; m2 < bit; m2++) PP_SUM[m1][m2 | bit] = PP_SUM[m1][m2] ^ P_SUM[m1][rp];
+                }
+            }
+            uint16_t l_eff[32];
+            for (int c = 0; c < dup; c++) {
+                uint16_t v = (uint16_t)(cur_lU[c] >> k);
+                uint32_t um = u0; while (um) { int a = ctz32(um); um &= um - 1u; v ^= Q_Us[a][c]; }
+                l_eff[c] = v;
+            }
+            uint16_t L_SUM[16]; L_SUM[0] = 0;
+            for (int p = 0; p < nr_p; p++) { int bit = 1 << p, rp = r_piv[p]; for (int mk = 0; mk < bit; mk++) L_SUM[mk | bit] = L_SUM[mk] ^ l_eff[rp]; }
+
+            uint16_t l_w[22], q_w[22][22];
+            for (int a = 0; a < dw_use; a++) {
+                int ca = fc[a]; uint8_t pa = pmask[a];
+                l_w[a] = l_eff[ca] ^ L_SUM[pa] ^ P_SUM[pa][ca] ^ P_SELF[pa];
+                q_w[a][a] = 0;
+            }
+            for (int a = 0; a < dw_use; a++) {
+                int ca = fc[a]; uint8_t pa = pmask[a];
+                for (int b = a + 1; b < dw_use; b++) {
+                    int cb = fc[b]; uint8_t pb = pmask[b];
+                    q_w[a][b] = q_w[b][a] = Q_Us[ca][cb] ^ P_SUM[pa][cb] ^ P_SUM[pb][ca] ^ PP_SUM[pa][pb];
+                }
+            }
+
+            /* Pure 7-primitive SWAR 8x8 transpose -> equation-major l_e[16], q28[16], q_w_e[14][16] */
+            uint8_t l_e[16], q_w_e[14][16]; uint32_t q28[16];
+            {
+                uint64_t lo = 0, hi = 0;
+                for (int a = 0; a < 8; a++) { lo |= ((uint64_t)(l_w[a] & 0xFFu)) << (a << 3); hi |= ((uint64_t)(l_w[a] >> 8)) << (a << 3); }
+                lo = transpose8x8(lo); hi = transpose8x8(hi);
+                for (int e = 0; e < 8; e++) { l_e[e] = (uint8_t)(lo >> (e << 3)); l_e[e + 8] = (uint8_t)(hi >> (e << 3)); }
+            }
+            {
+                uint16_t qp[32]; int pi = 0;
+                for (int a = 0; a < 8; a++) for (int b = a + 1; b < 8; b++) qp[pi++] = q_w[a][b];
+                qp[28] = qp[29] = qp[30] = qp[31] = 0;
+                memset(q28, 0, sizeof(q28));
+                for (int blk = 0; blk < 4; blk++) {
+                    uint64_t lo = 0, hi = 0; int b0 = blk << 3;
+                    for (int i = 0; i < 8; i++) { lo |= ((uint64_t)(qp[b0 + i] & 0xFFu)) << (i << 3); hi |= ((uint64_t)(qp[b0 + i] >> 8)) << (i << 3); }
+                    lo = transpose8x8(lo); hi = transpose8x8(hi);
+                    for (int e = 0; e < 8; e++) {
+                        q28[e]     |= ((uint32_t)((lo >> (e << 3)) & 0xFFULL)) << b0;
+                        q28[e + 8] |= ((uint32_t)((hi >> (e << 3)) & 0xFFULL)) << b0;
+                    }
+                }
+            }
+            for (int bi = 0; bi < d_blk; bi++) {
+                int wi = 8 + bi; uint64_t lo = 0, hi = 0;
+                for (int a = 0; a < 8; a++) { lo |= ((uint64_t)(q_w[wi][a] & 0xFFu)) << (a << 3); hi |= ((uint64_t)(q_w[wi][a] >> 8)) << (a << 3); }
+                lo = transpose8x8(lo); hi = transpose8x8(hi);
+                for (int e = 0; e < 8; e++) { q_w_e[bi][e] = (uint8_t)(lo >> (e << 3)); q_w_e[bi][e + 8] = (uint8_t)(hi >> (e << 3)); }
+            }
+
+            /* Literal 16-Register Equation-Major LUT4+LUT_XX + QMAP/QP 256-bit FES Init (in G.es union!) */
+            for (int e = 0; e < e_fast; e++) {
+                uint64_t fill = ((c_w >> e) & 1u) ? ~0ULL : 0ULL;
+                uint8_t lm = l_e[e]; uint32_t qm28 = q28[e];
+                u256 fv = u256_xor((u256){{fill, fill, fill, fill}}, u256_xor(LUT4_LO[lm & 15], LUT4_HI[lm >> 4]));
+                fv = u256_xor(fv, LUT_XX[0][qm28 & 15u]);
+                fv = u256_xor(fv, LUT_XX[1][(qm28 >> 4) & 15u]);
+                fv = u256_xor(fv, LUT_XX[2][(qm28 >> 8) & 15u]);
+                fv = u256_xor(fv, LUT_XX[3][(qm28 >> 12) & 15u]);
+                fv = u256_xor(fv, LUT_XX[4][(qm28 >> 16) & 15u]);
+                fv = u256_xor(fv, LUT_XX[5][(qm28 >> 20) & 15u]);
+                fv = u256_xor(fv, LUT_XX[6][(qm28 >> 24) & 15u]);
+                G.es.fes_f[e] = fv;
+            }
+            for (int bi = 0; bi < d_blk; bi++) {
+                int wi = 8 + bi;
+                uint16_t df0 = l_w[wi] ^ (bi >= 1 ? q_w[wi][wi - 1] : 0u);
+                for (int e = 0; e < e_fast; e++) {
+                    uint64_t fill = ((df0 >> e) & 1u) ? ~0ULL : 0ULL;
+                    uint8_t lm = q_w_e[bi][e];
+                    G.es.fes_d[bi][e] = u256_xor((u256){{fill, fill, fill, fill}}, u256_xor(LUT4_LO[lm & 15], LUT4_HI[lm >> 4]));
+                }
+            }
+            {
+                int qnxt = 0;
+                for (int a = 0; a < d_blk; a++) for (int b = a + 1; b < d_blk; b++) {
+                    G.es.fes_pt[a][b] = G.es.fes_pt[b][a] = (uint8_t)qnxt;
+                    uint16_t qv = q_w[8 + a][8 + b];
+                    for (int e = 0; e < e_fast; e++) {
+                        uint64_t fill = ((qv >> e) & 1u) ? ~0ULL : 0ULL;
+                        G.es.fes_qp[qnxt][e] = (u256){{fill, fill, fill, fill}};
+                    }
+                    qnxt++;
+                }
+                static const uint8_t QA[10] = {0,0,1,0,1,2,0,1,2,3};
+                static const uint8_t QB[10] = {1,2,2,3,3,3,4,4,4,4};
+                for (int qi = 0; qi < 10; qi++) {
+                    int idx = G.es.fes_pt[QA[qi]][QB[qi]];
+                    for (int e = 0; e < e_fast; e++) G.es.fes_qmap[qi][e] = G.es.fes_qp[idx][e];
+                }
+            }
+
+            /* Literal 16-Register 256-Bit Direct B1 Basis Build (P_dB1, B1_w0, dB1_W[0..dw_use-1]) */
+            memset(G.es.P_dB1[0], 0, sizeof(G.es.P_dB1[0]));
+            for (int p = 0; p < nr_p; p++) {
+                int bit = 1 << p; u256 rp_b1[7];
+                pack25_to_u256(G.es.dB1_U[r_piv[p]], rp_b1);
+                for (int mk = 0; mk < bit; mk++)
+                    for (int g = 0; g < 7; g++) G.es.P_dB1[mk | bit][g] = u256_xor(G.es.P_dB1[mk][g], rp_b1[g]);
+            }
+            {
+                u256 by_p[7]; pack25_to_u256(B1_y, by_p);
+                for (int g = 0; g < 7; g++) G.es.B1_w0[g] = u256_xor(by_p[g], G.es.P_dB1[rhs_pmask][g]);
+            }
+            for (int a = 0; a < dw_use; a++) {
+                u256 ua[7]; pack25_to_u256(G.es.dB1_U[fc[a]], ua);
+                uint8_t pa = pmask[a];
+                for (int g = 0; g < 7; g++) G.es.dB1_W[a][g] = u256_xor(ua[g], G.es.P_dB1[pa][g]);
+            }
+
+            /* Literal Strict 16-Register Four-Half B=32 Equation-Outer Blocked-Gray FES (b32_4p, 65..82 ops/step!) */
+            uint64_t wops_per_step = bg32_step_wops(e_fast);
+            uint64_t blk32_wops = wops_per_step << 5;
+            uint32_t n_steps = 1u << d_blk; /* always >= 32 and multiple of 32 since d_blk >= 5 */
+
+            for (uint32_t base_s = 0; base_s < n_steps; base_s += 32u) {
+                if (!cap_allows(blk32_wops + 4000ULL)) goto done_cap;
+                if (base_s > 0u) {
+                    int b0 = ctz32(base_s); uint32_t sh = base_s & (base_s - 1u);
+                    const u256 *qp0 = G.es.fes_qp[G.es.fes_pt[0][b0]];
+                    const u256 *qp1 = G.es.fes_qp[G.es.fes_pt[1][b0]];
+                    const u256 *qp2 = G.es.fes_qp[G.es.fes_pt[2][b0]];
+                    const u256 *qp3 = G.es.fes_qp[G.es.fes_pt[3][b0]];
+                    const u256 *qp4 = G.es.fes_qp[G.es.fes_pt[4][b0]];
+                    if (sh) {
+                        int b1 = ctz32(sh);
+                        const u256 *qpb = G.es.fes_qp[G.es.fes_pt[b1][b0]];
+                        for (int e = 0; e < e_fast; e++) {
+                            u256 db0 = u256_xor(G.es.fes_d[b0][e], qpb[e]);
+                            G.es.fes_d[b0][e] = db0;
+                            G.es.fes_f[e] = u256_xor(G.es.fes_f[e], db0);
+                            G.es.fes_d[0][e] = u256_xor(G.es.fes_d[0][e], qp0[e]);
+                            G.es.fes_d[1][e] = u256_xor(G.es.fes_d[1][e], qp1[e]);
+                            G.es.fes_d[2][e] = u256_xor(G.es.fes_d[2][e], qp2[e]);
+                            G.es.fes_d[3][e] = u256_xor(G.es.fes_d[3][e], qp3[e]);
+                            G.es.fes_d[4][e] = u256_xor(G.es.fes_d[4][e], qp4[e]);
+                        }
+                    } else {
+                        for (int e = 0; e < e_fast; e++) {
+                            G.es.fes_f[e] = u256_xor(G.es.fes_f[e], G.es.fes_d[b0][e]);
+                            G.es.fes_d[0][e] = u256_xor(G.es.fes_d[0][e], qp0[e]);
+                            G.es.fes_d[1][e] = u256_xor(G.es.fes_d[1][e], qp1[e]);
+                            G.es.fes_d[2][e] = u256_xor(G.es.fes_d[2][e], qp2[e]);
+                            G.es.fes_d[3][e] = u256_xor(G.es.fes_d[3][e], qp3[e]);
+                            G.es.fes_d[4][e] = u256_xor(G.es.fes_d[4][e], qp4[e]);
+                        }
+                    }
+                }
+                g_wops_ev += blk32_wops;
+                *out_steps += 32u;
+
+                for (int h = 0; h < 4; h++) {
+                    u256 ha[8];
+                    for (int e = 0; e < e_fast; e++) {
+                        u256 f = G.es.fes_f[e], d0 = G.es.fes_d[0][e], d1 = G.es.fes_d[1][e], d2 = G.es.fes_d[2][e];
+                        if (h == 1) {
+                            f  = u256_xor(f,  G.es.fes_d[3][e]);
+                            d0 = u256_xor(d0, G.es.fes_qmap[3][e]);
+                            d1 = u256_xor(d1, G.es.fes_qmap[4][e]);
+                            d2 = u256_xor(d2, G.es.fes_qmap[5][e]);
+                        } else if (h == 2) {
+                            f  = u256_xor(f,  G.es.fes_d[4][e]);
+                            d0 = u256_xor(d0, G.es.fes_qmap[6][e]);
+                            d1 = u256_xor(d1, G.es.fes_qmap[7][e]);
+                            d2 = u256_xor(d2, G.es.fes_qmap[8][e]);
+                        } else if (h == 3) {
+                            u256 d3 = u256_xor(G.es.fes_d[3][e], G.es.fes_qmap[9][e]);
+                            G.es.fes_d[3][e] = d3;
+                            f  = u256_xor(f,  d3);
+                            d0 = u256_xor(d0, G.es.fes_qmap[3][e]);
+                            d1 = u256_xor(d1, G.es.fes_qmap[4][e]);
+                            d2 = u256_xor(d2, G.es.fes_qmap[5][e]);
+                        }
+                        u256 q01 = G.es.fes_qmap[0][e], q02 = G.es.fes_qmap[1][e], q12 = G.es.fes_qmap[2][e];
+                        u256 t0, t1, t2, t3, t4, t5, t6, t7;
+                        t0 = f;
+                        f = u256_xor(f, d0); t1 = f;
+                        f = u256_xor(f, d1); t2 = f;
+                        d0 = u256_xor(d0, q01); f = u256_xor(f, d0); t3 = f;
+                        f = u256_xor(f, d2); t4 = f;
+                        d0 = u256_xor(d0, q02); f = u256_xor(f, d0); t5 = f;
+                        d1 = u256_xor(d1, q12); f = u256_xor(f, d1); t6 = f;
+                        d0 = u256_xor(d0, q01); f = u256_xor(f, d0); t7 = f;
+                        if (e == 0) {
+                            ha[0]=t0; ha[1]=t1; ha[2]=t2; ha[3]=t3; ha[4]=t4; ha[5]=t5; ha[6]=t6; ha[7]=t7;
+                        } else {
+                            ha[0]=u256_or(ha[0],t0); ha[1]=u256_or(ha[1],t1); ha[2]=u256_or(ha[2],t2); ha[3]=u256_or(ha[3],t3);
+                            ha[4]=u256_or(ha[4],t4); ha[5]=u256_or(ha[5],t5); ha[6]=u256_or(ha[6],t6); ha[7]=u256_or(ha[7],t7);
+                        }
+                        G.es.fes_f[e] = f; G.es.fes_d[0][e] = d0; G.es.fes_d[1][e] = d1;
+                        if (h > 0) G.es.fes_d[2][e] = d2;
+                    }
+                    u256 hand = u256_and(u256_and(u256_and(ha[0], ha[1]), u256_and(ha[2], ha[3])),
+                                         u256_and(u256_and(ha[4], ha[5]), u256_and(ha[6], ha[7])));
+                    if (u256_has_zero(hand)) {
+                        g_wops_ev += 48ULL; /* audited 40 literal 16-reg ops: 8-reg spill + 8-word scan */
+                        uint32_t hbase = base_s + ((uint32_t)h << 3);
+                        for (uint32_t bi = 0; bi < 8u; bi++) {
+                            if (!u256_has_zero(ha[bi])) continue;
+                            uint32_t step = hbase + bi;
+                            uint32_t g_out = step ^ (step >> 1);
+                            for (int w = 0; w < 4; w++) {
+                                uint64_t surv = ~ha[bi].w[w];
+                                while (surv) {
+                                    if (!cap_allows(4000ULL)) goto done_cap;
+                                    int lane = (w << 6) + ctz64(surv); surv &= surv - 1ULL;
+                                    uint32_t w_bits = (uint32_t)lane | (g_out << 8);
+                                    g_wops_ev += 220ULL;
+                                    u256 b1w[7];
+                                    for (int g = 0; g < 7; g++) b1w[g] = G.es.B1_w0[g];
+                                    uint32_t wm = w_bits;
+                                    while (wm) {
+                                        int a = ctz32(wm); wm &= wm - 1u;
+                                        for (int g = 0; g < 7; g++) b1w[g] = u256_xor(b1w[g], G.es.dB1_W[a][g]);
+                                        g_wops_ev += 22ULL;
+                                    }
+                                    for (int g = 0; g < 7; g++) r2_buf_B1_w[r2_buf_cnt][g] = b1w[g];
+                                    r2_buf_ym[r2_buf_cnt] = y_mask;
+                                    r2_buf_u0[r2_buf_cnt] = u0;
+                                    r2_buf_w[r2_buf_cnt]  = w_bits;
+                                    memcpy(r2_buf_W[r2_buf_cnt], W_vec, (size_t)dw_use << 2);
+                                    r2_buf_cnt++;
+                                    if (r2_buf_cnt == 4) {
+                                        if (!cap_allows(5000ULL)) goto done_cap;
+                                        if (flush_r2_batch4(M_out, cur_s9_shift, cur_Yin_K0, cur_Up_K0, r2_buf_ym, r2_buf_u0, r2_buf_w, r2_buf_W, r2_buf_B1_w, 4, M1, ST1, msgA, msgB, dig, out_r2hits)) return 1;
+                                        r2_buf_cnt = 0;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (r2_buf_cnt > 0 && cap_allows(5000ULL)) {
+            if (flush_r2_batch4(M_out, cur_s9_shift, cur_Yin_K0, cur_Up_K0, r2_buf_ym, r2_buf_u0, r2_buf_w, r2_buf_W, r2_buf_B1_w, r2_buf_cnt, M1, ST1, msgA, msgB, dig, out_r2hits)) return 1;
+            r2_buf_cnt = 0;
+        }
+    }
+done_cap:
+    if (r2_buf_cnt > 0 && cap_allows(5000ULL)) {
+        if (flush_r2_batch4(M_out, cur_s9_shift, cur_Yin_K0, cur_Up_K0, r2_buf_ym, r2_buf_u0, r2_buf_w, r2_buf_W, r2_buf_B1_w, r2_buf_cnt, M1, ST1, msgA, msgB, dig, out_r2hits)) return 1;
+    }
+    return 0;
+}
+
+/* Full per-seed solver entry point (zero advice, zero preprocessing, hard-capped) */
+typedef struct {
+    int win, nin, d0, m, dw, tot_cf;
+    uint64_t comps_tot, comps_p, comps_c, comps_es, comps_ev, wops_tot, r2hits, steps;
+    uint8_t msgA[271], msgB[271], dig[32];
+} SeedResult;
+
+static void solve_seed(const uint8_t seed32[32], uint64_t static_p_wops, uint64_t cap_wops, int stop_stage, SeedResult *res) {
+    memset(res, 0, sizeof(*res));
+    g_wops_p = static_p_wops; g_wops_c = 0; g_wops_es = 0; g_wops_ev = 0;
+    g_wops_cap = cap_wops;
+
+    /* Stage P4: 4-way 256-bit M1 sculpting (1,536 FIPS 202 SHAKE256 first blocks = 384 calls, top-8 kept) */
+    uint64_t top_M1[8][25], top_ST1[8][25]; int top_dec[8];
+    for (int i = 0; i < 8; i++) top_dec[i] = -1;
+    {
+        u256 m1_sh[25]; memset(m1_sh, 0, sizeof(m1_sh));
+        for (int l = 0; l < 4; l++) {
+            uint64_t v = 0; int b0 = l << 3;
+            for (int b = 0; b < 8; b++) v |= ((uint64_t)seed32[b0 + b]) << (b << 3);
+            m1_sh[l] = (u256){{v, v, v, v}};
+        }
+        for (int k = 0; k < 4; k++) {
+            m1_sh[4].w[k] = (uint64_t)k | (0x1FULL << 8);
+            m1_sh[16].w[k] = (0x80ULL << 56);
+        }
+        int sh_lane = 17;
+        for (int b4 = 0; b4 < 48; b4++) {
+            if (!cap_allows(16000ULL)) break;
+            u256 cin[25], cout[25]; memset(cin, 0, sizeof(cin));
+            for (int l = 0; l < 2; l++) {
+                if (sh_lane >= 17) {
+                    keccak_p_4way(m1_sh, m1_sh, 24);
+                    g_wops_p += 12600ULL; /* audited 4-way 24-round Keccak-p[1600,24] SHAKE256 squeeze */
+                    sh_lane = 0;
+                }
+                cin[l] = m1_sh[sh_lane++];
+            }
+            keccak_p_4way(cin, cout, 5);
+            for (int k = 0; k < 4; k++) {
+                uint64_t b2 = ~(cout[17].w[k] ^ cout[22].w[k]);
+                uint64_t b3 = ~(cout[18].w[k] ^ cout[23].w[k]);
+                uint64_t b4v = ~(cout[19].w[k] ^ cout[24].w[k]);
+                uint8_t p8 = (uint8_t)(0x86u ^ (uint8_t)(cout[16].w[k] >> 56));
+                uint8_t c41 = (uint8_t)(cout[21].w[k] >> 56);
+                int dec = 200 - (pop64(b2 | rol64(b4v, 14)) + pop64(b3) + pop32((uint8_t)(~(p8 ^ c41))));
+                if (dec > top_dec[7]) {
+                    int pos = 7;
+                    while (pos > 0 && dec > top_dec[pos - 1]) {
+                        top_dec[pos] = top_dec[pos - 1];
+                        memcpy(top_M1[pos], top_M1[pos - 1], 200); memcpy(top_ST1[pos], top_ST1[pos - 1], 200);
+                        pos--;
+                    }
+                    top_dec[pos] = dec;
+                    for (int l = 0; l < 25; l++) { top_M1[pos][l] = cin[l].w[k]; top_ST1[pos][l] = cout[l].w[k]; }
+                }
+            }
+            g_wops_p += 6420ULL; /* 4 full unit-cost 5-round target permutations (4*1355=5420 wops, zero discount) + 1000 wops M1 scoring wrapper */
+        }
+    }
+    if (stop_stage == 1) goto finish;
+
+    /* Stage C: Dead-R1-Filtered A1d Hillclimb + D0-First CDCL + Coset-Exact extract_v */
+    if (!cap_allows(25000ULL)) goto finish;
+    shake256_init_tag(&g_crng, seed32, 4u, &g_wops_c);
+    uint64_t base_A1d[25]; memset(base_A1d, 0, sizeof(base_A1d)); uint8_t var_rows[64]; int n_var_rows = 0;
+    for (int i = 0; i < N_ACT_ROWS; i++) {
+        if (ACT_NC[i] <= 1) { const uint64_t *lvp = LINV_POOL[ACT_OFF[i]]; for (int l = 0; l < 25; l++) base_A1d[l] ^= lvp[l]; }
+        else var_rows[n_var_rows++] = (uint8_t)i;
+    }
+    int got_v = 0, used_m1 = 0, tot_cf = 0;
+    for (int att = 0; att < 80 && !got_v && cap_allows(2600000ULL); att++) {
+        int mi = (att >> 1) & 7;
+        const uint64_t *ST1 = top_ST1[mi];
+        uint64_t C1[8]; for (int i = 0; i < 8; i++) C1[i] = ST1[17 + i];
+        uint8_t pad = (uint8_t)(0x86u ^ (uint8_t)(ST1[16] >> 56));
+        uint8_t cdiff[200];
+        for (int i = 0; i < N_CAP_PAIRS; i++) {
+            const CapPair *cp = &CAP_PAIRS[i];
+            int b0 = (cp->lane0 == 16) ? (int)((pad >> (cp->z - 56)) & 1u) : (int)((C1[cp->lane0 - 17] >> cp->z) & 1ULL);
+            int b1 = (int)((C1[cp->lane1 - 17] >> cp->z) & 1ULL);
+            cdiff[i] = (uint8_t)(b0 ^ b1);
+        }
+
+        uint64_t A1d[25], B1d[25]; memset(A1d, 0, sizeof(A1d)); memset(B1d, 0, sizeof(B1d)); uint8_t ch[64]; memset(ch, 0, sizeof(ch));
+        int bgsc = 1 << 29;
+        for (int kd = 0; kd < 16; kd++) {
+            uint8_t tc[64]; memset(tc, 0, sizeof(tc)); uint64_t cA[25]; memcpy(cA, base_A1d, 200);
+            for (int vi = 0; vi < n_var_rows; vi++) {
+                int i = var_rows[vi];
+                int k = rand_mod_small(&g_crng, ACT_NC[i], &g_wops_c); tc[i] = (uint8_t)k;
+                const uint64_t *lvp = LINV_POOL[ACT_OFF[i] + k];
+                for (int l = 0; l < 25; l++) cA[l] ^= lvp[l];
+            }
+            int nz = 0, w3 = 0;
+            for (int y = 0; y < 5; y++) {
+                int b = mul5(y); uint64_t a0 = cA[b], a1 = cA[b+1], a2 = cA[b+2], a3 = cA[b+3], a4 = cA[b+4];
+                nz += pop64(a0 | a1 | a2 | a3 | a4);
+                w3 += pop64((a0 | a1) & (a1 | a2) & (a2 | a3) & (a3 | a4) & (a4 | a0));
+            }
+            if (320 - nz > 28) continue;
+            int bad1 = 0, bad0 = eval_cap_pairs(cA, cdiff, &bad1, NULL);
+            if (bad0 > 0) continue;
+            int dr1 = count_dead_r1(cA, tc);
+            int sc = (nz << 1) + w3 + (bad1 << 2) + (bad1 << 1) + (dr1 << 10); /* +6*bad1 + 1024*dr1 */
+            if (sc < bgsc) { bgsc = sc; memcpy(A1d, cA, 200); memcpy(ch, tc, 64); }
+        }
+        g_wops_c += 220000ULL;
+        if (bgsc == (1 << 29)) continue;
+        for (int i = 0; i < N_ACT_ROWS; i++) {
+            if (ACT_NC[i] <= 1) continue;
+            int ok = ch[i], bk = ok; const uint64_t *ov = LINV_POOL[ACT_OFF[i] + ok];
+            for (int k = 0; k < ACT_NC[i]; k++) if (k != ok) {
+                const uint64_t *nv = LINV_POOL[ACT_OFF[i] + k]; uint64_t tA[25];
+                for (int l = 0; l < 25; l++) tA[l] = A1d[l] ^ ov[l] ^ nv[l];
+                int nz = 0, w3 = 0;
+                for (int y = 0; y < 5; y++) {
+                    int b = mul5(y); uint64_t a0 = tA[b], a1 = tA[b+1], a2 = tA[b+2], a3 = tA[b+3], a4 = tA[b+4];
+                    nz += pop64(a0 | a1 | a2 | a3 | a4);
+                    w3 += pop64((a0 | a1) & (a1 | a2) & (a2 | a3) & (a3 | a4) & (a4 | a0));
+                }
+                if (320 - nz > 28) continue;
+                int bad1 = 0, bad0 = eval_cap_pairs(tA, cdiff, &bad1, NULL);
+                if (bad0 > 0) continue;
+                ch[i] = (uint8_t)k; int dr1 = count_dead_r1(tA, ch); ch[i] = (uint8_t)ok;
+                int sc = (nz << 1) + w3 + (bad1 << 2) + (bad1 << 1) + (dr1 << 10);
+                if (sc < bgsc) { bgsc = sc; bk = k; }
+            }
+            if (bk != ok) { const uint64_t *nv = LINV_POOL[ACT_OFF[i] + bk]; for (int l = 0; l < 25; l++) A1d[l] ^= ov[l] ^ nv[l]; ch[i] = (uint8_t)bk; }
+        }
+        g_wops_c += 320000ULL;
+        memset(B1d, 0, 200);
+        for (int i = 0; i < N_ACT_ROWS; i++) {
+            int d = ACT_CANDS[i][ch[i]], by = mul5(ACT_Y[i]);
+            for (int x = 0; x < 5; x++) if ((d >> x) & 1) B1d[x + by] |= 1ULL << ACT_Z[i];
+        }
+        memset(CUR_NF, 0, sizeof(CUR_NF));
+        uint8_t ccnt[320], cays[320][5]; memset(ccnt, 0, sizeof(ccnt));
+        for (int i = 0; i < N_ACT_ROWS; i++) {
+            int k = ch[i];
+            for (int c = 0; c < ACT_R1_CNT[i][k]; c++) {
+                int col = ACT_R1_COL[i][k][c];
+                if (ccnt[col] < 5) cays[col][ccnt[col]] = ACT_R1_AY[i][k][c];
+                ccnt[col]++;
+            }
+        }
+        int dead_r1 = 0;
+        for (int col = 0; col < 320; col++) if (ccnt[col] >= 2) {
+            int ax = col >> 6, az = col & 63, cnt = ccnt[col] > 5 ? 5 : ccnt[col], sj = 0, mf = 999, nzero = 0;
+            for (int j = 0; j < cnt; j++) {
+                int ay = cays[col][j], by = mul5(ay), dout = 0;
+                for (int x = 0; x < 5; x++) if ((A1d[x + by] >> az) & 1ULL) dout |= 1 << x;
+                uint64_t m64 = dout ? (B0D_ALLOW[0][dout][0] | B0D_ALLOW[0][dout][1]) : 1ULL;
+                uint32_t okd = dout ? (A1_FREE_D[dout][ax] & (uint32_t)(m64 | (m64 >> 32))) : 1u;
+                int nf = pop32(okd);
+                if (nf == 0) nzero++;
+                if (nf < mf) { mf = nf; sj = j; }
+            }
+            if (nzero >= 2) { dead_r1 = 1; break; }
+            for (int j = 0; j < cnt; j++) if (j != sj) CUR_NF[(cays[col][j] << 6) + az] |= (uint8_t)(1u << ax);
+        }
+        if (dead_r1) continue;
+
+        uint8_t row_ban[320]; memset(row_ban, 1, sizeof(row_ban));
+        int dummy_b1 = 0; eval_cap_pairs(A1d, cdiff, &dummy_b1, row_ban);
+        int slack = (att < 16) ? 28 : (att < 32 ? 38 : 48);
+        for (int r = 0; r < 320; r++) if (ROW_CAP_CNT[r] && ((int)(shake256_u8(&g_crng, &g_wops_c) & 127u) < slack)) row_ban[r] = 0;
+
+        int cf = 0;
+        if (!cap_allows(2200000ULL)) break;
+        if (!sat_build_smart(A1d, C1, pad, row_ban)) continue;
+        int sat = sat_solve(50, 0, &cf);
+        tot_cf += cf;
+        if (sat != 1) continue;
+
+        for (int wr = 0; wr <= 5 && !got_v && cap_allows(6800000ULL); wr++) {
+            uint64_t DM[25]; memset(DM, 0, sizeof(DM));
+            for (int y = 0; y < 5; y++) {
+                int by = mul5(y);
+                for (int x = 0; x < 5; x++) {
+                    int lane = x + by; if (lane >= 17) continue;
+                    int xp = y, yp = MOD5[(x << 1) + y + (y << 1)], off = RHO[lane], zlim = (lane == 16) ? 56 : 64;
+                    for (int z = 0; z < zlim; z++) if (lv(S.B0d_v[xp][yp][(z + off) & 63]) ^ lv(S.D0d_v[x][z])) DM[lane] |= 1ULL << z;
+                }
+            }
+            int nin = extract_v(DM, A1d, B1d, C1, pad);
+            if (nin == 0 && g_R1_nblk > 0 && wr < 5) { /* fall through to exact rpiv warm-CDCL blocking */ }
+            else if (nin >= 68) {
+                if (!cap_allows(850000ULL)) break;
+                int d0 = build_k0_frozen(nin);
+                int min_d0 = (att < 12) ? 33 : (att < 24 ? 29 : 25);
+                if (d0 >= min_d0 && d0 <= 62) { got_v = 1; used_m1 = mi; res->d0 = d0; break; }
+                else break;
+            }
+            if (g_R1_nblk <= 0 || wr == 5) break;
+            uint16_t blk[80]; int nb = 0;
+            for (int ri = 0; ri < g_R1_nblk; ri++) {
+                int row = g_R1_blk_rows[ri], y = row >> 6, z = row & 63;
+                for (int x = 0; x < 5; x++) {
+                    uint16_t L = S.B0d_v[x][y][z]; if (L >= LIT_NONE) continue;
+                    uint16_t v = L >> 1; if (S.level[v] == 0) continue;
+                    uint16_t flit = L ^ (uint16_t)lv(L);
+                    int dup = 0; for (int j = 0; j < nb; j++) if ((blk[j] >> 1) == v) { dup = 1; break; }
+                    if (!dup && nb < 80) blk[nb++] = flit;
+                }
+            }
+            if (nb == 0) break;
+            if (!cap_allows(1000000ULL)) break;
+            if (nb == 1) { if (!bt_to(0)) break; if (!enq(blk[0], 0, 0)) break; }
+            else {
+                for (int k = 0; k < 2; k++) { int bi = k; for (int j = k + 1; j < nb; j++) if (S.level[blk[j] >> 1] > S.level[blk[bi] >> 1]) bi = j; uint16_t t = blk[k]; blk[k] = blk[bi]; blk[bi] = t; }
+                int l0 = S.level[blk[0] >> 1], l1 = S.level[blk[1] >> 1];
+                int32_t cid = add_learnt(blk, nb, nb < 16 ? nb : 16); if (cid < 0) break;
+                int cap_ok = 1;
+                for (int j = 0; j < nb; j++) { if (!cap_allows(25000ULL)) { cap_ok = 0; break; } bump(blk[j] >> 1); }
+                if (!cap_ok) break;
+                if (l0 > l1) { if (!bt_to(l1)) break; if (!enq(blk[0], 4, (uint16_t)cid)) break; } else { if (!bt_to(l0 > 0 ? l0 - 1 : 0)) break; }
+            }
+            if (!cap_allows(25000ULL)) break;
+            int wcf = 0; int wsat = sat_solve(10, 1, &wcf); tot_cf += wcf;
+            if (wsat != 1) break;
+        }
+    }
+    res->tot_cf = tot_cf;
+    res->nin = got_v ? g_V_dim : 0;
+    if (stop_stage == 2) goto finish;
+
+    /* Stage E */
+    if (got_v && cap_allows(7100000ULL)) {
+        int em = (stop_stage == 3) ? 1 : ((stop_stage == 4) ? 2 : 0);
+        res->win = stage_e_solve(top_M1[used_m1], top_ST1[used_m1], res->msgA, res->msgB, res->dig,
+                                 &res->m, &res->dw, &res->d0, &res->r2hits, &res->steps, em);
+    }
+
+finish:
+    res->wops_tot = total_wops();
+}
+
+/* ======================== END AUDITED SOLVER CORE ======================== */
+
+/* Unaudited CLI / I/O Harness (NOT part of solver core; excluded from opcode audit) */
+static uint64_t cli_xs64(uint64_t *s) {
+    uint64_t x = *s; x ^= x << 13; x ^= x >> 7; x ^= x << 17; *s = x; return x;
+}
+static int cli_parse_hex32(const char *s, uint8_t out[32]) {
+    for (int i = 0; i < 32; i++) {
+        int hi = s[i << 1], lo = s[(i << 1) + 1];
+        if (!hi || !lo) return 0;
+        int vh = (hi >= '0' && hi <= '9') ? (hi - '0') : ((hi >= 'a' && hi <= 'f') ? (hi - 'a' + 10) : ((hi >= 'A' && hi <= 'F') ? (hi - 'A' + 10) : -1));
+        int vl = (lo >= '0' && lo <= '9') ? (lo - '0') : ((lo >= 'a' && lo <= 'f') ? (lo - 'a' + 10) : ((lo >= 'A' && lo <= 'F') ? (lo - 'A' + 10) : -1));
+        if (vh < 0 || vl < 0) return 0;
+        out[i] = (uint8_t)((vh << 4) | vl);
+    }
+    return 1;
+}
+static void cli_sha3_256_label(const char *tag, uint64_t idx, uint8_t out[32]) {
+    char buf[128];
+    int n = snprintf(buf, sizeof(buf), "%s:%llu", tag, (unsigned long long)idx);
+    if (n < 0) n = 0;
+    if (n > 134) n = 134;
+    uint8_t blk[136]; memset(blk, 0, sizeof(blk));
+    memcpy(blk, buf, (size_t)n);
+    blk[n] = 0x06u; blk[135] |= 0x80u;
+    uint64_t st[25]; memset(st, 0, sizeof(st));
+    for (int l = 0; l < 17; l++) {
+        uint64_t v = 0; int b0 = l << 3;
+        for (int b = 0; b < 8; b++) v |= ((uint64_t)blk[b0 + b]) << (b << 3);
+        st[l] = v;
+    }
+    keccak_p(st, st, 24);
+    for (int l = 0; l < 4; l++) for (int b = 0; b < 8; b++) out[(l << 3) + b] = (uint8_t)(st[l] >> (b << 3));
+}
+static void cli_hex32(const uint8_t in[32], char out[65]) {
+    for (int b = 0; b < 32; b++) snprintf(out + (b << 1), 3, "%02x", in[b]);
+    out[64] = '\0';
+}
+
 int main(int argc, char **argv) {
-  FILE *fp = fopen(argv[1], "rb"); int th = argc > 2 ? atoi(argv[2]) : 1;
-  uint32_t u; if (fread(&u, 4, 1, fp) != 1) return 2; ncores = (int)u;
-  cores = calloc(ncores, sizeof(Core));
-  for (int c = 0; c < ncores; c++) {
-    if (fread(&u, 4, 1, fp) != 1) return 2; cores[c].n = (int)u;
-    for (int j = 0; j < cores[c].n; j++) {
-      uint32_t h4[4]; if (fread(h4, 4, 4, fp) != 4) return 2;
-      Row *R = &cores[c].r[j]; R->y = h4[0]; R->z = h4[1]; R->o = h4[2]; R->m = h4[3];
-      for (int i = 0; i < R->m; i++) { if (fread(&u, 4, 1, fp) != 1) return 2; R->d[i] = (int)u; if (fread(R->v[i], 1, 320, fp) != 320) return 2; }
+    const char *mode = (argc > 1) ? argv[1] : "RUN";
+    if (!strcmp(mode, "NOOP")) return 0;
+
+    if (!strcmp(mode, "E_AUDIT")) {
+        /* Standalone E_AUDIT (before stage_p_init_static! Zero P_STAT contamination, zero dead-store elim!) */
+        CTZ8[0] = 8;
+        for (int i = 1; i < 256; i++) { int c = 0, t = i; while ((t & 1) == 0) { c++; t >>= 1; } CTZ8[i] = (uint8_t)c; }
+        int k_sel = (argc > 2) ? atoi(argv[2]) : 0;
+        int dup_arg = (argc > 3) ? atoi(argv[3]) : 0;
+        int dw_arg  = (argc > 4) ? atoi(argv[4]) : 0;
+        uint16_t Q_Us[32][32], cur_lU[32], l_w[22], q_w[22][22], C_UY[20][32], Q_YY[20][20], l_Y_15[20];
+        uint32_t L_k[4] = {0x15555u, 0x2AAAAu, 0x33333u, 0x0F0F0u}, C_lin[20][4];
+        uint64_t B1_y[25]; memset(B1_y, 0, sizeof(B1_y));
+        uint64_t rng = 123456789ULL, sink = 0, charged = 0;
+        for (int a = 0; a < 32; a++) { cur_lU[a] = (uint16_t)cli_xs64(&rng); for (int b = 0; b < 32; b++) Q_Us[a][b] = (uint16_t)cli_xs64(&rng); }
+        for (int j = 0; j < 20; j++) {
+            l_Y_15[j] = (uint16_t)cli_xs64(&rng);
+            for (int t = 0; t < 4; t++) C_lin[j][t] = (uint32_t)(cli_xs64(&rng) & 0xFFFFFu);
+            for (int a = 0; a < 32; a++) C_UY[j][a] = (uint16_t)cli_xs64(&rng);
+            for (int j2 = 0; j2 < 20; j2++) Q_YY[j][j2] = (uint16_t)cli_xs64(&rng);
+            for (int l = 0; l < 25; l++) G.es.dB1_Y[j][l] = cli_xs64(&rng);
+        }
+        uint32_t y_mask = 0; uint16_t cur_c15 = 0;
+        for (int it = 1; it <= 40000; it++) {
+            int k = (k_sel >= 1 && k_sel <= 4) ? k_sel : ((k_sel == -1) ? 4 : ((it & 3) + 1));
+            int dup = (dup_arg > 0 && dup_arg <= 32) ? dup_arg : (22 + k);
+            int dw_use = (dw_arg > 0 && dw_arg <= 22) ? dw_arg : 20;
+            if (dw_use > dup - k) dw_use = dup - k;
+            int d_blk = dw_use - 8; if (d_blk < 1) d_blk = 1; if (d_blk > 14) d_blk = 14;
+            uint32_t yg = (uint32_t)(it ^ (it >> 1));
+            int jb = ctz32(yg ^ y_mask); if (jb >= 20) jb -= 20;
+            cur_c15 ^= l_Y_15[jb];
+            uint32_t ym = y_mask & 0xFFFFFu;
+            while (ym) { int j2 = ctz32(ym); ym &= ym - 1u; cur_c15 ^= Q_YY[jb][j2]; }
+            y_mask = yg;
+            for (int t = 0; t < k; t++) L_k[t] ^= C_lin[jb][t];
+            for (int a = 0; a < dup; a++) cur_lU[a] ^= C_UY[jb][a];
+            for (int l = 0; l < 25; l++) B1_y[l] ^= G.es.dB1_Y[jb][l];
+            uint32_t rrow[4]; uint8_t rrhs[4], r_piv[4]; int r_ok = 1, nr_p = 0;
+            if (k_sel == -1) {
+                for (int t = 0; t < k; t++) { rrow[t] = (t == k - 1) ? 0u : (L_k[t] | (1u << t)); rrhs[t] = (t == k - 1) ? 1u : (uint8_t)((cur_c15 >> t) & 1u); }
+            } else {
+                for (int t = 0; t < k; t++) { rrow[t] = L_k[t] | (1u << t); rrhs[t] = (uint8_t)((cur_c15 >> t) & 1u); }
+            }
+            for (int t = 0; t < k; t++) {
+                uint32_t v = rrow[t]; int rh = rrhs[t];
+                for (int p = 0; p < nr_p; p++) if ((v >> r_piv[p]) & 1u) { v ^= rrow[p]; rh ^= rrhs[p]; }
+                if (!v) { if (rh) { r_ok = 0; break; } continue; }
+                int pc = ctz32(v);
+                for (int p = 0; p < nr_p; p++) if ((rrow[p] >> pc) & 1u) { rrow[p] ^= v; rrhs[p] ^= (uint8_t)rh; }
+                rrow[nr_p] = v; rrhs[nr_p] = (uint8_t)rh; r_piv[nr_p] = (uint8_t)pc; nr_p++;
+            }
+            if (!r_ok) { sink ^= cur_c15 ^ B1_y[it & 15] ^ B1_y[16 + (it & 7)] ^ B1_y[24]; charged += 1800ULL; continue; }
+            uint32_t piv_mask = 0, u0 = 0;
+            for (int p = 0; p < nr_p; p++) { piv_mask |= 1u << r_piv[p]; if (rrhs[p]) u0 |= 1u << r_piv[p]; }
+            int fc[32], dw = 0; uint32_t W_vec[32]; uint8_t pmask[32];
+            for (int c = 0; c < dup; c++) if (!((piv_mask >> c) & 1u)) {
+                fc[dw] = c; uint32_t wv = 1u << c; uint8_t pm = 0;
+                for (int p = 0; p < nr_p; p++) if ((rrow[p] >> c) & 1u) { wv |= 1u << r_piv[p]; pm |= (uint8_t)(1u << p); }
+                W_vec[dw] = wv; pmask[dw] = pm; dw++;
+            }
+            uint16_t c_w = (uint16_t)(cur_c15 >> k); uint32_t u0t = u0;
+            while (u0t) { int a = ctz32(u0t); u0t &= u0t - 1u; c_w ^= (uint16_t)(cur_lU[a] >> k); uint32_t u2 = u0t; while (u2) { int b = ctz32(u2); u2 &= u2 - 1u; c_w ^= Q_Us[a][b]; } }
+            int np_masks = 1 << nr_p;
+            uint16_t P_SUM[16][32], PP_SUM[16][16], P_SELF[16];
+            memset(P_SUM[0], 0, (size_t)dup << 1); P_SELF[0] = 0;
+            for (int p = 0; p < nr_p; p++) { int bit = 1 << p, rp = r_piv[p]; for (int mk = 0; mk < bit; mk++) { for (int c = 0; c < dup; c++) P_SUM[mk|bit][c] = P_SUM[mk][c] ^ Q_Us[rp][c]; P_SELF[mk|bit] = P_SELF[mk] ^ P_SUM[mk][rp]; } }
+            for (int m1 = 0; m1 < np_masks; m1++) { PP_SUM[m1][0] = 0; for (int p = 0; p < nr_p; p++) { int bit = 1 << p, rp = r_piv[p]; for (int m2 = 0; m2 < bit; m2++) PP_SUM[m1][m2|bit] = PP_SUM[m1][m2] ^ P_SUM[m1][rp]; } }
+            uint16_t l_eff[32];
+            for (int c = 0; c < dup; c++) { uint16_t v = (uint16_t)(cur_lU[c] >> k); uint32_t um = u0; while (um) { int a = ctz32(um); um &= um - 1u; v ^= Q_Us[a][c]; } l_eff[c] = v; }
+            uint16_t L_SUM[16]; L_SUM[0] = 0;
+            for (int p = 0; p < nr_p; p++) { int bit = 1 << p, rp = r_piv[p]; for (int mk = 0; mk < bit; mk++) L_SUM[mk|bit] = L_SUM[mk] ^ l_eff[rp]; }
+            for (int a = 0; a < dw_use; a++) { int ca = fc[a]; uint8_t pa = pmask[a]; l_w[a] = l_eff[ca] ^ L_SUM[pa] ^ P_SUM[pa][ca] ^ P_SELF[pa]; q_w[a][a] = 0; }
+            for (int a = 0; a < dw_use; a++) { int ca = fc[a]; uint8_t pa = pmask[a]; for (int b = a + 1; b < dw_use; b++) { int cb = fc[b]; uint8_t pb = pmask[b]; q_w[a][b] = q_w[b][a] = Q_Us[ca][cb] ^ P_SUM[pa][cb] ^ P_SUM[pb][ca] ^ PP_SUM[pa][pb]; } }
+            /* Include SWAR 8x8 transpose into l_e, q28, q_w_e */
+            uint8_t l_e[16], q_w_e[14][16]; uint32_t q28[16];
+            {
+                uint64_t lo = 0, hi = 0;
+                for (int a = 0; a < 8; a++) { lo |= ((uint64_t)(l_w[a] & 0xFFu)) << (a << 3); hi |= ((uint64_t)(l_w[a] >> 8)) << (a << 3); }
+                lo = transpose8x8(lo); hi = transpose8x8(hi);
+                for (int e = 0; e < 8; e++) { l_e[e] = (uint8_t)(lo >> (e << 3)); l_e[e + 8] = (uint8_t)(hi >> (e << 3)); }
+            }
+            {
+                uint16_t qp[32]; int pi = 0;
+                for (int a = 0; a < 8; a++) for (int b = a + 1; b < 8; b++) qp[pi++] = q_w[a][b];
+                qp[28] = qp[29] = qp[30] = qp[31] = 0;
+                memset(q28, 0, sizeof(q28));
+                for (int blk = 0; blk < 4; blk++) {
+                    uint64_t lo = 0, hi = 0; int b0 = blk << 3;
+                    for (int i = 0; i < 8; i++) { lo |= ((uint64_t)(qp[b0 + i] & 0xFFu)) << (i << 3); hi |= ((uint64_t)(qp[b0 + i] >> 8)) << (i << 3); }
+                    lo = transpose8x8(lo); hi = transpose8x8(hi);
+                    for (int e = 0; e < 8; e++) { q28[e] |= ((uint32_t)((lo >> (e << 3)) & 0xFFULL)) << b0; q28[e + 8] |= ((uint32_t)((hi >> (e << 3)) & 0xFFULL)) << b0; }
+                }
+            }
+            for (int bi = 0; bi < d_blk; bi++) {
+                int wi = 8 + bi; uint64_t lo = 0, hi = 0;
+                for (int a = 0; a < 8; a++) { lo |= ((uint64_t)(q_w[wi][a] & 0xFFu)) << (a << 3); hi |= ((uint64_t)(q_w[wi][a] >> 8)) << (a << 3); }
+                lo = transpose8x8(lo); hi = transpose8x8(hi);
+                for (int e = 0; e < 8; e++) { q_w_e[bi][e] = (uint8_t)(lo >> (e << 3)); q_w_e[bi][e + 8] = (uint8_t)(hi >> (e << 3)); }
+            }
+            int bi_s = (it & 15) < d_blk ? (it & 15) : (it & 7);
+            int bi2 = ((it >> 4) & 15) < d_blk ? ((it >> 4) & 15) : 0;
+            int wi_s = (it & 31) < dw_use ? (it & 31) : (it & 7);
+            sink ^= l_e[it & 15] ^ q28[it & 15] ^ q_w_e[bi_s][it & 15] ^ q_w[8 + bi_s][8 + bi2] ^ c_w ^ W_vec[wi_s] ^ B1_y[it & 15] ^ B1_y[16 + (it & 7)] ^ B1_y[24];
+            charged += yin_scal_wops(nr_p, dup, dw_use);
+        }
+        for (int l = 0; l < 25; l++) sink ^= B1_y[l];
+        printf("E_AUDIT k=%d dup=%d dw=%d charged_scal=%llu sink=%llu\n", k_sel, dup_arg, dw_arg, (unsigned long long)charged, (unsigned long long)sink);
+        return 0;
     }
-  }
-  if (fread(MINW, 1, 32, fp) != 32 || fread(WT2, 1, 1024, fp) != 1024) return 2;
-  fclose(fp);
-  pthread_mutex_init(&job.mu, NULL);
-  job.best.w1 = -1;
-  for (int lev = 0; lev < NLEV; lev++) {
-    job.lev = lev; job.next = 0; set_level(NBL[lev]);
-    pthread_t T[16];
-    for (int i = 0; i < th; i++) pthread_create(&T[i], NULL, worker, NULL);
-    for (int i = 0; i < th; i++) pthread_join(T[i], NULL);
-    long long M = 0, F = 0, E = 0;
-    for (int c = 0; c < ncores; c++) { M += job.matches[c]; F += job.evals[c]; E += job.entries[c]; printf("core %d lev %d nb %d entries %lld matches %lld evals %lld\n", c, lev, NBL[lev], job.entries[c], job.matches[c], job.evals[c]); }
-    int tau = NBL[lev] - 1;
-    printf("LEVEL %d nb %d tau %d entries %lld matches %lld evals %lld best_w1 %d w2 %d core %d choice", lev, NBL[lev], tau, E, M, F, job.best.w1, job.best.w2, job.best.core);
-    for (int i = 0; i < cores[job.best.core >= 0 ? job.best.core : 0].n; i++) printf(" %d", job.best.ch[i]);
-    printf("\n"); fflush(stdout);
-    if (job.best.w1 >= 0 && job.best.w1 <= 2 * tau + 1) { printf("CERTIFIED at level %d (nb %d)\n", lev, NBL[lev]); return 0; }
-  }
-  printf("NOT CERTIFIED\n");
-  return 1;
-}
-```
 
-## Appendix B. E as run in the R5 study and pre-registrations C and D (fes.c)
-
-fes.c (SHA-256 9a023ce614609bb9c27ba94683a6dc340f7a1324a3550ca4ba3f45775ae30de4, hashed in the plan of C) is an exact form of E's stage 1 for evidence runs: f(c), the 24 residual bits at window coordinate c, has degree <= 4 in c (round 0's output has degree <= 2, round 1's <= 4, and L is linear), so its algebraic normal form is the Moebius transform of its values on the 41,449 coordinates of weight <= 4 with no assumption; coordinates 0..7 are bitsliced and 8..31 enumerated by the degree-4 derivative recursion of fast exhaustive search. Every pass is printed; espace.stage2 (Python, the experiment file's Linv_map and digest5) then compares complete digests. The driver prereg_c.py (51ba941c...) calls the experiment file's bprime, Setup, attempt and enum_basis. The R5 study ran the same binary (SHA-256 6d1110190325ed04bccc56eee4b2844e1a0f3d95f17e9cce0984a3d5c01835c3) with the same espace.py, from its driver r5run.py.
-
-```c
-// fes.c: E's stage 1 on one space by exhaustive search over the 2^32 window (v11 evidence, pre-registration C).
-// The window point of coordinate c (32 bits) is x(c) = v0 + sum_{j: bit j of c} b_j (x is the round-0 chi input,
-// as in the experiment file's e_window).  f(c) = residual bits of E's 24 round-2 equations (bit k set iff
-// equation k fails), so c passes stage 1 iff f(c) = 0.  a = chi(x)+RC0 has degree <= 2 in c, e = L(a) too,
-// b = chi(e)+RC1 degree <= 4, u = L(b) and f degree <= 4.  So f's algebraic normal form is exactly the Moebius
-// transform of its values on the 41,449 points of weight <= 4 (no assumption).  Coordinates 0..7 are bitsliced
-// (256-bit truth tables per equation); coordinates 8..31 run in Gray order with the derivative recursion of
-// fast exhaustive search (Bouillaguet et al., CHES 2010), degree 4.  Every pass is printed; a self-check
-// compares the recursion with direct evaluation of all 256 inner points at 64 checkpoints.
-// Input (stdin): 33 lines of 25 hex lanes: v0, b_0 .. b_31.  Output: "pass <c hex>" lines, then a summary.
-#include <stdio.h>
-#include <stdint.h>
-#include <string.h>
-#include <stdlib.h>
-typedef uint64_t u64;
-typedef uint32_t u32;
-static const int RHO[25] = {0,1,62,28,27,36,44,6,55,20,3,10,43,25,39,41,45,15,21,8,18,2,61,56,14};
-static const int EQ[24][4] = {{1,2,8,1},{1,2,16,1},{1,2,3,0},{1,2,5,1},{1,17,4,1},{1,17,16,0},{0,0,2,0},
-  {0,0,16,1},{0,2,2,1},{0,2,8,0},{2,21,2,1},{2,21,8,0},{2,61,2,0},{2,61,16,1},{3,17,4,1},{3,17,16,0},{3,61,2,0},
-  {3,61,16,1},{4,0,2,1},{4,0,8,1},{4,0,17,0},{4,21,2,0},{4,21,8,0},{4,21,16,1}};
-static u64 V0[25], BS[32][25];
-static inline u64 rol(u64 v, int n) { n &= 63; return n ? (v << n) | (v >> (64 - n)) : v; }
-static void Lmap(const u64 *A, u64 *B) {
-  u64 P[5], T[5];
-  for (int x = 0; x < 5; x++) P[x] = A[x] ^ A[x + 5] ^ A[x + 10] ^ A[x + 15] ^ A[x + 20];
-  for (int x = 0; x < 5; x++) T[x] = P[(x + 4) % 5] ^ rol(P[(x + 1) % 5], 1);
-  for (int y = 0; y < 5; y++) for (int x = 0; x < 5; x++)
-    B[y + 5 * ((2 * x + 3 * y) % 5)] = rol(A[x + 5 * y] ^ T[x], RHO[x + 5 * y]);
-}
-static void chi(const u64 *A, u64 *B) {
-  for (int y = 0; y < 5; y++) for (int x = 0; x < 5; x++)
-    B[x + 5 * y] = A[x + 5 * y] ^ (~A[(x + 1) % 5 + 5 * y] & A[(x + 2) % 5 + 5 * y]);
-}
-static u32 feval(u32 c) {
-  u64 x[25], a[25], e[25], b[25], u[25];
-  memcpy(x, V0, sizeof x);
-  for (int j = 0; j < 32; j++) if ((c >> j) & 1) for (int i = 0; i < 25; i++) x[i] ^= BS[j][i];
-  chi(x, a); a[0] ^= 1ULL; Lmap(a, e); chi(e, b); b[0] ^= 0x8082ULL; Lmap(b, u);
-  u32 r = 0;
-  for (int k = 0; k < 24; k++) {
-    int y = EQ[k][0], z = EQ[k][1], m = EQ[k][2], cc = EQ[k][3], v = 0;
-    for (int xx = 0; xx < 5; xx++) v |= (int)((u[xx + 5 * y] >> z) & 1) << xx;
-    r |= (u32)((__builtin_popcount(m & v) & 1) ^ cc) << k;
-  }
-  return r;
-}
-// ranks of masks of weight <= 4 (colex)
-static u64 Cn[64][6];
-static int wofs[6];
-static int rank32(u32 s) {
-  int w = 0, r = 0;
-  while (s) { int p = __builtin_ctz(s); s &= s - 1; w++; r += (int)Cn[p][w]; }
-  return wofs[w] + r;
-}
-#define NE 24
-#define NV (NE * 4)
-typedef struct { u64 w[NV]; } Vt;  // [eq][4 words] : bit l of eq's table = residual at inner point l
-static inline void vx(Vt *d, const Vt *s) { for (int i = 0; i < NV; i++) d->w[i] ^= s->w[i]; }
-static Vt *G;      // g_M for outer masks M of weight <= 4 (rank over 24 vars)
-static Vt D1[24], *D2, *D3, *D4;
-static u64 MONO[256][4];
-static int orank(u32 M) { return rank32(M); }
-static void deriv(Vt *out, u32 K, u32 ystar) {  // d_K f at outer point ystar = sum over M >= K, M\K <= ystar of g_M
-  memset(out, 0, sizeof *out);
-  u32 free_ = ystar & ~K;
-  int kw = __builtin_popcount(K);
-  int fb[24], nf = 0;
-  for (u32 t = free_; t; t &= t - 1) fb[nf++] = __builtin_ctz(t);
-  vx(out, &G[orank(K)]);
-  if (kw <= 3) for (int a = 0; a < nf; a++) {
-    vx(out, &G[orank(K | 1u << fb[a])]);
-    if (kw <= 2) for (int b = a + 1; b < nf; b++) {
-      vx(out, &G[orank(K | 1u << fb[a] | 1u << fb[b])]);
-      if (kw <= 1) for (int c = b + 1; c < nf; c++) vx(out, &G[orank(K | 1u << fb[a] | 1u << fb[b] | 1u << fb[c])]);
+    stage_p_init_static();
+    uint64_t static_p_wops = g_wops_p;
+    if (!strcmp(mode, "P_STAT")) {
+        printf("P_STAT wops=%llu comps=%llu\n",
+               (unsigned long long)static_p_wops, (unsigned long long)(static_p_wops / C5_COMPS_WOPS));
+        return 0;
     }
-  }
+    if (!strcmp(mode, "SHAKE_TEST")) {
+        uint8_t s32[32];
+        if (argc < 3 || !cli_parse_hex32(argv[2], s32)) { fprintf(stderr, "need 64-hex seed\n"); return 1; }
+        Shake256 sh; uint64_t dw = 0;
+        shake256_init_tag(&sh, s32, 0u, &dw);
+        uint8_t o0[32], o4[32];
+        for (int i = 0; i < 32; i++) o0[i] = shake256_u8(&sh, &dw);
+        shake256_init_tag(&sh, s32, 4u, &dw);
+        for (int i = 0; i < 32; i++) o4[i] = shake256_u8(&sh, &dw);
+        char h0[65], h4[65]; cli_hex32(o0, h0); cli_hex32(o4, h4);
+        printf("TAG0=%s\nTAG4=%s\n", h0, h4);
+        return 0;
+    }
+
+    int is_urandom = !strcmp(mode, "URANDOM_CSV");
+    int is_hexfile = !strcmp(mode, "HEX_CSV");
+    int is_sha3csv = !strcmp(mode, "SHA3_CSV");
+    int is_csv     = is_urandom || is_hexfile || is_sha3csv || !strcmp(mode, "CSV");
+
+    const char *tag_or_file = (argc > 2) ? argv[2] : "hashsmash-v22";
+    uint64_t seed_start = (!is_urandom && !is_hexfile && !is_sha3csv && argc > 2) ? strtoull(argv[2], NULL, 10) : 0ULL;
+    int count = is_urandom ? ((argc > 2) ? atoi(argv[2]) : 100)
+              : is_hexfile ? 0
+              : ((argc > 3) ? atoi(argv[3]) : 100);
+    uint64_t cap_comps = is_urandom ? ((argc > 3) ? strtoull(argv[3], NULL, 10) : 160000ULL)
+                       : is_hexfile ? ((argc > 3) ? strtoull(argv[3], NULL, 10) : 160000ULL)
+                       : ((argc > 4) ? strtoull(argv[4], NULL, 10) : 160000ULL);
+    const char *cert_dir = is_urandom ? ((argc > 4) ? argv[4] : NULL)
+                         : is_hexfile ? ((argc > 4) ? argv[4] : NULL)
+                         : ((argc > 5) ? argv[5] : NULL);
+    uint64_t cap_wops   = cap_comps * C5_COMPS_WOPS;
+
+    FILE *sfp = NULL;
+    if (is_urandom) {
+        sfp = fopen("/dev/urandom", "rb");
+        if (!sfp) { fprintf(stderr, "cannot open /dev/urandom\n"); return 1; }
+    } else if (is_hexfile) {
+        sfp = fopen(tag_or_file, "r");
+        if (!sfp) { fprintf(stderr, "cannot open %s\n", tag_or_file); return 1; }
+        char line[256];
+        while (fgets(line, sizeof(line), sfp)) if (strlen(line) >= 64) count++;
+        rewind(sfp);
+    }
+
+    int stop_stage = 0;
+    if (!strcmp(mode, "P")) stop_stage = 1;
+    else if (!strcmp(mode, "PC")) stop_stage = 2;
+    else if (!strcmp(mode, "E_K0")) stop_stage = 3;
+    else if (!strcmp(mode, "E_OSTEP")) stop_stage = 4;
+
+    int n_wins = 0, n_overruns = 0, m_hist[16]; memset(m_hist, 0, sizeof(m_hist));
+    uint64_t sum_p = 0, sum_c = 0, sum_es = 0, sum_ev = 0;
+    uint64_t w_sum_p = 0, w_sum_c = 0, w_sum_es = 0, w_sum_ev = 0;
+    uint64_t *win_comps = (uint64_t *)calloc((size_t)(count > 0 ? count : 1), sizeof(uint64_t));
+
+    for (int i = 0; i < count; i++) {
+        uint8_t seed32[32]; char seed_hex[65];
+        if (is_urandom) {
+            if (fread(seed32, 1, 32, sfp) != 32) { fprintf(stderr, "short urandom read\n"); return 1; }
+        } else if (is_hexfile) {
+            char line[256];
+            int got = 0;
+            while (fgets(line, sizeof(line), sfp)) { if (cli_parse_hex32(line, seed32)) { got = 1; break; } }
+            if (!got) break;
+        } else if (is_sha3csv) {
+            cli_sha3_256_label(tag_or_file, (uint64_t)i, seed32);
+        } else {
+            cli_sha3_256_label("hashsmash-v22", seed_start + (uint64_t)i, seed32);
+        }
+        cli_hex32(seed32, seed_hex);
+        SeedResult r;
+        solve_seed(seed32, static_p_wops, cap_wops, stop_stage, &r);
+        r.comps_tot = r.wops_tot / C5_COMPS_WOPS;
+        r.comps_p   = g_wops_p / C5_COMPS_WOPS;
+        r.comps_c   = g_wops_c / C5_COMPS_WOPS;
+        r.comps_es  = g_wops_es / C5_COMPS_WOPS;
+        r.comps_ev  = g_wops_ev / C5_COMPS_WOPS;
+
+        if (cap_wops > 0 && r.wops_tot > cap_wops) n_overruns++;
+        sum_p += g_wops_p; sum_c += g_wops_c; sum_es += g_wops_es; sum_ev += g_wops_ev;
+        if (r.m > 0 && r.m < 16) m_hist[r.m]++;
+        if (r.win) {
+            win_comps[n_wins++] = r.comps_tot;
+            w_sum_p += g_wops_p; w_sum_c += g_wops_c; w_sum_es += g_wops_es; w_sum_ev += g_wops_ev;
+            if (cert_dir) {
+                char path[512];
+                snprintf(path, sizeof(path), "%s/pair_t%04d_m%d_%.12s.bin", cert_dir, i, r.m, seed_hex);
+                FILE *fp = fopen(path, "wb");
+                if (fp) { fwrite(r.msgA, 1, 271, fp); fwrite(r.msgB, 1, 271, fp); fclose(fp); }
+            }
+        }
+        if (is_csv) {
+            char hex[65]; hex[0] = '\0';
+            if (r.win) cli_hex32(r.dig, hex);
+            printf("SEED,%d,%s,%d,%llu,%llu,%llu,%llu,%llu,%llu,%d,%d,%d,%d,%llu,%s\n",
+                   i, seed_hex, r.win, (unsigned long long)r.wops_tot,
+                   (unsigned long long)r.comps_tot, (unsigned long long)r.comps_p,
+                   (unsigned long long)r.comps_c, (unsigned long long)r.comps_es,
+                   (unsigned long long)r.comps_ev, r.nin, r.d0, r.m, r.dw,
+                   (unsigned long long)r.r2hits, hex);
+        } else if (!strcmp(mode, "RUN") && i < 20) {
+            printf("trial %3d (%.12s): %s | nin=%2d d0=%2d cf=%4d m=%2d dw=%2d r2=%5llu | Tot=%7llu (P=%4llu C=%6llu Es=%5llu Ev=%6llu)\n",
+                   i, seed_hex, r.win ? "WIN " : "MISS", r.nin, r.d0, r.tot_cf, r.m, r.dw,
+                   (unsigned long long)r.r2hits, (unsigned long long)r.comps_tot,
+                   (unsigned long long)r.comps_p, (unsigned long long)r.comps_c,
+                   (unsigned long long)r.comps_es, (unsigned long long)r.comps_ev);
+        }
+    }
+    if (sfp) fclose(sfp);
+
+    if (stop_stage > 0) {
+        printf("PMU_WOPS %s n=%d P=%llu C=%llu Es=%llu Ev=%llu overruns=%d\n",
+               mode, count, (unsigned long long)sum_p, (unsigned long long)sum_c,
+               (unsigned long long)sum_es, (unsigned long long)sum_ev, n_overruns);
+        free(win_comps);
+        return 0;
+    }
+
+    printf("\n=== SHA3_R5_SOLVER RESULTS (%d/%d VERIFIED 5-ROUND SHA3-256 COLLISIONS, overruns=%d) ===\n",
+           n_wins, count, n_overruns);
+    printf("PMU_WOPS ALL n=%d P=%llu C=%llu Es=%llu Ev=%llu\n",
+           count, (unsigned long long)sum_p, (unsigned long long)sum_c,
+           (unsigned long long)sum_es, (unsigned long long)sum_ev);
+    if (n_wins > 0) {
+        uint64_t wp = w_sum_p / (uint64_t)n_wins / C5_COMPS_WOPS;
+        uint64_t wc = w_sum_c / (uint64_t)n_wins / C5_COMPS_WOPS;
+        uint64_t wes = w_sum_es / (uint64_t)n_wins / C5_COMPS_WOPS;
+        uint64_t wev = w_sum_ev / (uint64_t)n_wins / C5_COMPS_WOPS;
+        printf("Win stage means (comps): P=%llu  C=%llu  Es=%llu  Ev=%llu  Tot=%llu\n",
+               (unsigned long long)wp, (unsigned long long)wc, (unsigned long long)wes,
+               (unsigned long long)wev, (unsigned long long)(wp + wc + wes + wev));
+    }
+    printf("m histogram: m10=%d  m11=%d  m12=%d  m13=%d\n", m_hist[10], m_hist[11], m_hist[12], m_hist[13]);
+    static const uint64_t caps[10] = {48000, 50000, 52000, 53000, 54000, 54500, 55000, 56000, 58000, 65500};
+    for (int ci = 0; ci < 10; ci++) {
+        if (caps[ci] > cap_comps) continue;
+        int w = 0; for (int i = 0; i < n_wins; i++) if (win_comps[i] <= caps[ci]) w++;
+        int pm = (count > 0) ? (1000 * w / count) : 0;
+        printf("  CAP = %6llu comps: %3d/%d = %3d.%d%% wins\n",
+               (unsigned long long)caps[ci], w, count, pm / 10, pm % 10);
+    }
+    free(win_comps);
+    return 0;
 }
-static u32 gray(u32 i) { return i ^ (i >> 1); }
-int main(void) {
-  for (int n = 0; n < 64; n++) { Cn[n][0] = 1; for (int k = 1; k < 6; k++) Cn[n][k] = n ? Cn[n - 1][k - 1] + Cn[n - 1][k] : 0; }
-  // number of masks of weight w over 32 bits = C(32,w)
-  { long c32[6] = {1, 32, 496, 4960, 35960, 201376}; wofs[0] = 0; for (int w = 1; w < 6; w++) wofs[w] = wofs[w - 1] + (int)c32[w - 1]; }
-  for (int r = 0; r < 33; r++) for (int i = 0; i < 25; i++) {
-    unsigned long long v; if (scanf("%llx", &v) != 1) { fprintf(stderr, "input\n"); return 2; }
-    if (r == 0) V0[i] = v; else BS[r - 1][i] = v;
-  }
-  // values on weight <= 4 points, then Moebius
-  int NP = wofs[5];
-  u32 *F = malloc(sizeof(u32) * NP), *A = malloc(sizeof(u32) * NP), *MS = malloc(sizeof(u32) * NP);
-  int np = 0;
-  for (u32 s = 0; np < NP; ) { (void)s; break; }
-  // enumerate masks of weight <= 4
-  MS[np++] = 0;
-  for (int a = 0; a < 32; a++) {
-    MS[np++] = 1u << a;
-  }
-  for (int b = 1; b < 32; b++) for (int a = 0; a < b; a++) MS[np++] = 1u << a | 1u << b;
-  for (int c = 2; c < 32; c++) for (int b = 1; b < c; b++) for (int a = 0; a < b; a++) MS[np++] = 1u << a | 1u << b | 1u << c;
-  for (int d = 3; d < 32; d++) for (int c = 2; c < d; c++) for (int b = 1; b < c; b++) for (int a = 0; a < b; a++)
-    MS[np++] = 1u << a | 1u << b | 1u << c | 1u << d;
-  if (np != NP) { fprintf(stderr, "np %d %d\n", np, NP); return 3; }
-  for (int t = 0; t < NP; t++) { if (rank32(MS[t]) < 0 || rank32(MS[t]) >= NP) return 4; F[rank32(MS[t])] = feval(MS[t]); }
-  for (int t = 0; t < NP; t++) {
-    u32 S = MS[t], acc = 0;
-    for (u32 T = S;; T = (T - 1) & S) { acc ^= F[rank32(T)]; if (!T) break; }
-    A[rank32(S)] = acc;
-  }
-  // g_M: outer mask M = S >> 8 (24 vars), inner monomial S & 255
-  for (int l = 0; l < 256; l++) for (int s = 0; s < 256; s++) if ((l & s) == s) MONO[s][l >> 6] |= 1ULL << (l & 63);
-  int NG = 1 + 24 + 276 + 2024 + 10626;
-  G = calloc(NG, sizeof(Vt));
-  // ranks over 24 vars use the same colex ranks restricted to bits < 24 (wofs offsets of 32-bit ranks are
-  // larger than needed but consistent); allocate by rank32 bound
-  free(G); G = calloc(NP, sizeof(Vt));
-  for (int t = 0; t < NP; t++) {
-    u32 S = MS[t], cf = A[rank32(S)];
-    if (!cf) continue;
-    u32 M = S >> 8, Sin = S & 255;
-    Vt *g = &G[orank(M)];
-    for (int k = 0; k < NE; k++) if ((cf >> k) & 1) for (int w = 0; w < 4; w++) g->w[4 * k + w] ^= MONO[Sin][w];
-  }
-  int N2 = 276, N3 = 2024, N4 = 10626;
-  D2 = calloc(N2, sizeof(Vt)); D3 = calloc(N3, sizeof(Vt)); D4 = calloc(N4, sizeof(Vt));
-#define I2(a,b) ((int)(Cn[b][2] + (a)))
-#define I3(a,b,c) ((int)(Cn[c][3] + Cn[b][2] + (a)))
-#define I4(a,b,c,d) ((int)(Cn[d][4] + Cn[c][3] + Cn[b][2] + (a)))
-  for (int a = 0; a < 24; a++) deriv(&D1[a], 1u << a, gray((1u << a) - 1));
-  for (int b = 1; b < 24; b++) for (int a = 0; a < b; a++) deriv(&D2[I2(a, b)], 1u << a | 1u << b, gray((1u << a | 1u << b) - 1));
-  for (int c = 2; c < 24; c++) for (int b = 1; b < c; b++) for (int a = 0; a < b; a++)
-    deriv(&D3[I3(a, b, c)], 1u << a | 1u << b | 1u << c, gray((1u << a | 1u << b | 1u << c) - 1));
-  for (int d = 3; d < 24; d++) for (int c = 2; c < d; c++) for (int b = 1; b < c; b++) for (int a = 0; a < b; a++)
-    deriv(&D4[I4(a, b, c, d)], 1u << a | 1u << b | 1u << c | 1u << d, 0);
-  Vt f; deriv(&f, 0, 0);
-  long passes = 0; int chk_ok = 1, nchk = 0;
-  u32 NOUT = 1u << 24;
-  for (u32 i = 0; i < NOUT; i++) {
-    if (i) {
-      u32 t = i; int b1 = __builtin_ctz(t); t &= t - 1;
-      if (t) { int b2 = __builtin_ctz(t); t &= t - 1;
-        if (t) { int b3 = __builtin_ctz(t); t &= t - 1;
-          if (t) { int b4 = __builtin_ctz(t); vx(&D3[I3(b1, b2, b3)], &D4[I4(b1, b2, b3, b4)]); }
-          vx(&D2[I2(b1, b2)], &D3[I3(b1, b2, b3)]); }
-        vx(&D1[b1], &D2[I2(b1, b2)]); }
-      vx(&f, &D1[b1]);
-    }
-    u32 y = gray(i);
-    for (int w = 0; w < 4; w++) {
-      u64 acc = 0;
-      for (int k = 0; k < NE; k++) acc |= f.w[4 * k + w];
-      u64 ps = ~acc;
-      while (ps) { int p = __builtin_ctzll(ps); ps &= ps - 1; passes++; printf("pass %08x\n", (y << 8) | (u32)(64 * w + p)); }
-    }
-    if ((i & ((1u << 18) - 1)) == 12345 % (1u << 18)) {  // 64 checkpoints
-      nchk++;
-      for (int l = 0; l < 256; l++) {
-        u32 r = feval((y << 8) | (u32)l), q = 0;
-        for (int k = 0; k < NE; k++) q |= (u32)((f.w[4 * k + (l >> 6)] >> (l & 63)) & 1) << k;
-        if (q != r) chk_ok = 0;
-      }
-    }
-  }
-  printf("summary passes=%ld checkpoints=%d selfcheck=%s\n", passes, nchk, chk_ok ? "ok" : "FAIL");
-  return chk_ok ? 0 : 1;
-}
 ```
-
-v15: fes.c is also the native form of v15's counted stage 1 (2.4): it computes the same derivative recursion over the same Gray order, with the inner 256 points in four 64-bit words per equation. R6 ran a binary built from this source with clang -O3 -mcpu=apple-m4 (SHA-256 93eff750b3529c2d54a48f5368f6c19f3d8ff70b935cbf380d13b4b564199a86) and the stage 2 of r6run.py (Appendix E).
-
-## Appendix C. The plans of pre-registrations C and D (summarised)
-
-C's plan refers to the three heuristics H1-H3 of the v11 draft. C and D measured v13's algorithm; v14 charged C (0.1; v20 no longer does, W.3) and neither enters any bound. (v22b: both plans are summarised; their verbatim texts are in v20's proof, 84668773, Appendix C.)
-
-- prereg_c/plan.txt (SHA-256 4e1edbd45e4b0dfb10de7a67f432805e30d54eef073caba197d26ace7142b666), written before any run of C (its SHA-256 and UTC time recorded in prereg_c/commit.txt before run_c.sh started). Runs k = 0..47 (12 at a time; none stopped, excluded or repeated; every result file and runlog.txt reported), labels "hashsmash sha3-256-r5 v11 C B-prime run <k>" and "hashsmash sha3-256-r5 v11 C conn run <k>". Per run (tools/prereg_c.py): B' (budget 2^32 units, candidate cap 2^26 units, every candidate and attempt logged with counted costs), the connector rule of algorithm() (attempts until 96 accepted or 2^11 attempts, then discard), and E on the first 16 accepted spaces of a kept advice over the whole 2^32 window by fes.c (Appendix B; checked before the plan against the v6 and v8 logs) with stage 2 by complete 5-round digests (espace.py). Analysis (analyze_c.py): joint 95% confidence by Bonferroni over v11's H1-H3 (H2 pooled with pre-registration A; H1 with a Kish design effect whose dispersion premise the code switches by a fixed homogeneity test). Use: K = 96 if the success bound is >= 0.40 at K = 96, otherwise the least multiple of 8 up to 512 for which it is (the claimed time then grows; this is why C was charged, 0.1); no rule about submitting depends on the outcome.
-- prereg_d/plan.txt (SHA-256 3a3bc8119b38b5eaa969a4a803db9b0c9d59c08b363ebaecc88816aeb21ba46c), written before any run of D. D completes, in order and stopping at the first output, accepted spaces 17..96 of the 30 runs of C with no positive space among their first 16 (k = 0 1 2 3 4 8 9 10 11 12 13 16 17 19 22 23 26 28 29 31 32 34 35 36 37 38 39 41 45 46) and of run 999 (the smoke test of C's driver, outside C's sample), each advice and accepted connector attempt re-derived from its label (reproducing C's advice hash, statuses, DF and work counts); before the plan the driver was checked only on a space that C had already enumerated. Analysis (analyze_d.py): x = the number of the 48 runs that succeed; one-sided 95% Clopper-Pearson lower bounds p_L on 48 runs and p_L' on 49 with run 999 (a missing file or an error counts as a failure); K stays 96; the claimed success probability is 0.40 if min(p_L, p_L') >= 0.40, else that minimum rounded down to two decimals, reported in every case; no rule about submitting or withholding depends on the outcome.
-
-## Appendix D. The R5 study: plan, commit record and per-run ledger (condensed)
-
-(v22b: the plan is summarised, and the per-run ledger is tabulated and merged with Section 4.3's table. Every SHA-256 value and every run is kept, and every ledger field except the per-space round-2 pass counts, which are summarised as min-max per run. The verbatim plan and ledger are in v20's proof, 84668773, Appendix D.)
-
-plan.txt (SHA-256 7ffaf34f4001a449a6775fa3f204f7c93a0be60c69e45588d320aae1d382574b), summarised (Section 4.2 gives the runs, the driver, E and the launch). Written before any run of R5; its SHA-256 and UTC time are recorded in commit.txt with the SHA-256 of every file it names (a first commit at 20:27:03Z was replaced before any run, only to change the launcher's start gate). R5 is v13's algorithm (algorithm() of r5v13.py, byte-identical to v13's experiments/r5.py) with B''s six tuned constants replaced by values that no run selected: no attempt limit per candidate (B_R = 2^62, never reached; a candidate ends at its accepted attempt or at CCAP = 2^26 units), DMIN = 33 (the connector's value, the least DF for which E's window and beta exist) and KW = MW = LB = PREF = 1; every other constant is v13's (K = 96, CCAP = 2^26 units, B_BUDGET = 2^32 units, A_ADV = 2^11, A_MAX = 2^13, X_MAX = 2^23, S2CAP = 2^24, F_CAP = 2^30). Every run is started and completed, none is stopped, excluded or repeated; after a machine crash run_all.sh would run only the k without a result file, and any restart would be reported. Analysis (analyze.py): s of 48 and its one-sided 95% Clopper-Pearson lower bound p0; claim rule for any package built on R5: success 0.40 if p0 >= 0.40, otherwise R5 is not claimed; every run is reported whatever the outcome; the study changes no constant. Known before the plan: C' (Section 4.1; not part of this sample) and the driver's self-test, which re-derived v11 pre-registration C's run 5 positive space with v11's constants (collision at 0x2b32ba84; no R5 constant was set).
-
-commit.txt (written at 2026-10-07T20:27:28Z, before any run; SHA-256 c579732d422ad4bbb57aece0de85004a17c7a66d37c367eb35ea3ef273031c68):
-
-```text
-R5 plan committed 2026-10-07T20:27:28Z, before any run of R5 (replaces commit_superseded_2027Z.txt: launcher start gate only)
-7ffaf34f4001a449a6775fa3f204f7c93a0be60c69e45588d320aae1d382574b  plan.txt
-4a0343299736e0b36de47276de307a19121dc5e1ae96b64209a972fe45adf37d  r5run.py
-a8f40c141e648a1469024d7929e964245aa80bb72f1490703144e4d7fb385f26  r5v13.py
-da89a7eb6394b900e402f88e311a420183a4ab4f7af6bf9c6ff07043ab65910c  analyze.py
-bf3a595fb0a66d6a9ec9b67ef4e5958ebdeeef6e209ee31b4686ce3cdf5234a3  one_run.sh
-0d87a39d82be19a126be336e556c7a00238f23396736363002f5caab8fd9bb3e  run_all.sh
-6d1110190325ed04bccc56eee4b2844e1a0f3d95f17e9cce0984a3d5c01835c3  fes
-c9c5d4a9e3b1d86312a56a6f00fba511b1f321c7c1e3874d0b4b12c81278e769  espace.py
-fe26aed012e0588fbed04bee3a611509993e661423a8a8196c581de807b7a285  r5lib.py
-4b720a703bc503f0255ada15e3ef20cb835129ece3158d4ce1b935e0f09cf550  r5tlib.py
-```
-
-Other files of the study (SHA-256): the superseded commit record commit_superseded_2027Z.txt 2bf5e4857146647c0e44bad6f973f25424fcb21774a5ad249b41f648fabfabc0; launch_all.sh 09f13f6412477c3714a4f1c6afc9bbaa2a2f9224aedb7c388e8cb31684e92d81 and watchdog.py c0f03d92bf1f653c4268ebd06721189666d647e99ff74d7c1085e6b6df186b4d (written after the commit and before the launch; operational only); launch.txt d94e657b34494a858f30825290954268cbb5b246133c7bb20fa7cf6e0bb9c68b; runlog.txt f6bdce33e5630716205f81a1c01b3f7d6a241d876c8ac2d467c843b66fd77c87; watchdog.log 953f8bd7cbc95bce03c35a254d1bac7e9ce3535ba57372dbe44b58fdf73dcd26; finished.txt 877ed57ab0381cbac6dd62dab1481a34f4e2cc0d4059ecdee44681970bb7cc91; analysis.json 25e283c8b53d9725830e263daf9fa69c433859b47f30b7a9e1dcb7d95a96d2b3; the 48 result files runs/0.json .. runs/47.json concatenated in k order 9bbeffce00b293c110f53493b51327877d3c640016b9ec7471774e98f1884185 (each file's own SHA-256 is in its ledger line).
-
-Per-run table and ledger (v22b: Section 4.3's table and the ledger, merged). From the result files ("attempts", "accepted": connector attempts and acceptances per advice round; "spaces": E's spaces enumerated up to the first output; B' log2 units over all rounds of the run). The ledger (one JSON object per run, derived from the result files; SHA-256 of its verbatim text, with a final newline, c08a5834a3b1d5fab1b67e49017c5940e45fa93a48f9b54700366c73017c513e) also holds, per run: the SHA-256 of runs/k.json; per advice round the advice hash prefix and B''s exact WK count in primitives (1/1355 units) and whether the advice was kept (kept iff 96 were accepted); the round-2 pass counts of the enumerated spaces, in order (here min-max per run; over all 1,236 spaces 200-308); the fes self-checks (all passed, in every run) and whether the stage-2 cap bound (in no run); the largest connector attempt in work units; the output coordinate and the SHA-256 of the output pair (message a || message b); Python CPU seconds. (v25: the SHA-256 values in this table are shortened to their first 16 hex digits to keep the judge evidence within its budget; the full values are in v22b's proof (08930c1e), unchanged.)
-
-| k | candidates | (c, j) per round | DF | B' log2 units | attempts | accepted | spaces | first positive space | success | runs/k.json SHA-256 | per round: advice hash prefix, B' WK primitives | largest attempt | passes | coordinate | output pair SHA-256 | CPU s |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 0 | 1 | 0, 25 | 46 | 24.74 | 128 | 96 | 14 | 14 | yes | 8fa1ef8f4fd841ec | 280945655e1ee829 38074812258 | 169059 | 214-274 | 0x666ad35a | 9790baf7d8718ff7 | 17.9 |
-| 1 | 4 | 3, 17 | 45 | 27.78 | 238 | 96 | 75 | 75 | yes | f485643ce92a4968 | 3e77c8b3006fc433 312337330281 | 158726 | 227-305 | 0x583943c6 | cef3599bb02542bf | 115.2 |
-| 2 | 3 | 2, 41 | 40 | 27.47 | 96 | 96 | 44 | 44 | yes | 73a80a83c838ca43 | fcc740d15e2c123c 251078095236 | 180277 | 222-295 | 0xeb9478a8 | 3c8e4adc35fcb485 | 245.6 |
-| 3 | 7 | 6, 12 | 37 | 28.67 | 441 | 96 | 22 | 22 | yes | 2f52e9bb31af72c9 | 2582f7e5e1ee05a3 578328306529 | 162093 | 233-294 | 0x2bed516e | 63f2680f2788a88c | 806.9 |
-| 4 | 4 | 3, 37 | 41 | 27.92 | 96 | 96 | 1 | 1 | yes | 3fbcb7090b2dd3bb | 990540e7f5ee7f2e 343020384242 | 155543 | 253 | 0x809f225b | 12586fc0e3f70e78 | 389.0 |
-| 5 | 7 | 6, 23 | 44 | 28.72 | 122 | 96 | 27 | 27 | yes | 3c79f927df5b3a0f | 0ed8a41be7b8d0f2 599657552824 | 160667 | 232-271 | 0xb046f6d2 | 06bd06bef66154b1 | 799.3 |
-| 6 | 4 | 3, 22 | 52 | 27.79 | 452 | 96 | 96 | none in 96 | no | f03afbf368c1cf62 | a66cd4311a4614e7 313594643595 | 159967 | 200-293 | none | - | 577.8 |
-| 7 | 3 | 2, 19 | 46 | 27.31 | 557 | 96 | 5 | 5 | yes | d611f95aafa75944 | c0a660ea8ca083fb 225008224082 | 172832 | 249-282 | 0xb29f36d1 | c650e07bd8a9c29a | 393.7 |
-| 8 | 2 | 1, 46 | 42 | 26.88 | 110 | 96 | 8 | 8 | yes | eab8ceba3524ef5a | 86143858d2186b3e 167812154154 | 170670 | 235-301 | 0x49b7c1aa | 7e6c2481e01f8ba6 | 192.2 |
-| 9 | 4 | 0, 18; 3, 37 | 38, 37 | 27.69 | 2048 + 239 | 65 + 96 | 26 | 26 | yes | dfe861dbf8745df9 | 084ea8d296fc5738 40954994054 (discarded); 0bb3d38f1b42a976 251622426462 | 173127 | 234-269 | 0xea0802ec | e665b1b063910547 | 308.1 |
-| 10 | 4 | 3, 24 | 35 | 27.85 | 176 | 96 | 1 | 1 | yes | 806069b5dd52cea9 | 150f8e0160df3ae2 327621245214 | 165466 | 253 | 0x18794793 | 7a156f9cfc4ea84d | 585.9 |
-| 11 | 3 | 2, 11 | 40 | 27.19 | 425 | 96 | 25 | 25 | yes | 08122e68e1e97559 | dfd46d98c5bac015 207393917721 | 166768 | 223-302 | 0x24cde90d | 9b4b72563b26a439 | 77.4 |
-| 12 | 3 | 2, 1 | 38 | 27.08 | 173 | 96 | 42 | 42 | yes | f7bc4fe75d8e7b79 | 47aaaf1baf7ff3e9 192180288756 | 172687 | 226-287 | 0x8c2e14b6 | 9b18bfce3758e2b5 | 225.7 |
-| 13 | 1 | 0, 30 | 51 | 25.03 | 145 | 96 | 29 | 29 | yes | 36373c25a87f3910 | 8525d2214e680d20 46500147486 | 150197 | 226-284 | 0xb78632c1 | 6666fedb64a3c018 | 24.4 |
-| 14 | 4 | 3, 16 | 45 | 27.76 | 191 | 96 | 7 | 7 | yes | f497860587819887 | e8f4d11f7e68145f 309025389420 | 171880 | 240-267 | 0x2fd52b7c | af194024ce73148d | 421.6 |
-| 15 | 5 | 4, 6 | 51 | 28.15 | 124 | 96 | 12 | 12 | yes | ac5b8c14273a1db0 | 0f79c3f921bf1079 403494575287 | 171019 | 232-279 | 0xf798b773 | 9bfb43265ce31e91 | 278.1 |
-| 16 | 1 | 0, 16 | 59 | 24.55 | 137 | 96 | 18 | 18 | yes | 905e52e68c94959a | e555cc23f6c334fc 33239383121 | 169904 | 235-285 | 0xfd207a79 | d93bce4aaa25c925 | 18.3 |
-| 17 | 3 | 0, 29; 2, 11 | 33, 34 | 27.33 | 2048 + 260 | 0 + 96 | 6 | 6 | yes | e7007a7bf08887e5 | e8437f477f92fd1a 77092244681 (discarded); 4c655d9b3d5148e9 151180478561 | 182357 | 221-276 | 0xf802f1a0 | 60fab94516deda7d | 137.4 |
-| 18 | 7 | 6, 9 | 51 | 28.66 | 96 | 96 | 62 | 62 | yes | 81ef2bcb468e4a7b | faeeaff303a4bc16 574144202201 | 151924 | 216-294 | 0x9a5263fe | 141ee6a1b7d78e90 | 682.6 |
-| 19 | 4 | 3, 6 | 67 | 27.70 | 153 | 96 | 48 | 48 | yes | cbd905e414806864 | e825a2f1d8233c5b 295807253548 | 157812 | 224-291 | 0x1d43683a | aa0ed22edfcd7faf | 259.2 |
-| 20 | 1 | 0, 42 | 44 | 25.63 | 138 | 96 | 1 | 1 | yes | 48d3030ca0ee16fc | 779e8a13a798fff0 70134455323 | 150376 | 248 | 0xdc7d40cd | 52474a896f0d5268 | 22.4 |
-| 21 | 1 | 0, 3 | 49 | 23.51 | 206 | 96 | 1 | 1 | yes | 52348f87ec499825 | 76a6a0b06305286a 16241153777 | 145190 | 240 | 0x18c48859 | a0a8f20cf4ea8c44 | 10.6 |
-| 22 | 5 | 4, 10 | 47 | 28.12 | 419 | 96 | 20 | 20 | yes | 90bb393d3411faff | 307b89e477e629a7 394934128877 | 155808 | 228-276 | 0xedac52b | 211619b1de35f064 | 811.7 |
-| 23 | 3 | 2, 4 | 36 | 27.14 | 120 | 96 | 8 | 8 | yes | b7a31881c49fc152 | ed6b47add7f42842 200506769832 | 189059 | 243-291 | 0x4c97b04d | bc098599327e16a9 | 227.6 |
-| 24 | 1 | 0, 2 | 38 | 23.20 | 215 | 96 | 10 | 10 | yes | 64ed2d76e0d1f8be | c512e5d242700b34 13054253838 | 180653 | 232-281 | 0xd37d80d0 | 26633a06f988d538 | 13.6 |
-| 25 | 1 | 0, 5 | 50 | 23.67 | 147 | 96 | 27 | 27 | yes | 3d81b91a491a912c | 0bc2399f10895341 18097029411 | 163758 | 229-279 | 0x32e5b851 | f0ad4c091ec5fee0 | 17.7 |
-| 26 | 4 | 3, 22 | 76 | 27.79 | 339 | 96 | 22 | 22 | yes | d753c7d46d0c2b2c | b2bf1e43951643a3 314294025988 | 141284 | 222-278 | 0x2ddd6f8c | bd9be57c03c3c3c1 | 613.5 |
-| 27 | 2 | 1, 29 | 35 | 26.91 | 154 | 96 | 5 | 5 | yes | c4bcbeae9630a3cf | f1f0e642722eb6c1 170544972982 | 183028 | 241-296 | 0x9d691e84 | ef451682763b4290 | 219.0 |
-| 28 | 2 | 1, 21 | 47 | 26.62 | 195 | 96 | 13 | 13 | yes | 1d137a7c51c92827 | c4d9ae4a6e956874 139927868687 | 169261 | 228-271 | 0xb692bd00 | fea11aa78821859f | 48.5 |
-| 29 | 1 | 0, 18 | 38 | 24.84 | 142 | 96 | 86 | 86 | yes | 52a9912c0a1fcaa1 | 080af7ab45188e38 40805517088 | 156593 | 206-290 | 0x8a033888 | 2da2bb4d2daa786c | 40.3 |
-| 30 | 2 | 1, 2 | 51 | 26.16 | 122 | 96 | 14 | 14 | yes | f8f1215f84e944ed | 0886a4cd8c109dfb 101712554082 | 154824 | 228-276 | 0x7677e6d5 | 9848ec7bfcabce7e | 200.9 |
-| 31 | 1 | 0, 18 | 40 | 25.52 | 181 | 96 | 96 | none in 96 | no | bde3e12b2fd8cb89 | 90e806abff67dd73 65385934933 | 182799 | 222-308 | none | - | 48.1 |
-| 32 | 3 | 2, 49 | 59 | 27.49 | 113 | 96 | 69 | 69 | yes | 81814ecaee495de0 | f0aacc181f17e5f2 255263864595 | 174374 | 222-298 | 0x7ee68969 | fc09481a5284ea18 | 445.9 |
-| 33 | 4 | 3, 0 | 33 | 27.63 | 96 | 96 | 89 | 89 | yes | fd5220669294ec8b | 06cbae2481d762d4 281425137060 | 174985 | 213-294 | 0x6de67ec4 | 10b5a22fca2345ca | 451.5 |
-| 34 | 1 | 0, 9 | 39 | 24.59 | 121 | 96 | 17 | 17 | yes | 61890e4957637e45 | 80224146e6c5ad7d 34267480602 | 169150 | 229-278 | 0x5c9dc6b0 | ff07535ef3c39e48 | 18.4 |
-| 35 | 2 | 1, 17 | 50 | 26.52 | 119 | 96 | 18 | 18 | yes | d7b319ec8a3c90e8 | d729790d79918f57 130539795895 | 159671 | 213-279 | 0x5268c733 | c22b7cdf49d76a3c | 42.0 |
-| 36 | 2 | 1, 8 | 42 | 26.36 | 96 | 96 | 10 | 10 | yes | 3603e35ca4fc8073 | 939a664bfd2456cc 116965248146 | 175091 | 241-278 | 0x9c81d199 | ec370eba500ebe99 | 206.9 |
-| 37 | 1 | 0, 10 | 49 | 24.06 | 115 | 96 | 53 | 53 | yes | 612e67e05d789e2e | 6588bac5e87ef9ee 23668632583 | 183729 | 206-292 | 0x136a479b | 1a550fb769069466 | 25.9 |
-| 38 | 2 | 1, 19 | 54 | 26.64 | 136 | 96 | 10 | 10 | yes | ecb36361dcc89e1d | b88715e46286f374 142182257663 | 143571 | 228-274 | 0x4fcaba49 | 63b8222073c805c9 | 219.5 |
-| 39 | 1 | 0, 7 | 40 | 23.83 | 242 | 96 | 18 | 18 | yes | d8f4c15c64359426 | f44365f8536ce4d4 20177747396 | 180978 | 214-287 | 0xefa3368e | 7e87c7aade0e30bc | 20.1 |
-| 40 | 6 | 5, 60 | 59 | 28.58 | 200 | 96 | 34 | 34 | yes | be0478e710916bc1 | 5ad68acd639f683c 541898590494 | 177677 | 217-307 | 0x4ef55bf4 | 78871e4218d3c3ae | 180.4 |
-| 41 | 1 | 0, 46 | 46 | 25.80 | 349 | 96 | 1 | 1 | yes | 6bf0cd8306d13304 | 94f6adda90602420 79341484558 | 189224 | 285 | 0xed7a8466 | 0b1dab5303216b4e | 36.1 |
-| 42 | 1 | 0, 3 | 41 | 23.21 | 191 | 96 | 2 | 2 | yes | 50cab7b8eb8eb413 | 16eea1c45f2d5de2 13145128283 | 149231 | 234-245 | 0x87fe5ef6 | fe9113444fa950bd | 10.9 |
-| 43 | 1 | 0, 4 | 35 | 23.60 | 96 | 96 | 13 | 13 | yes | 2adb605a1e4b4298 | ef3d7a787676e3c5 17261581360 | 171725 | 232-281 | 0xb113a784 | 5fc8460f157b99ad | 12.4 |
-| 44 | 5 | 4, 2 | 53 | 28.05 | 117 | 96 | 1 | 1 | yes | b0ee344f4897ff15 | 4f6dc8abb4410242 375519444704 | 158889 | 248 | 0xca7141d7 | d85549a7777e2b6e | 268.6 |
-| 45 | 2 | 1, 28 | 37 | 26.75 | 182 | 96 | 1 | 1 | yes | 0937e7a81ef8afd2 | 61673a9db5e52775 152553772122 | 165802 | 260 | 0xbd1a064f | 6657af21acd6e0da | 221.0 |
-| 46 | 5 | 4, 25 | 38 | 28.16 | 96 | 96 | 23 | 23 | yes | ebe8889cbc404097 | a5133030b527d4ff 406851160974 | 181510 | 221-291 | 0xd8e38715 | 15235ad44a92e225 | 560.8 |
-| 47 | 6 | 4, 2; 5, 18 | 34, 57 | 28.22 | 2048 + 173 | 1 + 96 | 6 | 6 | yes | 1cd3fa50765d7470 | f23cf80cb8fe925b 379453154095 (discarded); a0c0d48e3d81f87a 43936069583 | 180855 | 232-277 | 0x1ac2c743 | 1d72f7077eae20ca | 599.2 |
-
-## Appendix E. The R6 study: plan, commit record, driver, analysis, launcher and per-run ledger (condensed)
-
-(v22b: the plan is summarised; the driver, analysis and launcher are described by function, with their SHA-256 values in the commit record, which is verbatim; the per-run ledger is merged into Section 4.7's table. The verbatim texts are in v20's proof, 84668773, Appendix E.)
-
-plan.txt (SHA-256 9c7659c3acf661348f3d8e031cb28bb16bc309614f0a9763cdb9a2e4c22e5e7c), summarised (Section 4.7 gives the runs, the labels, the launch and the self-test). Written before any run of R6. Purpose: measure, end to end and independently of R5, the success probability of v15's algorithm over its own coins: v14's algorithm (B_BUDGET = 2^32 units, CCAP = 2^26 units, no attempt limit per candidate, DMIN = 33, unweighted D2u; X_MAX = 2^23; K = 96, A_ADV = 2^11, A_MAX = 2^13; S2CAP = 2^24) with P's T3 by mitm2.c (whose native run certified the trail of Section 3 before the plan; every run uses that trail) and E's stage 1 as computed by the binary fes (built from fes.c), then stage 2 by complete digests in fes's order on at most S2CAP pairs per space; B', S, the connector and the driver from r5v14.py, called by r6run.py in algorithm()'s order. Every run is reported, none stopped, excluded or repeated; an abnormal exit or a missing or malformed result file counts as a failure. Analysis (analyze.py): success iff two distinct 135-byte messages with equal complete 5-round digests, by the experiment file's digest and by the organizer verifier (organizer_keccak.py = verifier/keccak.py); count x of 48 and the one-sided 95% Clopper-Pearson bound; the v15 package may claim 0.40 on R6 iff the bound is at least 0.40 (x >= 26), otherwise R6 supports no claim; no rule changes a constant; R5 is reported beside R6, not pooled.
-
-commit.txt (SHA-256 446a29920246ac5c796fb510aa7447765b6841ed4b43d9e5887e473e430329c2):
-
-```text
-R6 commit record
-utc 2026-10-08T00:19:33Z
-9c7659c3acf661348f3d8e031cb28bb16bc309614f0a9763cdb9a2e4c22e5e7c  plan.txt
-0ae6ea6628e27337a06d12076746442ca3638b48cc44a1318dba6c25d11c143f  r6run.py
-0be4334dfc215f181b8cae5332c87551971bbd60617c28b0f50e18737e9d7ef4  r5v14.py
-9a023ce614609bb9c27ba94683a6dc340f7a1324a3550ca4ba3f45775ae30de4  fes.c
-93eff750b3529c2d54a48f5368f6c19f3d8ff70b935cbf380d13b4b564199a86  fes
-7a2ba2db66cf57ec664c623af8ed922067829d3f2a25c850d8d2f6a842b47d7f  mitm2.c
-e31fcfd247866de2993f01c7c95b23e6ccd52d6ea65c7e3e49070188114a0862  analyze.py
-56d9360b3f6d28e74d227a910e1f92be689c7caf10b5ee34f75987ac9d198e46  run_all.py
-95ce77dff0476301c05057e01296f3e3507c4926423257540cfc3e5fd36ee0ae  organizer_keccak.py
-```
-
-r6run.py (0ae6ea66...): `python3 r6run.py <label> <outfile.json>` makes algorithm()'s calls of r5v14.py in algorithm()'s order: bprime from the next candidate under the remaining B_BUDGET ("bprime-budget" if none); Setup; connector attempts with Coins(run_seed(label || "conn" || (c + 1) as 4 little-endian bytes, i)) (4.1) until K_SPACES are accepted, discarding the advice after A_ADV attempts, at most A_MAX in all ("a_max"); then each accepted space in order: enum_basis, the binary fes (exit code 0 and selfcheck=ok required, else "selfcheck-fail"), and for the first S2CAP passes in fes's order the complete 5-round digests of L^-1(x) and L^-1(x + beta0); it stops at the first equal pair ("collision": space, coordinate, messages) or ends "none-in-K". It records per round c, j, DF, B''s units, the advice hash prefix (16 hex digits of SHA-256 of hex(beta1) + hex(beta0)), the attempt statuses and the largest work count; per space DF, self-check, passes and hit; CPU and wall time and WK's total. analyze.py (e31fcfd2...): success as in the plan, rechecked with digest5 (on m || 0x86 || 0^512) and organizer_keccak.sha3_256(m, 5); a missing or malformed result counts as a failure; the bound by 100 bisection steps on the binomial tail at 0.05; analysis.json with per-run k, success, result and space. run_all.py (56d9360b...): k = 0..47 in increasing k, at most 5 at a time, each `nice -n 10 python3 r6run.py "hashsmash sha3-256-r5 R6 run <k>" results/<k>.json` with its own stdout and stderr files; launch.log records every start and end with its return code; no run is stopped, excluded or repeated.
-
-Per-run ledger (k, result, output coordinate, SHA-256 of results/k.json): merged into Section 4.7's per-run table (v22b). launch.log SHA-256 ed8292923f2d931bbb6724ecc20e2da3b39c4ef2374e0591709e430bc37dbf17; analysis.json SHA-256 35c979811047ee5fea6d2759d6abce254f68e72b95f4fbe5ba138cba9a15d162.
-
-## Appendix F. The R7 study (v20): rule K, plan, commit records, driver, analysis, launcher and per-run ledger
-
-Files in the order of the commit record. fes.c is Appendix B's (SHA-256 9a023ce6...); the binary fes is the one of pre-registration C and R5 (SHA-256 6d111019...); organizer_keccak.py is the organizer's verifier/keccak.py (SHA-256 95ce77df..., as in R6); r5v20.py is v19's experiments/r5.py with the three edits that plan.txt lists; selftest.json is the driver's self-test record (R5 run 21's label). rule.txt, plan.txt, commit.txt, krule.out and the builder record are verbatim below and the per-run ledger is merged into Section W.2's table; the superseded commit record is given by its differences, and krule.py, the driver, analysis, launcher and wrapper are described by function (v22b; their verbatim texts, with two absolute local paths redacted, are in v20's proof, 84668773, Appendix F). The SHA-256 values are those of the files as committed and run.
-
-rule.txt (SHA-256 af87bc47bc1a6f892a5f05e3aa147562c57bfcea0c09e0ca13a4ee9931ebecd5):
-
-```text
-Rule K for hashsmash sha3-256-r5 v20. Written 2026-10-08 (UTC), before any run of R7. Its SHA-256 and UTC time are
-recorded in commit.txt together with plan.txt and every file of R7's computation.
-
-Purpose. Fix four constants of v20's algorithm by an analysis that reads no run outcome: K (accepted connector
-spaces per advice that E enumerates), A_ADV and A_MAX (the connector's attempt limits per advice and in all) and
-S2CAP (stage-2 pairs per space). The pre-registered study R7 (plan.txt) then measures the success probability of
-the algorithm with these constants. Every other constant and every program is v19's.
-
-Inputs. Exact facts of P's output (proof Section 3; P is deterministic and its output is recomputed by the
-organizer's experiments): the round-2 transition beta2 -> alpha3 has w2 = 24 conditions, which are E's 24 stage-1
-equations; P45 = 55/2^19 exactly (the sum over the 2^19 alpha4 compatible with beta3); E's window has 2^32 pairs.
-No count, rate or maximum observed in any run is an input.
-
-Model (used only to choose the constants; the claim is measured by R7, not by this model). A pair of a space
-passes stage 1 with probability 2^-24 and a passing pair collides with probability P45, so the expected number of
-colliding pairs in a space is lambda = 2^32 x 2^-24 x 55/2^19 = 55/2^11 = 0.026855. A space succeeds with
-probability q = 1 - exp(-lambda) = 0.026498, and K spaces of independent coins with p_K = 1 - (1 - q)^K.
-
-Study design (fixed here and in plan.txt). R7 has 48 runs. Its claim rule: claim 0.40 iff the one-sided 95%
-Clopper-Pearson lower bound of s successes in 48 is at least 0.40, which holds iff s >= 26
-(Pr[Bin(48, 0.40) >= 26] = 0.0329 <= 0.05 < Pr[Bin(48, 0.40) >= 25] = 0.0604).
-
-Rule for K. K is the least K such that the study passes with probability at least 0.999 under the model:
-Pr[Bin(48, p_K) >= 26] >= 0.999. Result: K = 50 (p_50 = 0.73888, Pr = 0.999041; K = 49: 0.998575).
-(At the level 0.99 the rule would give K = 44.) krule.py computes this with exact rational binomial sums.
-
-Rule for A_ADV and A_MAX. v10 set A_ADV = 2^11 and A_MAX = 2^13 for K = 96 from G2's runs (G2 is charged and stays
-charged). The rule keeps G2's ratios: attempts per advice proportional to K, and four advice rounds in all:
-A_ADV = ceil(K x 2^11 / 96) = 1067 and A_MAX = 4 x A_ADV = 4268.
-
-Rule for S2CAP. The least power of two that is at least 8 times the model's expected number of stage-2 pairs per
-space (2^32 x 2^-24 = 256): S2CAP = 2^11. (v13's run-free cap rule, re-anchored by v17, gave 2^21.)
-
-Unchanged (v19's): X_MAX = 2^20 work units per attempt, B_TRUE = 2^29 units, B_BUDGET = 2^32 units, CCAP = 2^26
-units, B''s code and constants (no attempt limit per candidate, DMIN = 33, unweighted D2u), S, the connector, P, E.
-
-Consequence for the development ledger. Pre-registration C's only role in the algorithm was to keep K = 96 (its
-plan would have raised K had its bound been below 0.40). Under this rule K does not depend on C, so v20 does not
-charge C. G2 stays charged in full (K's old value, CCAP, B_BUDGET and the ratios used for A_ADV and A_MAX).
-
-What was known when this rule was written (the full history; none of it enters the rule, but its author knew it):
-- G2 (v6 run: 14 positive spaces in its first 512; pre-registrations A and B), pre-registrations C (48 runs to
-  16 spaces each: 23 positive spaces in 768, 18 runs with a positive space) and D (the other 30 runs and run 999,
-  818 spaces; 46 of 48 with C), C' (14 runs started, 4 finished, each with a collision), R5 (46 of 48 at K = 96;
-  46 positive spaces in 1,236; largest stage-2 count 308) and R6 (44 of 48 at K = 96; 44 positive spaces in 1,408;
-  largest stage-2 count 315).
-- Observed rates of positive spaces per enumerated space: R5 0.037, R6 0.031, above the model's q = 0.0265.
-- R5 and R6 truncated at 50 spaces (descriptive; ignores the change of A_ADV): 40 of 48 each.
-- v19's package (proof U.7) considered this rule and S2CAP = 2^11 and did not adopt them, because C, R5 and R6 had
-  run before the rule was written. v20 adopts them only with the new study R7, run after this rule and plan.txt
-  were hashed.
-- The study of 2026-10-08 that proposed this rule chose the power level 0.999 (K = 50) over 0.99 (K = 44) and the
-  factor 8 for S2CAP knowing the outcomes above.
-Because of this history the package prints, beside the claim, the totals with C charged, with C, R5 and R6
-charged, with R7 charged and with S2CAP at 2^21.
-```
-
-plan.txt (SHA-256 4f7f38abc6635ae5c710c44ef113affab5ca3a1f17bb86637abdfea0c6f8e2f1):
-
-```text
-Pre-registration R7 for hashsmash sha3-256-r5 (v20). Written before any run of R7. Its SHA-256 and UTC time are
-recorded in commit.txt together with rule.txt and the SHA-256 of every file named here.
-
-Purpose: measure, end to end, the success probability over the algorithm's own coins of v20's algorithm. v20 is
-v19's algorithm with the four constants of rule.txt: K_SPACES = 50, A_ADV = 1067, A_MAX = 4268, S2CAP = 2^11. All
-else is v19's: B_BUDGET = 2^32 units, CCAP = 2^26 units, B_TRUE = 2^29 units, X_MAX = 2^20 work units, B' with no
-attempt limit per candidate, DMIN = 33 and unweighted D2u, S, the connector, P (its output is the certified trail of
-proof Section 3) and E (stage 1 as computed by fes, stage 2 by complete digests).
-
-Experiment file: r5v20.py, v19's experiments/r5.py (SHA-256 97815b2c8b2b955acafd05d58e4d69cf9b6b1b9eb9766193aeb8494640e5d0df)
-with exactly three edits: the docstring's version (v19 -> v20); the constants line
-"K_SPACES, A_ADV, A_MAX, S2CAP = 50, 1067, 4268, 1 << 11"; and, in the organizer replay of R5 runs, the bound on a
-logged space index written as R5's 96 instead of K_SPACES.
-
-Runs: k = 0..47, label "hashsmash sha3-256-r5 R7 run <k>"; every coin is derived from the label exactly as
-algorithm(label) does. Each run is r7run.py <k> results: algorithm()'s calls in algorithm()'s order (bprime with
-the WK budget, the per-candidate cap and the true-cost budget; Setup; attempt with the connector coins until 50
-accepted, discarding the advice after 1067 attempts, at most 4268 attempts in all; then E on the 50 accepted spaces
-in order, stopping at the first output). E on a space is the binary fes (built from fes.c; exact over the 2^32
-window, self-check against direct evaluation at 64 checkpoints) followed by stage 2 by complete 5-round digests in
-fes's output order on at most S2CAP passes. A space whose self-check fails ends the run without output.
-
-Launch: run7.sh takes the machine-wide heavy lock, waits while the 1-minute load average is above 12, then runs
-run_all7.py: increasing k, at most 10 runs at a time, a new run starts only while the 1-minute load average is
-below 12, nice 10, Python 3.12. Every run is started and completed; none is stopped, excluded or repeated. If the
-machine crashes, run7.sh is started again and runs only the k without a result file (runs are deterministic
-functions of their labels); any restart is reported. A run that exits abnormally, or whose result file is missing
-or malformed, counts as a failure.
-
-Analysis (analyze7.py, fixed now): a run succeeds iff it outputs two distinct 135-byte messages whose complete
-5-round SHA3-256 digests are equal, checked with the experiment file's digest5 and with the organizer verifier
-(organizer_keccak.py = verifier/keccak.py, sha3_256(m, 5)). Report the count s of 48 and the one-sided 95%
-Clopper-Pearson lower bound. Claim rule: the v20 package claims success probability 0.40 iff the bound is at least
-0.40 (s >= 26); otherwise v20 is not claimed, the package falls back to v19's algorithm, and that is reported. This
-is the plan's only outcome-dependent decision; no rule changes any constant. Every run is reported in a per-run
-table and a per-run ledger (SHA-256 of each result file) whatever the outcome. R5 and R6 (K = 96) are reported
-beside R7 as descriptive history; they are not pooled with R7.
-
-Decided now for the package, independent of the outcome: R7's collisions, first in k order, replace R6's as
-certificates (with v6's, at most 16); the organizer replays of the package (r5-R-0..7 and r5-bpfull) are switched
-from R5's table to R7's logged runs if R7's table fits the 64-KiB experiment budget, else they stay on R5's. Neither
-choice changes code that algorithm() runs. R7 fixes no number of the algorithm; it is listed and priced, and the
-total with R7 charged is printed as a sensitivity.
-
-A first commit record (commit_superseded_1522Z.txt, 15:22:40Z) was replaced before any run, only to correct the
-dates of rule.txt and plan.txt to UTC.
-
-Known before this plan: rule.txt (with its history of G2, C, D, C', R5, R6). The only run of this driver before
-the plan is its self-test (selftest.json, 2026-10-08T15:20Z) on the label of R5 run 21, an R5 outcome logged before: with
-K = 50 it reproduced R5's logged advice (candidate 0, attempt 3, DF 49, advice hash 76a6a0b06305286a), the DF 48 of
-the first space and the collision at space 1, coordinate 18c48859. No R7 label has been run.
-```
-
-commit.txt (SHA-256 eebce75c95f63140a68d3d7867586af9d554cc4923eec01c264c3669193772f7):
-
-```text
-R7 commit record (rule K and pre-registration R7, written before any run of R7; replaces commit_superseded_1522Z.txt, dates only)
-utc 2026-10-08T15:23:01Z
-af87bc47bc1a6f892a5f05e3aa147562c57bfcea0c09e0ca13a4ee9931ebecd5  rule.txt
-4f7f38abc6635ae5c710c44ef113affab5ca3a1f17bb86637abdfea0c6f8e2f1  plan.txt
-ea9db588dcf0763b595cc5f105a14c91ac42b33c660f44e5f14cfebf6a2463d7  krule.py
-f0a144498b017023b13d5b2a944e038c5e9ff0d82734fa8e72e3e1db4f2ef5f6  krule.out
-66e7365cec23668ae4294ef475681f5a0df4983bddd3beeb25c60a7352372096  r7run.py
-89b72bf71050a30d5ee74083a09ee057511b6005b853fe45e249711977390826  r5v20.py
-6d1110190325ed04bccc56eee4b2844e1a0f3d95f17e9cce0984a3d5c01835c3  fes
-9a023ce614609bb9c27ba94683a6dc340f7a1324a3550ca4ba3f45775ae30de4  fes.c
-38c889466affaae7509618c2ae251972620f219a3ff7711fa67a728e620a8447  analyze7.py
-cf34b509d90e2445232ca4abfaa1476385356e4b42e374b2c98676650767b9c8  run_all7.py
-79f7b4941dc807c1b9700a9c1e7d9348d4f3f828bf78063b950ee8280b1f97de  run7.sh
-95ce77dff0476301c05057e01296f3e3507c4926423257540cfc3e5fd36ee0ae  organizer_keccak.py
-91a2b6e33dd45320c46c5846ad8bd593428584e04e03faac180873cd94a2b8a0  selftest.json
-71a4f9541df0eb55df5b58d0e60b57ab9d7928c69aa93f143cc28c2e651c488e  selftest.log
-378783f6a0aef223d4926f86470ddbd1ecc89619f35e1a93356eea5e94e7b534  selftest.time
-db1f924365f848f0c907aa01558c5fb97d45c5c6473cddf751cb380843b39d4e  commit_superseded_1522Z.txt
-```
-
-commit_superseded_1522Z.txt (SHA-256 db1f924365f848f0c907aa01558c5fb97d45c5c6473cddf751cb380843b39d4e), by its differences: header "R7 commit record (rule K and pre-registration R7, written before any run of R7)", "utc 2026-10-08T15:22:40Z", then the same 15 lines as commit.txt's first 15 (rule.txt to selftest.time, in the same order and, except for two, with the same SHA-256 values), the two differing lines being rule.txt 7626058b81e0922b7059cd5829a65a2acfe9abd88f6298b035d8be3215a0e57b and plan.txt 08d1d3b1e38043151bb02a3f0cbf334e772728a7aaf58403cfd368df4ddf4e20 (the versions whose dates were then corrected to UTC); it has no line for a superseded record.
-
-krule.py (SHA-256 ea9db588dcf0763b595cc5f105a14c91ac42b33c660f44e5f14cfebf6a2463d7) computes rule K with exact rational binomial sums: s_min = the least s with Pr[Bin(48, 0.40) >= s] <= 0.05; lambda = 55/2^11 and q = 1 - exp(-lambda) (as a rational of denominator at most 10^12); for K = 1, 2, ... p_K = 1 - (1 - q)^K, and K = the first with Pr[Bin(48, p_K) >= s_min] >= 0.999; A_ADV = ceil(K x 2^11 / 96), A_MAX = 4 x A_ADV, S2CAP = 2^ceil(log2(8 x 2^32 / 2^24)); it prints these and, for reference, K = 44 and K = 96. Its output:
-
-krule.out (SHA-256 f0a144498b017023b13d5b2a944e038c5e9ff0d82734fa8e72e3e1db4f2ef5f6):
-
-```text
-lambda = 55/2^11 = 0.026855, q = 0.026498
-s_min = 26 (Pr[Bin(48,0.40) >= 26] = 0.03285 <= 0.05; at 25: 0.06037)
-K = 48: p_K = 0.72447, Pr[study passes] = 0.997901
-K = 49: p_K = 0.73177, Pr[study passes] = 0.998575
-K = 50: p_K = 0.73888, Pr[study passes] = 0.999041
-for reference K = 44: p_K = 0.69322, Pr[study passes] = 0.990912
-for reference K = 96: p_K = 0.92408, Pr[study passes] = 1.000000
-K = 50, A_ADV = 1067, A_MAX = 4268, S2CAP = 2048
-```
-
-r7run.py (SHA-256 66e7365cec23668ae4294ef475681f5a0df4983bddd3beeb25c60a7352372096). `r7run.py <k> <outdir>` runs the label "hashsmash sha3-256-r5 R7 run <k>" and writes <outdir>/<k>.json atomically; `r7run.py selftest <outfile>` runs the same driver on the label of R5 run 21. It makes algorithm()'s calls of r5v20.py in algorithm()'s order, with its constants (recorded in the result): Base and own_bits() with P's certified trail; bprime from the next candidate under the remaining WK budget, CCAP and the remaining true-cost budget ("bprime-budget" if none); Setup; connector attempts with Coins(run_seed(label || "conn" || (c + 1) as 4 little-endian bytes, i)) (4.1) until K_SPACES are accepted, discarding the advice after A_ADV attempts, at most A_MAX in all ("a_max"); then each accepted space in order: enum_basis, the binary fes (exit code 0 and selfcheck=ok required, else "selfcheck-fail"; Appendix B), and for the first S2CAP passes in fes's output order the complete 5-round digests of L^-1(x) and L^-1(x + beta0). It stops at the first equal pair ("collision": space, accepting attempt, coordinate, both messages) or ends "none-in-K". It records per round c, j, DF, B''s WK and true cost, the advice hash prefix (16 hex digits of SHA-256 of hex(beta1) + hex(beta0)), the attempt statuses, the largest work count and the index and DF of each acceptance; per space DF, self-check, passes and hit; CPU seconds, peak memory, wall time and WK's counters. analyze7.py (SHA-256 38c889466affaae7509618c2ae251972620f219a3ff7711fa67a728e620a8447). A run succeeds iff its result is "collision" and its two messages are distinct 135-byte strings whose complete 5-round digests are equal by the experiment file's digest5 (on m || 0x86 || 0^512) and by the organizer verifier (organizer_keccak.sha3_256(m, 5)); a missing or malformed result file counts as a failure. The one-sided 95% Clopper-Pearson bound is found by 100 bisection steps on the binomial tail at 0.05 (0 for no success). It writes analysis.json (the count, the bound, whether 0.40 is supported, and descriptive per-run rows that no rule uses) and prints the count, the bound and the claim rule's outcome. run_all7.py (SHA-256 cf34b509d90e2445232ca4abfaa1476385356e4b42e374b2c98676650767b9c8). k = 0..47 in increasing k, skipping a k whose result file exists (only after a machine crash), at most 10 at a time, a new run starting only while the 1-minute load average is below 12 (checked every 15 s); each run is `nice -n 10 <python3.12> r7run.py <k> results` with its own stdout and stderr files; launch.log records every start (with the load and the number running) and every end with its return code. No run is stopped, excluded or repeated. run7.sh (SHA-256 79f7b4941dc807c1b9700a9c1e7d9348d4f3f828bf78063b950ee8280b1f97de). Takes the machine-wide heavy-job lock (a directory created atomically, removed on exit), waits while the 1-minute load average is above 12, runs run_all7.py and logs the lock and the unlock to launch.log.
-
-Record of the replay-table and certificate builder, hashed before the first R7 result file existed:
-
-```text
-utc 2026-10-08T15:29:39Z (before any R7 result file exists: 0 files)
-7044aa7ea1aa5b1a713298cdbaa73bddf9c28674210b4347f0ef655ad3b2d904  mk_r7table.py
-```
-
-Per-run ledger (k, result, output coordinate, SHA-256 of results/k.json): merged into Section W.2's per-run table (v22b). launch.log SHA-256 afd375abf670a1b5cc2505d3e9ca9e9234fc2b32c75867c0522a3eec7a6f1784; analysis.json SHA-256 aebc7346398e321273b8f4c230439e2187c3993405bcb20ae9110d691a95c4de.
