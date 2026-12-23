@@ -1,133 +1,133 @@
 {
- "schema_version": 2,
- "certificates": [
-  {
-   "id": "r5-v6-000038",
-   "type": "hash-collision-witness-v2",
-   "message_a": "certificates/r5-v6-000038-a.bin",
-   "message_b": "certificates/r5-v6-000038-b.bin",
-   "expected_digest": "4b301c08bcccc4df4dc1982136ba362ffd768135c2dbce75931cd71b4abdb099",
-   "target_profile": "sha3-256-r5-prefix-v1"
-  },
-  {
-   "id": "r7-R7-k01-14afb8c6",
-   "type": "hash-collision-witness-v2",
-   "message_a": "certificates/r7-R7-k01-14afb8c6-a.bin",
-   "message_b": "certificates/r7-R7-k01-14afb8c6-b.bin",
-   "expected_digest": "4f5944b296192d7e9a4687280af812b105ee5932f1a9f06319968a0bbca7d1cd",
-   "target_profile": "sha3-256-r5-prefix-v1"
-  },
-  {
-   "id": "r7-R7-k02-3f841d38",
-   "type": "hash-collision-witness-v2",
-   "message_a": "certificates/r7-R7-k02-3f841d38-a.bin",
-   "message_b": "certificates/r7-R7-k02-3f841d38-b.bin",
-   "expected_digest": "c10baeaff711f8d258690f9433b35250c046eca36bd11dc0e80bf1c788f984e7",
-   "target_profile": "sha3-256-r5-prefix-v1"
-  },
-  {
-   "id": "r7-R7-k03-7b036919",
-   "type": "hash-collision-witness-v2",
-   "message_a": "certificates/r7-R7-k03-7b036919-a.bin",
-   "message_b": "certificates/r7-R7-k03-7b036919-b.bin",
-   "expected_digest": "8803affbadb357264f1d894fc60355314014829c8527f613eb3908208955ca45",
-   "target_profile": "sha3-256-r5-prefix-v1"
-  },
-  {
-   "id": "r7-R7-k04-ea8b24fb",
-   "type": "hash-collision-witness-v2",
-   "message_a": "certificates/r7-R7-k04-ea8b24fb-a.bin",
-   "message_b": "certificates/r7-R7-k04-ea8b24fb-b.bin",
-   "expected_digest": "3a2e77639af1ec7816cf2d33426a60e9dd3e339637d778556059de761ca7a3cd",
-   "target_profile": "sha3-256-r5-prefix-v1"
-  },
-  {
-   "id": "r7-R7-k05-cf0d4d9d",
-   "type": "hash-collision-witness-v2",
-   "message_a": "certificates/r7-R7-k05-cf0d4d9d-a.bin",
-   "message_b": "certificates/r7-R7-k05-cf0d4d9d-b.bin",
-   "expected_digest": "ac0cba60f6f4efb01a35807099ec53c161987ce4e6736b5cf2dee0c26e10c34c",
-   "target_profile": "sha3-256-r5-prefix-v1"
-  },
-  {
-   "id": "r7-R7-k07-701bd5c0",
-   "type": "hash-collision-witness-v2",
-   "message_a": "certificates/r7-R7-k07-701bd5c0-a.bin",
-   "message_b": "certificates/r7-R7-k07-701bd5c0-b.bin",
-   "expected_digest": "b7d6432ebe0f4dd9eb09adb40fe25ccda5fe70c913d27d691d6b1a3ac615e8a6",
-   "target_profile": "sha3-256-r5-prefix-v1"
-  },
-  {
-   "id": "r7-R7-k08-a39eedce",
-   "type": "hash-collision-witness-v2",
-   "message_a": "certificates/r7-R7-k08-a39eedce-a.bin",
-   "message_b": "certificates/r7-R7-k08-a39eedce-b.bin",
-   "expected_digest": "04d8acd42b377df9312758ef05cff9a1078d665a97c9d38cf0c9bd71e762422a",
-   "target_profile": "sha3-256-r5-prefix-v1"
-  },
-  {
-   "id": "r7-R7-k09-46d9e789",
-   "type": "hash-collision-witness-v2",
-   "message_a": "certificates/r7-R7-k09-46d9e789-a.bin",
-   "message_b": "certificates/r7-R7-k09-46d9e789-b.bin",
-   "expected_digest": "c0b229a0f297a562419599243c3ffc66221ac6285b966f5c33baa7d9e99837c2",
-   "target_profile": "sha3-256-r5-prefix-v1"
-  },
-  {
-   "id": "r7-R7-k10-099dbac3",
-   "type": "hash-collision-witness-v2",
-   "message_a": "certificates/r7-R7-k10-099dbac3-a.bin",
-   "message_b": "certificates/r7-R7-k10-099dbac3-b.bin",
-   "expected_digest": "0aa1e54d183e931eb449f35026041127892a9d8862d0f437adaef62a9186a6b2",
-   "target_profile": "sha3-256-r5-prefix-v1"
-  },
-  {
-   "id": "r7-R7-k11-d6ddbc42",
-   "type": "hash-collision-witness-v2",
-   "message_a": "certificates/r7-R7-k11-d6ddbc42-a.bin",
-   "message_b": "certificates/r7-R7-k11-d6ddbc42-b.bin",
-   "expected_digest": "f775015a5dd1a1effb317e7f4b674df5d1f8aa9323bcdfcaf3df08b0fb86d5ba",
-   "target_profile": "sha3-256-r5-prefix-v1"
-  },
-  {
-   "id": "r7-R7-k13-0f571823",
-   "type": "hash-collision-witness-v2",
-   "message_a": "certificates/r7-R7-k13-0f571823-a.bin",
-   "message_b": "certificates/r7-R7-k13-0f571823-b.bin",
-   "expected_digest": "222a4de68a2b1bb702f864b3a806fa0896cd9f333baba7b4febde287caa614d6",
-   "target_profile": "sha3-256-r5-prefix-v1"
-  },
-  {
-   "id": "r7-R7-k14-8874542d",
-   "type": "hash-collision-witness-v2",
-   "message_a": "certificates/r7-R7-k14-8874542d-a.bin",
-   "message_b": "certificates/r7-R7-k14-8874542d-b.bin",
-   "expected_digest": "8ffc3affd64c5e608baf865c19410dd2ea9ab79ec964d53155df4a9993670992",
-   "target_profile": "sha3-256-r5-prefix-v1"
-  },
-  {
-   "id": "r7-R7-k15-17cbaca4",
-   "type": "hash-collision-witness-v2",
-   "message_a": "certificates/r7-R7-k15-17cbaca4-a.bin",
-   "message_b": "certificates/r7-R7-k15-17cbaca4-b.bin",
-   "expected_digest": "f6cebacdbdcd6a8928ab1c4925257b5a4be44007575169443fc8176b3e9891bc",
-   "target_profile": "sha3-256-r5-prefix-v1"
-  },
-  {
-   "id": "r7-R7-k16-d4bf3291",
-   "type": "hash-collision-witness-v2",
-   "message_a": "certificates/r7-R7-k16-d4bf3291-a.bin",
-   "message_b": "certificates/r7-R7-k16-d4bf3291-b.bin",
-   "expected_digest": "15dcfe4f1863cc37ceda6523528364f87a2b38211d8df520d6debc42afe396af",
-   "target_profile": "sha3-256-r5-prefix-v1"
-  },
-  {
-   "id": "r7-R7-k17-ef731b50",
-   "type": "hash-collision-witness-v2",
-   "message_a": "certificates/r7-R7-k17-ef731b50-a.bin",
-   "message_b": "certificates/r7-R7-k17-ef731b50-b.bin",
-   "expected_digest": "44c0845b509785fddf055003655badc084c5637b989c84ffbdf2520a4b055360",
-   "target_profile": "sha3-256-r5-prefix-v1"
-  }
- ]
+  "schema_version": 2,
+  "certificates": [
+    {
+      "id": "r5-v45-u00-m10-2de6eca0",
+      "type": "hash-collision-witness-v2",
+      "message_a": "certificates/r5-v45-u00-m10-2de6eca0_a.bin",
+      "message_b": "certificates/r5-v45-u00-m10-2de6eca0_b.bin",
+      "expected_digest": "2de6eca0c4b9780d88fb209588e7ec3758102ee8a2f21797f17595562928863a",
+      "target_profile": "sha3-256-r5-prefix-v1"
+    },
+    {
+      "id": "r5-v45-u01-m11-d10fd461",
+      "type": "hash-collision-witness-v2",
+      "message_a": "certificates/r5-v45-u01-m11-d10fd461_a.bin",
+      "message_b": "certificates/r5-v45-u01-m11-d10fd461_b.bin",
+      "expected_digest": "d10fd461ff8a24fb87a566aafda9be07a6695d8bfefbaff318420f85e61afac4",
+      "target_profile": "sha3-256-r5-prefix-v1"
+    },
+    {
+      "id": "r5-v45-u02-m11-0be832d4",
+      "type": "hash-collision-witness-v2",
+      "message_a": "certificates/r5-v45-u02-m11-0be832d4_a.bin",
+      "message_b": "certificates/r5-v45-u02-m11-0be832d4_b.bin",
+      "expected_digest": "0be832d4f7923a3ffbe8a70519129fdd3e3a753f57f411add7163502a8091fc6",
+      "target_profile": "sha3-256-r5-prefix-v1"
+    },
+    {
+      "id": "r5-v45-u03-m12-21a4a53c",
+      "type": "hash-collision-witness-v2",
+      "message_a": "certificates/r5-v45-u03-m12-21a4a53c_a.bin",
+      "message_b": "certificates/r5-v45-u03-m12-21a4a53c_b.bin",
+      "expected_digest": "21a4a53c11f109c3b65a7669870d4cf0980337f68c7a23748c555926156f325f",
+      "target_profile": "sha3-256-r5-prefix-v1"
+    },
+    {
+      "id": "r5-v45-u04-m10-b8e77822",
+      "type": "hash-collision-witness-v2",
+      "message_a": "certificates/r5-v45-u04-m10-b8e77822_a.bin",
+      "message_b": "certificates/r5-v45-u04-m10-b8e77822_b.bin",
+      "expected_digest": "b8e7782250313ad177383e086ec71f68b6db7e1eb84349e7eb1a515a8f8cbea7",
+      "target_profile": "sha3-256-r5-prefix-v1"
+    },
+    {
+      "id": "r5-v45-u05-m11-d76a5d01",
+      "type": "hash-collision-witness-v2",
+      "message_a": "certificates/r5-v45-u05-m11-d76a5d01_a.bin",
+      "message_b": "certificates/r5-v45-u05-m11-d76a5d01_b.bin",
+      "expected_digest": "d76a5d015d6c05cf8072f1af4dbca92fb967c3ffaf2977a2cd9febc54f24a49c",
+      "target_profile": "sha3-256-r5-prefix-v1"
+    },
+    {
+      "id": "r5-v45-u06-m11-2da9566d",
+      "type": "hash-collision-witness-v2",
+      "message_a": "certificates/r5-v45-u06-m11-2da9566d_a.bin",
+      "message_b": "certificates/r5-v45-u06-m11-2da9566d_b.bin",
+      "expected_digest": "2da9566d5ab07c50d32904160b6d82730c5b42ffaa7e5692b636ce35014b7570",
+      "target_profile": "sha3-256-r5-prefix-v1"
+    },
+    {
+      "id": "r5-v45-u07-m11-ba34463b",
+      "type": "hash-collision-witness-v2",
+      "message_a": "certificates/r5-v45-u07-m11-ba34463b_a.bin",
+      "message_b": "certificates/r5-v45-u07-m11-ba34463b_b.bin",
+      "expected_digest": "ba34463bf61af09c5f44c637d9b858e08dbe5b8a734a26544b3552599a33cba2",
+      "target_profile": "sha3-256-r5-prefix-v1"
+    },
+    {
+      "id": "r5-v45-s08-m10-f7f53194",
+      "type": "hash-collision-witness-v2",
+      "message_a": "certificates/r5-v45-s08-m10-f7f53194_a.bin",
+      "message_b": "certificates/r5-v45-s08-m10-f7f53194_b.bin",
+      "expected_digest": "f7f53194acdcb4296cd293b1cc1cb9d3a9dddc25ad37107461bb4038ed695103",
+      "target_profile": "sha3-256-r5-prefix-v1"
+    },
+    {
+      "id": "r5-v45-s09-m10-a3a60867",
+      "type": "hash-collision-witness-v2",
+      "message_a": "certificates/r5-v45-s09-m10-a3a60867_a.bin",
+      "message_b": "certificates/r5-v45-s09-m10-a3a60867_b.bin",
+      "expected_digest": "a3a6086750f2d05633fe99a73077164dc436214f038d9df01d9486a4b3766bdb",
+      "target_profile": "sha3-256-r5-prefix-v1"
+    },
+    {
+      "id": "r5-v45-s10-m10-c338e94b",
+      "type": "hash-collision-witness-v2",
+      "message_a": "certificates/r5-v45-s10-m10-c338e94b_a.bin",
+      "message_b": "certificates/r5-v45-s10-m10-c338e94b_b.bin",
+      "expected_digest": "c338e94b169df45b10a645988876fce9b50cadd25cbed8e9223f3d09d87d8350",
+      "target_profile": "sha3-256-r5-prefix-v1"
+    },
+    {
+      "id": "r5-v45-s11-m11-8123341e",
+      "type": "hash-collision-witness-v2",
+      "message_a": "certificates/r5-v45-s11-m11-8123341e_a.bin",
+      "message_b": "certificates/r5-v45-s11-m11-8123341e_b.bin",
+      "expected_digest": "8123341e9942322113811fec3e12ebb003cd2fc7b57e89dff5651a050b3ff244",
+      "target_profile": "sha3-256-r5-prefix-v1"
+    },
+    {
+      "id": "r5-v45-s12-m12-03b3a38f",
+      "type": "hash-collision-witness-v2",
+      "message_a": "certificates/r5-v45-s12-m12-03b3a38f_a.bin",
+      "message_b": "certificates/r5-v45-s12-m12-03b3a38f_b.bin",
+      "expected_digest": "03b3a38f54fd0e15b418b5a88411c582a80a76d775edb4ccf08c411ce1f5b97b",
+      "target_profile": "sha3-256-r5-prefix-v1"
+    },
+    {
+      "id": "r5-v45-s13-m12-daafe5f6",
+      "type": "hash-collision-witness-v2",
+      "message_a": "certificates/r5-v45-s13-m12-daafe5f6_a.bin",
+      "message_b": "certificates/r5-v45-s13-m12-daafe5f6_b.bin",
+      "expected_digest": "daafe5f6d6be25e1f69d74acef1da45c84b440cfe47924cd572ae5f66f67aea6",
+      "target_profile": "sha3-256-r5-prefix-v1"
+    },
+    {
+      "id": "r5-v45-s14-m10-1ac64f88",
+      "type": "hash-collision-witness-v2",
+      "message_a": "certificates/r5-v45-s14-m10-1ac64f88_a.bin",
+      "message_b": "certificates/r5-v45-s14-m10-1ac64f88_b.bin",
+      "expected_digest": "1ac64f883f2834015faff993fbc92c39e655d4df323312691cbf6b0f9884bc19",
+      "target_profile": "sha3-256-r5-prefix-v1"
+    },
+    {
+      "id": "r5-v45-s15-m11-28fcdc4d",
+      "type": "hash-collision-witness-v2",
+      "message_a": "certificates/r5-v45-s15-m11-28fcdc4d_a.bin",
+      "message_b": "certificates/r5-v45-s15-m11-28fcdc4d_b.bin",
+      "expected_digest": "28fcdc4d25a8b44626e3d0e276f190643e8bd45d90296fe046ca22c94061ec0a",
+      "target_profile": "sha3-256-r5-prefix-v1"
+    }
+  ]
 }
