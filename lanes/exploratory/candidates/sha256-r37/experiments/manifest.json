@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "experiments": [
+    {
+      "id": "gz37-v5-rf1-verify",
+      "kind": "python-message-pairs-v1",
+      "program": "experiments/v5_rf1_r37.py",
+      "event": {
+        "kind": "full-collision"
+      },
+      "scope": "Zero-proxy bounded deterministic WordRAM256 verification for sha256-r37-prefix-v1 (v5: port of f26e6d28 v4 opt_A hot path + ad45a2a7 exact 32-bit strict <=44/64-reg RAM-backed 256-wide bit-sliced cs_cube_bs to 37-round SHA-256): RF1-256K + GF2Key23 + A15Cube14 + BitSliced-WordRAM256 (peak RAM 1,045,504 B, memory_log2_bytes = 19.9958 across 17 declared 32-byte-aligned checked regions; 49.42406534 total WordRAM256 ops/sol; mu_req = 0.49683 at f = 2.0; preprocessing_log2 = 50.52; primary time_log2 = 55.23265 using conservative c7ccedd9 unfactored 37R/38R audit SUM_Q18 = 2,425.0, q_19 = 0.015460, qt = 2.61398e-11). ALL trials 0..255 return null pairs by design. Trial 0 checks Table 5 37-round replay on GZ_H, STD25/STD24 diagnostics, 256-wide bit-sliced 37-round Block-0 over 256 independent uniform first blocks (0/2048 mism, 75,520 ops, 1.4093 ops/sol), v4 opt_A static Huang + strict-64-reg C_16 + GF2Key23 + SWAR-7 kernel with in-function B_max = 4,095 cap over 48 blocks (0 mism vs 128 variants, 24.91 ops/sol; 24.91 + 1.4093 = 26.3193 < 28.34), RF1-256K probe (6/46/48 ops, 0 mism), exact 32-bit bit-sliced cs_cube_bs (63,069 <= 63,072 ops/256 hits = 246.40 ops/hit + 76-op scalar handoff, 0/256 mism), and Step-18 early-abort (118/161 <= 161 ops, 0/128 mism). Trial 1 computes the exact 80-digit Decimal ledger (55.23265), dual Hoeffding exponents, Bonferroni LB, and 7 stress sensitivities. Trials 2..5 run live fresh-prefix 37-round Standard-IV E2E reconstructions (0 mism). Trial 6 verifies derivation of all secondary constants from the 560 B core, runs build_rf1_table + run_online_collision_attack end-to-end recovering Goldzweig's 37-round pair, and checks all 17 RAM regions (1,045,504 B, 0 B slack). Trials 7..10 audit single-block Z_j uniqueness. Hot-path charge rests on the fresh precommitted 37-round Python held-out measurement (Appendix R: 4,000 calls, 192,000 blocks, 40,212,248 capped sols, 0/400 scalar-reference mismatches, charge 28.34). Interleaved G+P2 port (from r38 D10 55.10436): 0 extra RAM, <=48/64 regs, both o0 and o1 <= 54,000 asserted in Trial 0, unconditional ceil flush retained -> ops_per_sol=48.2382648325, primary_time_log2=55.19896 (-0.03369 b vs ad42db15).",
+      "hypothesis": "Returned pairs: 0 across all trials 0..255 (null pairs by design). Trial 0 confirms all_checks_ok=1, table5_witness_ok=1, std25_and_std24_ok=1, bs_block0_mism=0, bs_block0_ops_per_sol=1.4093, hot_static_mism=0, hot_static_ops_per_sol=24.91 (< 28.34 with b0ps), rf1_mism=0, rf1_miss_ops=6, rf1_hit_fail_ops=46, rf1_hit_ok_ops=48, cs_cube_mism=0, cs_cube_bs_256_ops=63069 (<=63072), cs_cube_handoff_ops=76 (<=76), step18_abort_mism=0, step18_worst_ops=161. Trial 1 confirms peak_ram_bytes=1045504, memory_log2_bytes=19.9958, preprocessing_log2=50.52, ops_per_sol=49.42406534, primary_time_log2=55.19896, primary_scalar_score=55.19896, h_work_exp_log10=6.154, h_yield_exp_log10=6.69, p_succ_bonferroni_lb=0.39. Trials 2..5 confirm e2e_mismatches=0. Trial 6 confirms core_derivation_ok=1, e2e_online_loop_ok=1, mini_rf1_clusters=48, regions_count=17, regions_disjoint_ram_ok=1, peak_ram_bytes=1045504, ram_slack_bytes=0, stage2_max_load_factor=0.6743, stage2_xorshift_mism=0, stage2_xorshift_ops=8, stage12_comp_log2_ub=32.6315, h6_stage0_comp_log2=50.50258, pre_total_allowance_log2=50.52. Trials 7..10 confirm epoch_extra_same_c16=0."
+    },
+    {
+      "id": "gz37-v5-rf1-upper-q18",
+      "kind": "python-message-pairs-v1",
+      "program": "experiments/v5_rf1_r37.py",
+      "event": {
+        "kind": "full-collision"
+      },
+      "scope": "Deterministic algebraic & public-seed (holdout_nonce=null; NOT a secret-nonce holdout) verification of GF(2) Maj_18 Pass-1 C++/Python parity, 14-corner A15Cube14 hypercube + GF2Key23 (bit 0 ^ bit 19 XOR fold) collapse on Cube #1 (a14=0xe7469ee2, base=0x5dea02a0, vmask=0xff3f), and public-seed held-out q_18 Pass-1 ranking discrimination across Goldzweig's pair and 6 distinct-A14 super-clusters (trials 0..7, 107,520 conditional draws/trial). ALL trials 0..255 return null pairs by design.",
+      "hypothesis": "Returned pairs: 0 across all trials 0..255 (null pairs by design). Trials 0..7 confirm cpp_parity_pairs_ok=3, cpp_parity_entries=2393, gz_c16_recovered=1, cube1_valid_corners=14, cube1_vmask_bad=0, cube1_kpi_entries=56320, cube1_gf2k23_clusters=1347, cube1_nofold_clusters=1592, cube1_fold_saved=245, cube1_collapse_ratio=41.81, ranked_entries_audited=168, heldout_draws_per_trial=107520, and public-seed ranked_over_unranked > 1 across trials 0..7. Consistency check only; score-critical SUM_Q18=2425.0 is priced by adverse zero-enrichment row 55.91583."
+    },
+    {
+      "id": "gz37-v5-rf1-tail",
+      "kind": "python-message-pairs-v1",
+      "program": "experiments/v5_rf1_r37.py",
+      "event": {
+        "kind": "full-collision"
+      },
+      "scope": "Deterministic algebraic & public-seed (holdout_nonce=null) verification of Table 5 message-schedule identities (cnt8_ok=1, tau_t1_t2_ok=1), c7ccedd9's RF1-256K 37-round semi-free-start collision witness (wit_rf1_collision_ok=1), the exact (Q[1..7]) <-> (W[6..0]) measure-preserving bijection (bijection_ok=1), and 8 fresh-seed REAL-SCHEDULE 4-stage SMC replicates directly sampling (W[3..6]) -> real W[18..26] and checking real dW[25]==0, dW[26]==0, and joint full 37-round collisions with zero row-25/26 factorization shortcut. ALL trials 0..255 return null pairs by design.",
+      "hypothesis": "Returned pairs: 0 across all trials 0..255 (null pairs by design). Trials 0..7 confirm cnt8_ok=1, tau_t1_t2_ok=1, wit_rf1_collision_ok=1, bijection_ok=1, d19_pool_size=16. Small-sample 16-state SMC counts are seed-dependent (consistency check only): smc_q19_rate ~0.01-0.025, real_dw26_rate ~0.1484, 0 to a few real_dw25_hits, and every joint hit verified as a full 37-round SFS collision. Declared rates come from c7ccedd9's conservative 64-rep unfactored audit (Appendix B-37: 7,317 verified full 37R/38R collisions, full_bad=0, q_19=0.015460, q_tail_real=2.61398e-11)."
+    }
+  ]
+}
