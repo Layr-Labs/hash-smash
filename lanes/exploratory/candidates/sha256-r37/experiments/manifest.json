@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "experiments": [
+    {
+      "id": "gz37-v7-rf1-verify",
+      "kind": "python-message-pairs-v1",
+      "program": "experiments/v6_rf1_r37.py",
+      "event": {
+        "kind": "full-collision"
+      },
+      "scope": "Deterministic WordRAM256 checks for sha256-r37-prefix-v1 (v7 Section 64: d87ec32d hot kernel, per-block cap B_max = 16,383, RF1-256K entry-load fold, cs_cube_bs charged at its fixed-cube all-active batch cost M = 46,567 with a persistent cold queue (no per-block partial flush); 1,045,504 B peak RAM; 43.482823 ops/sol; mu_req = 0.49715 from the exact second-moment sibling allowance SB = 4662.9 (declared factor f' = 4.0); preprocessing_log2 = 50.52; time_log2 = 55.05627 with the conservative c7ccedd9 tail audit). ALL trials 0..255 return null pairs by design. Trial 0: Table 5 replay, STD25/STD24, Block-0, the capped hot kernel on the 48 shipped hot blocks, RF1-256K, fused cs_cube_bs (random-key batch <= 44,000 and the new fixed-cube all-active batch <= 47,000, both 0 mismatches), Step-18. Trial 1: exact ledger (time_log2 = 55.05627, base_ledger = 55.15529), Hoeffding exponents, Bonferroni bound; Trial 15: sensitivity rows (sens_msd, sens_fl, sens_cs_cap and the Section 63 rows). Trials 2..5: live E2E reconstructions. Trial 6: core derivation, e2e recovery, RAM regions. Trials 7..10: Z_j uniqueness. Trials 11..12: 20 all-active-corner cs_cube_bs batches on organizer seeds. Trials 13..14: pointwise monotonicity C(random masks) <= C(all-active) on 8 batch pairs. The hot-path charge rests on the precommitted 768,000-block measurement of Section 63.4 / Appendix S; organizer trials are consistency checks and make no cost inference.",
+      "hypothesis": "Returned pairs: 0 in all trials 0..255 (by design). Trial 0: all_checks_ok=1, table5_witness_ok=1, std25_and_std24_ok=1, bs_block0_mism=0, bs_block0_ops_per_sol=1.4093, hot_static_mism=0, hot_static_ops_per_sol=21.79 (< 25.73), rf1_mism=0, rf1_miss_ops=6, rf1_hit_fail_ops=45 (0 if the seed's sample has no hit-fail), rf1_hit_ok_ops=47 (0 if no hit), cs_cube_mism=0, cs_cube_bs_256_ops<=44000 (asserted in-kernel, not emitted), cs_cube_fx<=47000, cs_cube_handoff_ops=106, step18_abort_mism=0, step18_worst_ops=161. Trial 1: peak_ram_bytes=1045504, memory_log2_bytes=19.9958, preprocessing_log2=50.52, ops_per_sol=43.482823, hot_np=25.73, b_max=16383, sb=4662.9, mu_req=0.49715, primary_time_log2=55.05627, primary_scalar_score=55.05627, base_ledger=55.15529, sens_pt=54.96594, h_work_exp_log10=5.033, h_yield_exp_log10=5.486, p_succ_bonferroni_lb=0.390004. Trial 15: cs_m=46567, sens_msd=55.0378, sens_fl=55.0836, sens_sb_x2=55.06382, sens_cs_cap=55.04712, sens_hot_x2=55.70355, sens_h3_m1=56.02483, sens_zero=55.73664. Trials 2..5: e2e_mismatches=0. Trial 6: cdr_ok=1, e2e_ok=1, mini_cl=48, n_reg=17, disj_ok=1, slack_b=0, xs_mism=0, pre_l2=50.52. Trials 7..10: epoch_extra_same_c16=0. Trials 11..12: csf_n=10, csf_mism=0, csf_min..csf_max inside 38457..45315 (organizer public-seed run: 39285..42640 and 39472..41868; Trials 13..14 mono_ratio 1.0453 and 1.0581). Trials 13..14: mono_ok=mono_pairs=4."
+    },
+    {
+      "id": "gz37-v7-rf1-upper-q18",
+      "kind": "python-message-pairs-v1",
+      "program": "experiments/v6_rf1_r37.py",
+      "event": {
+        "kind": "full-collision"
+      },
+      "scope": "Deterministic algebraic & public-seed (holdout_nonce=null; NOT a secret-nonce holdout) verification of GF(2) Maj_18 Pass-1 C++/Python parity, 14-corner A15Cube14 hypercube + GF2Key23 (bit 0 ^ bit 19 XOR fold) collapse on Cube #1 (a14=0xe7469ee2, base=0x5dea02a0, vmask=0xff3f), and public-seed held-out q_18 Pass-1 ranking discrimination across Goldzweig's pair and 6 distinct-A14 super-clusters (trials 0..7, 107,520 conditional draws/trial). ALL trials 0..255 return null pairs by design.",
+      "hypothesis": "Returned pairs: 0 across all trials 0..255 (null pairs by design). Trials 0..7 confirm cpp_ok=3, cpp_n=2393, gz_ok=1, c1_corners=14, c1_vbad=0, c1_kpi=56320, c1_cl=1347, c1_nofold=1592, c1_saved=245, c1_ratio=41.81, n_ranked=168, ho_draws=107520, and public-seed r_over_u > 1 across trials 0..7. Consistency check only; score-critical SUM_Q18=2425.0 is priced by the adverse zero-enrichment row (55.73664 on this ledger)."
+    },
+    {
+      "id": "gz37-v7-rf1-tail",
+      "kind": "python-message-pairs-v1",
+      "program": "experiments/v6_rf1_r37.py",
+      "event": {
+        "kind": "full-collision"
+      },
+      "scope": "Deterministic algebraic & public-seed (holdout_nonce=null) verification of Table 5 message-schedule identities (cnt8_ok=1, tau_ok=1), c7ccedd9's RF1-256K 37-round semi-free-start collision witness (witness_ok=1), the exact (Q[1..7]) <-> (W[6..0]) measure-preserving bijection (bijection_ok=1), and 8 fresh-seed REAL-SCHEDULE 4-stage SMC replicates directly sampling (W[3..6]) -> real W[18..26] and checking real dW[25]==0, dW[26]==0, and joint full 37-round collisions with zero row-25/26 factorization shortcut. ALL trials 0..255 return null pairs by design.",
+      "hypothesis": "Returned pairs: 0 across all trials 0..255 (null pairs by design). Trials 0..7 confirm cnt8_ok=1, tau_ok=1, witness_ok=1, bijection_ok=1, pool19=16. Small-sample 16-state SMC counts are seed-dependent (consistency check only): r19 ~0.01-0.025, dw26_r ~0.1484, 0 to a few dw25, and every joint hit verified as a full 37-round SFS collision. Declared rates come from c7ccedd9's conservative 64-rep unfactored audit (Appendix B-37: 7,317 verified full 37R/38R collisions, full_bad=0, q_19=0.015460, q_tail_real=2.61398e-11); unchanged from d87ec32d."
+    }
+  ]
+}
