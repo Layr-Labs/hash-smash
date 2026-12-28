@@ -9,77 +9,237 @@
   "certificate_manifest": "certificates/manifest.json",
   "experiment_manifest": "experiments/manifest.json",
   "claim": {
-    "time_log2": 87.14808,
+    "time_log2": 54.962,
     "time_unit": "target-compressions",
-    "memory_log2_bytes": 28.1,
-    "preprocessing_log2": 78.09276,
+    "memory_log2_bytes": 20.0,
+    "preprocessing_log2": 50.4697166,
     "success_probability": 0.39,
-    "nonuniform_advice_log2_bytes": 14
+    "nonuniform_advice_log2_bytes": 9.13
   },
   "restrictions": [
-    "Target sha256-r38-prefix-v1 exactly: SHA-256 steps 0..37 on every padded block, the standard IV once, FIPS 180-4 padding, feed-forward, all eight digest words; outputs two distinct 128-byte messages M0 || M1, M0 || M1' with equal digests.",
-    "Construction: the memory-efficient A0-variant attack (design of 2d1c4fc2 and fb176310 on ePrint 2026/1120 / 2026/1080; per-class row-16 programs as in 08be594), our implementation experiments/a0p38.py, with our characteristic P8 and the accepted event rows 16..22 (row 19 on signed differences) plus a direct output comparison.",
-    "Cost: exact ledger ledger_a0p.py: N_FB = 1,510,856,422,634,357,630,235,398 first blocks, 32 classes of 24,576 variants (786,432 in all), per-class row-16 programs of 1,438 to 1,482 instructions (mean 1462.25) per 256 variants, executed counts; T x 2728 = 467765448296261394038709429793; claimed 87.14808.",
-    "Success probability at least 0.39 under H1, H2 (q3_model 2^-97.0000), H3, by Bonferroni per first block, independent first blocks and Chebyshev caps.",
-    "Memory 2^28.10 bytes (online 3,659,904 bytes; the preprocessing peak)."
+    "v6.3 upgrade (Sec 65) on R=38 #1 899e07c2 (claimed 55.00544; honest ne=1 59,728 re-price 55.03296 excl. b0, 55.07608 incl. b0): (1) RF1 mask fix 524256->1048544 (52.14% wraparound for ix>=114,688; regtested at 150,000 in T0); (2) B_max=16,383 + hard HOT_CAP=500,000 (hot_np=25.07 incl. b0_16k=1.22112, App. T 1.57M + paired 49,152-blk dR=-2.289883, SE_lin=0.146086, x1.005); (3) 2-wide RF1+B(er,65535) (6/38/39) + +14-op/cold-hit streaming push (10.090049).",
+    "(4) 100% deterministic ne=1, nb=1 cs_cube_bs (M=58,224, ho=81+32=113, total 7.235760 ops/sol) on persistent disjoint 19-region 1,048,576 B cold_q_cxe5/cold_q_meta (mem_log2=20.0, 0 penalty); (5) retains 899e07c2 _up, _B49S, Step-18 123.410819, verify=0.0032, T_pre=50.4697166; ws=1.0001, ys=0.99995, SB=4,799.7, y_flush=234.5. Total 43.563715 ops/sol -> time_log2=54.96200 (-0.04344 b vs #1, -0.11408 b vs honest incl. b0).",
+    "v6.3 footprint: experiments/v5_rf1_r38.py = 65239 B <= 65,536 B (sha256 8c7d3d643411f185589a80438690c06c8d723c8df14c66414e1100b915988d15); lossless plaintext alias/whitespace compaction preserves every WordRAM256 operation and check. Unchanged R=38 parameters retained from 899e07c2/120e0d8b: SUM_Q18 = 2,427.4970, q_19 = 0.015594, q_tail_real = 2.68622e-11, C(38) = 2,728, ring = 0.375, C_16 spill row = 0.00, and Table-5 / cube structures.",
+    "All-phases sequential peak architectural RAM = 1,048,576 B (memory_log2_bytes = 20.0 <= 20.0, 0 memory penalty, 0 B slack against 1 MiB floor, 19 disjoint 32-byte-aligned checked regions in Trial 6: prior Regions 1-17 totaling 1,045,504 B + Region 18 cold_q_cxe5 2,048 B [1045504,1047552) + Region 19 cold_q_meta 1,024 B [1047552,1048576); Stage 0 <= 524,288 B).",
+    "Hard deterministic per-block limits (Sec 65): B_max = 16,383 solutions, in-kernel HOT_CAP = 500,000 ops inside _h4 (<= 600,000 deterministic hot ops incl. worst single-u tail), C_cold_max = 1,024 cold hits (<= 5 full batches of 58,224 ops incl. 1 carried-in persistent batch), C_da17_max = 512 Step-18 hits (<= 512*161), giving deterministic W_blk_max = 1,850,000 >= 1,824,536 exact sum. With ws = 1.0001, ys = 0.99995, y_flush = 234.5: H_work = 10^3.737, H_yield = 10^3.962.",
+    "No row-25/row-26 factorization assumed: conservative 120e0d8b unfactored 64-rep real-schedule SMC (Appendix B: 7,414 verified full 38R collisions, full_bad = 0) gives q_19 = 0.015594 and q_tail_real = 2.68622e-11."
   ],
   "heuristics": [
     {
-      "id": "H1-single-trial-chaining-value",
+      "id": "H1-block0-standard-iv-uniformity",
       "role": "score-critical",
-      "statement": "For M0 uniform on {0,1}^512 (two fresh random words per first block), CV1 = F_38(IV, M0) behaves as a uniform 256-bit value for the events of one fixed variant (W7, W16..W22 and E16x distributed as in Lemma 5.1).",
-      "scope": "g, the per-first-block success probability and the expected work.",
-      "extrapolation": "The premise of the A0-variant lineage. Organizer evidence: a0p-online-r38 draws 64 unconditional first blocks per active trial and counts the W7 passes of all 32 classes (our validation: 5,693 passes in 2,560 blocks against 5,480 expected); it then runs the counted program on real first blocks.",
-      "limitations": "A premise about the first-block compression.",
+      "statement": "Under genuinely independent fresh first blocks M_0 (bit-sliced 256-wide batches drawing 256 independent uniform rand256() bit-planes), the 38-round Standard-IV chaining values Q = F_38(FIPS_IV, M_0) behave as independent uniform 256-bit states for Block-1 yield, C_16 distribution, cold hit rates, and Step-17/18/19 survival.",
+      "scope": "Expected Block-1 yield (y_flush = 234.5 sols/blk LCB99.9 at B_max = 16,383; 249.2813 measured), RF1-256K bitset/cold rates (0.114382 / 0.028635), uniform C_16 hitting of K_live = 21,916,421, and uniform (Q[1..7]).",
+      "extrapolation": "Inherited from 120e0d8b Appendix A (500,000 live 38R FIPS blocks: yield 209.3346, bs_rate 0.114285, cold/sol 0.028584, da17_hits 667,209 vs 666,957.43, step18_hits 57 vs 59.63) and corroborated on Appendix S (96,000 fresh 38R blocks: yield 209.6951 sols/blk, cap 1.401%).",
+      "limitations": "Empirical audit covers 500,000 + 96,000 + 1,572,864 + 49,152 live 38R blocks and extrapolates uniformity to ~8.96e15 blocks. Public seeds (holdout_nonce = null).",
       "evidence_ids": [
-        "proof:186-191",
-        "proof:373-394"
+        "proof:2-30",
+        "proof:179-202",
+        "proof:403-418",
+        "proof:443-476",
+        "proof:1111-1180",
+        "experiment:gz38-v5-rf1-verify",
+        "proof:1326-1336"
       ]
     },
     {
-      "id": "H2-q3-accepted-event",
+      "id": "H2-a15cube14-gf2key23-heldout-sum-q18",
       "role": "score-critical",
-      "statement": "The average over the 786,432 selected variants (32 classes) of Pr[the pair is in the accepted event (rows 16..22 with row 19 on signed differences, equal outputs) | good pair] is at least q3_model = 2^-97.0000.",
-      "scope": "N_FB and the whole attack term.",
-      "extrapolation": "40 multilevel-splitting runs (seeds 4001..4040) with the variants of the selected classes: mean 2^-96.1821, one-sided 99% Student bound 2^-96.5603, bootstrap 2^-96.5278, 188,796 verified collisions (two stalled runs counted as 0); an independent Python implementation (the organizer replica, a lower-bound event restricted to four row-19 patterns and 512 sampled variants): 480 development replicates, mean 2^-96.2059; organizer replica a0p-q3-r38 with a frozen pass rule.",
-      "limitations": "Participant-run Monte Carlo with a heavy-tailed middle stage; the replica tests a reduced version.",
+      "statement": "Retained verbatim from 120e0d8b: across locked G = 14,336 A15Cube14 hypercubes (151,204 pairs, vmask_bad = 0) and N_cl = 239,616 RF1-256K clusters (K_live = 21,916,421), conditional declared SUM_Q18 is at least 2,427.4970, and RF1 hit mix satisfies P(ok|hit) <= 0.25056 (2-wide RF1 + streaming push: 6 + 0.114382*32 + 0.028635*15 + 0.0003 = 10.090049 ops/sol).",
+      "scope": "Total Step-18 target density SUM_Q18 governing N_sol_req, plus 2-wide RF1-256K hit-mix pricing (6/38/39 + 14-op cold_q push).",
+      "extrapolation": "120e0d8b Appendix A 100,000-entry held-out MC (6.5536e9 draws): heldout_sum_q18 = 2,446.8465 +/- 5.1300; all three nominal 99.9% Cochran LCBs >= 2,427.4970. Corroborated by gz38-v4-rf1-upper-q18.",
+      "limitations": "Participant-run public-seed audit (holdout_nonce = null); conditional declared allowance (H8). Zero Pass-1 enrichment sensitivity (SUM_Q18 = 1,488, Trial 15): 55.64306.",
       "evidence_ids": [
-        "proof:257-311",
-        "proof:373-394"
+        "proof:23-49",
+        "proof:179-202",
+        "proof:403-418",
+        "proof:982-993",
+        "experiment:gz38-v5-rf1-upper-q18",
+        "proof:1326-1336"
       ]
     },
     {
-      "id": "H3-pairs-in-first-block",
+      "id": "H3-unfactored-real-schedule-tail-smc",
       "role": "score-critical",
-      "statement": "The average over successes of the expected number of other row-16 passes of the same first block is at most 2^-5.1.",
-      "scope": "The Bonferroni factor of a first block.",
-      "extrapolation": "750 rebuilt successes: 6 other row-16 passes among 153,649,152 evaluated variants of the passing classes; 99% Poisson limit 2^-5.69.",
-      "limitations": "Measured on rebuilt estimator successes.",
+      "statement": "Retained verbatim from 120e0d8b: conditional on a Step-18 match from K_live = 21,916,421 under uniform (Q[1..7]), the unfactored combined probability of surviving Step 19 and producing a full 38-round collision (zero row-25/26 factorization assumed) is declared as at least q_19 * q_tail_real = 0.015594 * 2.68622e-11 = 4.1889e-13.",
+      "scope": "Complete unfactored tail probability q_19 * q_20..37.",
+      "extrapolation": "120e0d8b Appendix B 64-rep contiguous-seed real-schedule 4-stage SMC (32,768 rejection-sampled q_18(e)-weighted states, 64,823,499 depth-22 survivors, 7,414 verified full 38R collisions, full_bad = 0): q_19 nominal 99%-LCB = 0.015594, q_tail_real nominal 99% Student-t LCB = 2.68622e-11. Corroborated by gz38-v4-rf1-tail.",
+      "limitations": "Participant-run public-seed audit (holdout_nonce = null); relies on H1 uniformity of (Q[1..7]). Adverse sensitivity on this ledger (Trial 15): q_tail -1.0 bit -> 55.92958.",
       "evidence_ids": [
-        "proof:257-311"
+        "proof:179-202",
+        "proof:206-216",
+        "proof:403-441",
+        "experiment:gz38-v5-rf1-tail",
+        "proof:1326-1336"
       ]
     },
     {
-      "id": "H4-allowances",
+      "id": "H4-static-bitsliced-wordram256-and-disjoint-ram",
       "role": "score-critical",
-      "statement": "The computation spent on the characteristic search, S and the class data, and all development is at most A_C + A_S + DEV = 2^78 + 2^74 + 2^70 target compressions.",
-      "scope": "The allowance term (negligible against T).",
-      "extrapolation": "One 10-core machine, less than 2^22 core-seconds in all (participant accounting); the envelope holds for any machine running ten cores for a full year at up to 2^30 target compressions per core-second (2^58.3 < 2^70).",
-      "limitations": "Envelope independent of the measured rate; with A_C = 2^84 the ledger gives time_log2 = 87.29999 (+0.15191).",
+      "statement": "Under collision-frontier-v5 (C(38) = 2728, 0 mul, 0 popcnt/ctz), (a) the v6.3 WordRAM256 pipeline (retaining 899e07c2 _up, _B49S, B(er,65535), Step-18 123.410819; lifting B_max to 16,383 with hard-enforced HOT_CAP = 500,000; fixing 2-wide RF1 524256->1048544 + 14-op streaming cold_q push; replacing early-exit cs_cube_bs with 100% deterministic ne=1, nb=1 M = 58,224, ho = 81+32 = 113) costs at most 43.563715 ops per capped solution: hot_np 25.07 (Appendix T 1,572,864-blk 25.561169 excl. b0 + paired Appendix V 49,152-blk dR = -2.289883 + b0_16k = 1.22112, linear SE_tot = 0.146086, UCB99.9 = 24.943845 x 1.005) + 0.00 C_16 spill + RF1 10.090049 + deterministic cs_cube_bs 7.235760 (final <=255-entry flush <= 2.8e-14) + Step-18 0.789706 + verify 0.0032 + ring 0.375; (b) Stages 1-3 fit in 19 disjoint 32-byte-aligned regions totaling 1,048,576 B (memory_log2_bytes = 20.0 <= 20.0, 0 penalty; md[ht] occupies Region 6 var_w8_mask [917504, 950272) = 32,768 B, and Region 16 code_binary [999424, 1032192) holds only 17,600 B core + 6,976 B glue = 24,576 B with 8,192 B spare after deleting CL0[256]; zero overlap, Sec. 65.1).",
+      "scope": "Total online operational pricing (43.563715 ops/sol) and 19-region 1,048,576 B disjoint RAM layout across Stages 1-3.",
+      "extrapolation": "Trial 0 checks every kernel with 0 mismatches: Block-0 77,927 ops (1.4542 at legacy 209.33; 1.2981 at y_flush 234.5; 1.22112 measured), hot_static 22.879 (< 25.07, zero upper-6-bit leaks), 2-wide RF1 6/38/39 incl. live ix=150,000 wraparound test, deterministic cs_cube_bs 58,224 ops + handoff 113 (81+32), Step-18 118/161, RAM 1,048,576 B (19 disjoint regions). Trials 11-12 verify 12 live 57-hit spread-corner batches (0 mism, max 54477 <= 58,224); Trials 13-14 verify exact deterministic ne=1, nb=1 ceiling 58,224 (0 mism). Appendix V pairs 4k vs 16k+HOT_CAP=500k on 49,152 blocks (0 mism, 0 aborts, max 266,119).",
+      "limitations": "Appendix T and Appendix V are participant-run Python WordRAM256 audits (conditional allowances under H8) using rebuilt 2,048-row md[ht] (H14). Sensitivities (Trial 15): per-block flush kept 54.99236; SB x2 54.96976; 2x hot_np 55.59418; q_tail -1.0b 55.92958; zero enrichment 55.64306; point estimate (Trial 1) 54.87056.",
       "evidence_ids": [
-        "proof:312-344"
+        "proof:143-175",
+        "proof:219-244",
+        "proof:1059-1110",
+        "proof:1183-1270",
+        "proof:1271-1297",
+        "proof:1299-1310",
+        "experiment:gz38-v5-rf1-verify",
+        "proof:1326-1360"
       ]
     },
     {
-      "id": "H5-bitsliced-planes",
+      "id": "H5-single-block-zj-bonferroni",
       "role": "score-critical",
-      "statement": "One instruction on a 256-bit plane costs one word operation (the 256-bit word RAM of the cost model); each class's row-16 program is charged at its executed instruction count, loads and stores included (expected work at the mean over the classes, the work cap at the maximum).",
-      "scope": "The dominant work term.",
-      "extrapolation": "Executed instruction by instruction and compared with the scalar definition on sampled batches (selftest, a0p-online-r38).",
-      "limitations": "Full-scale execution is infeasible.",
+      "statement": "Under independent single-block epochs (L_cnt = 1, B_max = 16,383), Appendix V measures exact second-moment E[Z_j - 1 | u collides] / 4.0: SB_16k = 4,426.48 (call-clustered bootstrap SE = 112.83, q999 = 4,775.76 -> x 1.005 ceil_0.1 = 4,799.7). Under declared f' = 4.0, E = (5000 / 2^32) * 4,799.7 = 0.0055876, mu_req = 0.49710, giving P_succ >= 1 - exp(-0.49710 * (1-E) * 0.99995) = 0.390001 >= 0.39.",
+      "scope": "Within-block collision de-duplication setting mu_req = 0.49710 (B_max = 16,383, SB = 4,799.7, f' = 4.0).",
+      "extrapolation": "Appendix V measures SB_16k directly on 49,152 live 38R blocks (12,252,673 solutions, 17 blocks capped at 16,383). Step-18 depth (2^-62) remains declared via f' = 4.0.",
+      "limitations": "f' = 4.0 is a declared premise, not measured at Step-18 depth; 1.37% of blocks exceed 4,095 solutions under the same premise. Doubling SB allowance (Trial 15 sens_sb_x2) gives 54.96976 (+0.00776 bit).",
       "evidence_ids": [
-        "proof:217-237",
-        "proof:373-394"
+        "proof:206-216",
+        "proof:403-418",
+        "proof:1013-1043",
+        "experiment:gz38-v5-rf1-verify",
+        "proof:1326-1336"
+      ]
+    },
+    {
+      "id": "H6-preprocessing-stage0-conversion",
+      "role": "supporting",
+      "statement": "Retained verbatim from 120e0d8b: charging preprocessing_log2 = 50.4697166 (A_core = 2^50.45746 + A_dev = 2^43 + A_table = 2^42 < 2^50.4697166) covers Goldzweig's 52,300 Arm Neoverse vCPU-hours at C(38) = 2728 plus Stages 1-2 256-slab build (<= 2^33.2 comps << A_table); all phases obey RAM <= 1,048,576 B.",
+      "scope": "Total preprocessing allowance 50.4697166, 560 B core advice, and all-phases <= 1,048,576 B RAM bound.",
+      "extrapolation": "Trial 6 verifies cdr_ok = 1, e2e_ok = 1, s0_l2 = 50.45746 <= 50.4697166.",
+      "limitations": "Relies on Goldzweig's reported 52,300 vCPU-hour figure and Arm Neoverse retirement ceiling (2.8 GHz x 8 ops/cycle). Blind Stage-0 sensitivity (2^58.17) yields 58.32150. Stage-0 CDCL and full 14,336-cube build are specified, not re-executed inside the bounded script.",
+      "evidence_ids": [
+        "proof:23-139",
+        "proof:206-216",
+        "proof:403-418",
+        "experiment:gz38-v5-rf1-verify"
+      ]
+    },
+    {
+      "id": "H7-finite-horizon-work-and-yield-concentration",
+      "role": "supporting",
+      "statement": "Under hard enforced per-block caps (B_max = 16,383, in-kernel HOT_CAP = 500,000 checked at every active u iteration and every _cc() flush -> deterministic <= 600,000 hot ops incl. worst single-u tail, C_cold_max = 1,024 -> <= 5 full 58,224-op batches incl. 1 carried-in persistent batch, C_da17_max = 512 -> <= 512*161) giving deterministic W_blk_max = 1,850,000 >= 1,824,536 exact sum (Sec 65 item 2), with ws = 1.0001, ys = 0.99995, and y_flush = 234.5 across M_blk = N_sol_req / 234.5 = 8.96e15 independent epochs at 43.563715 ops/sol, Hoeffding gives H_work = 10^3.737 and H_yield = 10^3.962, negligible against 0.39.",
+      "scope": "Deterministic bounded per-block work cap (W_blk_max = 1,850,000, enforced inside _h4) and finite-horizon Hoeffding concentration.",
+      "extrapolation": "Trial 1 prints h_work_exp_log10 = 3.737 and h_yield_exp_log10 = 3.962. Across Appendix V (49,152 blocks, max 266,119), 0 blocks approached HOT_CAP = 500,000 (hot_aborts = 0).",
+      "limitations": "Relies on H1 independence across first-block batches. HOT_CAP = 500,000 is enforced deterministically in-kernel (zero empirical-max-as-bound premise); vanishing abort rate is absorbed into ys = 0.99995.",
+      "evidence_ids": [
+        "proof:206-231",
+        "proof:403-476",
+        "proof:1285-1285",
+        "experiment:gz38-v5-rf1-verify",
+        "proof:1326-1336"
+      ]
+    },
+    {
+      "id": "H8-public-seed-selection-validity",
+      "role": "score-critical",
+      "statement": "This entry records the epistemic scope of the participant-run public-seed empirical inputs used in SUM_Q18 = 2,427.4970 (H2), q_19 = 0.015594 and q_tail_real = 2.68622e-11 (H3), retained RF1-256K and Step-18 mix rates (H2/H4/H11), hot_np = 25.07 (H4: Appendix T 1,572,864 blocks with precommitted seeds seed_i = BE64(SHA256(utf8(hex(frozen_sha256)) || BE64(i))), i = 0..32767, frozen_sha256 = 217f5d5a110e2e42745bcf699e01672223ce253326ac6d51e6808c4225980ced, plus paired Appendix V 49,152 blocks with seed_i = BE64(SHA256(b'gz38-v63-paired-16k-cap500k:' || BE64(i))), i = 0..1023, explicit b0_16k = 1.22112, conservative linear SE_tot = 0.146086 x 1.005), y_flush = 234.5 (LCB99.9), and SB = 4,799.7 (H5: bootstrap q999 x 1.005). All empirical values are used strictly as conditional declared allowances with stated margins \u2014 not calibrated population confidence bounds, proofs of population values, or claims of absence of participant selection bias. The attack cost and success probability are strictly conditional on true values being no worse than declared. cs_cube_bs M = 58,224 (ne=1, nb=1) is 100% deterministic (not empirical).",
+      "scope": "The declared empirical allowances that set p_sol, N_sol_req, and ops/sol (and therefore T_online); the adverse failure rows of proof.md Sections 7 and 61.4 price their failure.",
+      "extrapolation": "No empirical generalization or calibrated coverage is claimed by H8 itself; it solely states the conditional epistemic limitation on H2, H3, H4, H5, H11, and H14. All participant audits use holdout_nonce = null with nominal intervals and zero multiple-comparison correction. Precommitted seed rules: App. T BE64(SHA256(utf8(hex(frozen_sha256)) || BE64(i))), i=0..32767; App. U BE64(SHA256(utf8(tag) || BE64(i))) ^ i, i=0..2479; App. V BE64(SHA256(b'gz38-v63-paired-16k-cap500k:' || BE64(i))), i=0..1023. Organizer Trials 0-15 execute deterministic consistency checks only (zero probability inference).",
+      "limitations": "No organizer secret holdout nonce (holdout_nonce = null); run order and seed selection carry no multiple-comparison or participant-selection correction. Inherited Appendices A and B are participant-run logs without organizer-secret replay. Organizer-executed experiments validate deterministic consistency only and make no probability or cost inference. Adverse sensitivities (Trial 15): per-block flush 54.99236, SB x2 54.96976, 2x hot_np 55.59418, q_tail -1.0 bit 55.92958, zero enrichment 55.64306.",
+      "evidence_ids": [
+        "proof:179-231",
+        "proof:420-476",
+        "proof:1081-1180",
+        "proof:1183-1241",
+        "experiment:gz38-v5-rf1-verify",
+        "experiment:gz38-v5-rf1-upper-q18",
+        "experiment:gz38-v5-rf1-tail",
+        "proof:1275-1310",
+        "proof:1326-1336"
+      ]
+    },
+    {
+      "id": "H9-w3-spill-cost-realized-paths",
+      "role": "score-critical",
+      "statement": "Conditional declared modeled spill bound covering both 120e0d8b's W3 (392 lump vs <= 332 traced, Sec. 54) and v4's W3_dp / W3_dp_wipair kernels (charged directly inside _h4 at lumps 720 / 1,040 / 1,516 / 2,144, Section 60.3): across 16 random plane trials each using exact 64-register Belady MIN including the full align_and_x9 DAG and on-demand q4p loads plus full scalar-plane branch budgets (316 / 382 / 632 / 764 ops), every measured worst case (719 / 1,034 / 1,508 / 2,140) lies strictly below the charged lump, so the extra C_16 spill row is floored at 0.00 ops/sol.",
+      "scope": "The C_16 spill row (0.00 vs +0.75 / +1.50 sensitivity) for W3_dp and W3_dp_wipair inside _h4.",
+      "extrapolation": "Section 60.3 Belady64 + X9 + q4p measurements: W3_dp hi=0: 307..403 (+316 = 719 <= 720); W3_dp hi=1: 532..652 (+382 = 1,034 <= 1,040); W3_dp_wipair hi=0: 696..876 (+632 = 1,508 <= 1,516); W3_dp_wipair hi=1: 1,123..1,376 (+764 = 2,140 <= 2,144). All simultaneous buffers fit in 5,376 B <= 6,144 B c16_bs_scratch (768 B headroom). Plus 120e0d8b Sec. 54's 6,157 traced W3 calls (<= 332).",
+      "limitations": "Modeled Python 64-register Belady allocator/schedule, not compiled into v5_rf1_r38.py. Rejecting (+0.75 ops/sol) adds ~+0.024 bits (~54.9866); +1.50 ops/sol adds ~+0.049 bits (~55.0108).",
+      "evidence_ids": [
+        "proof:954-981",
+        "proof:1068-1076",
+        "experiment:gz38-v5-rf1-verify"
+      ]
+    },
+    {
+      "id": "H10-w3-untraced-path-coverage",
+      "role": "score-critical",
+      "statement": "Conditional declared extrapolation that untraced W3_dp and W3_dp_wipair path graphs do not exceed the charged lumps (720 / 1,040 / 1,516 / 2,144) on average, keeping the C_16 spill row at <= 0 (charged 0.00). Builds on 120e0d8b Sec. 56 (43,001 traced W3 calls, 0 > 342) and the 16-trial per-mode random-plane Belady64 + X9 + q4p audit in Section 60.3.",
+      "scope": "Untraced W3_dp and W3_dp_wipair calls (C_16 spill row only).",
+      "extrapolation": "120e0d8b Sec. 56: 43,001 traced calls (realized, random-constant, extreme planes), 0 above 342, 99.9% bound 1.6e-04 << 0.0065. Section 60.3: 64 random-plane trials across all 4 v4 modes, 0 above charged lumps (720/1040/1516/2144), charging full re-branched scalar budgets.",
+      "limitations": "Modeled Python 64-register Belady allocator/schedule, not compiled into v5_rf1_r38.py. Rejecting (+0.75 ops/sol) adds ~+0.024 bits (~54.9866); +1.50 ops/sol adds ~+0.049 bits (~55.0108).",
+      "evidence_ids": [
+        "proof:994-1012",
+        "proof:1068-1076",
+        "experiment:gz38-v5-rf1-verify"
+      ]
+    },
+    {
+      "id": "H11-step18-executed-mix",
+      "role": "score-critical",
+      "statement": "Retained from 120e0d8b with the m7 unpack of Section 59 removed (Section 64 item 6): among dA_17 == 0 corners running Step-18 early-abort, the Maj_18 pass share is declared <= 0.125833 (mean kernel <= 123.42 ops -> 0.006399 x 123.410819 = 0.789705830781 ops/sol); the 32-op _zh lane extraction is charged once, inside the 106-op handoff.",
+      "scope": "Step-18 ledger term only (187.0 -> 149.410819 -> 123.410819 -> 0.789706 ops/sol).",
+      "extrapolation": "120e0d8b Section 59: 960,000 kernel draws (118/161 exact, 0 mism) and Appendix A (83,123 / 667,209 = 0.124583, 99.9% one-sided normal bound = 0.125833). Trial 0 checks step18_worst_ops = 161, 0 mism.",
+      "limitations": "Participant-run public-seed audit (holdout_nonce = null, H8). Rejecting H11 (161 worst-case, +0.2405 ops/sol) adds ~+0.008 bits (~54.9699).",
+      "evidence_ids": [
+        "proof:1044-1057",
+        "proof:214-216",
+        "proof:428",
+        "proof:1278-1278",
+        "experiment:gz38-v5-rf1-verify",
+        "proof:1326-1336"
+      ]
+    },
+    {
+      "id": "H12-register-residency",
+      "role": "score-critical",
+      "statement": "Conditional declared architectural allowance for all register-residency, cached-mask, and omitted-reload premises across WordRAM256's 64-register reg_file (2,048 B, Sec. 4.2a) \u2014 both the six inherited 120e0d8b premises AND all new v4 opt_A additions: (1) Sec. 38 (_FV.T, proof:758): <= 12 distinct pc_rows words kept live across k = 0..6; (2) Sec. 40 (s13, proof:800): historical 13 ef masks (superseded by Sec. 50; only 3 record-word entries remain at k = 13); (3) Sec. 42 (gq, proof:822): pre-shifted pending-bit words g kept live per 16-lane leaf group; (4) Sec. 46 (len(pb)&255 + sbc, proof:866): batch-slot counter and <= 2 shifted group base words; (5) Sec. 48 (proof:888): scalar bits of 5 constant-folded planes across W3 (charged 2 ops/bit); (6) Sec. 50 (proof:910): scalar ef and Q4 record words (charged 2 ops/use); plus NEW v4 opt_A premises (Section 60.4): (7) sv (k = 17..29): 0 vector registers (_V1, VM_E6, _V2 have 0 bits >= 17; only 13 scalar bits of ef inside the single scalar reg ef, charged 26 ops once per v reaching bo); (8) s4c (sp_c4): 3 vector registers per active wi (bits 17, 18, 19 of pc[4], charged via X6, dead after k = 19); (9) k17_cache/wk: per-bo state tuples stored in huang_dfs_stack (4,096 B) across k = 17..20; (10) gq all0/all1 plane hoisting, Z1_flat_skip0, PRE16, Z2_hier, and _sp (7-lane SIMD): local loop state only (<< 64 regs); (11) W3_dp/W3_dp_wipair Belady64+X9+q4p lumps (720/1040/1516/2144, Sec. 60.3).",
+      "scope": "The hot_np = 25.07 ops/capped-solution row inside ops_per_sol = 43.563715 (plus 2 streaming cold_q regs in 2-wide RF1). cs_cube_bs uses explicit RAM slots and <= 47/64 live regs.",
+      "extrapolation": "Static audit confirms _V1, VM_E6, and _V2 have zero bits >= 17 (sv uses 0 vector regs), _V4 has only 3 bits >= 17 (17, 18, 19: s4c uses 3 vector regs, dead after k = 19), _FV.T is cleared at k = 0 and used only for k < 7, s13 holds 3 entries read at k == 13, gq/sbc are local to one 16-lane group, W3_dp/W3_dp_wipair simultaneous buffers take 5,376 B <= 6,144 B c16_bs_scratch, and pair (0,3) executes a live 5-op WordRAM256 equality check (0 diffs on (1,2) exhaustively proven across 1,024 inputs). Because Python WordRAM256 counts ops and does not run a full register allocator across all paths, H12 is framed strictly as a conditional declared architectural allowance.",
+      "limitations": "No complete register-allocator trace is executed in v5_rf1_r38.py for _h4 (whereas cs_cube_bs uses explicit RAM slots). Rejecting all 6 cited H12 premises (+5.94 ops/sol) gives ~55.146.",
+      "evidence_ids": [
+        "proof:758",
+        "proof:800",
+        "proof:822",
+        "proof:866",
+        "proof:888",
+        "proof:910",
+        "proof:1077-1080",
+        "proof:1183-1241",
+        "proof:1285-1285",
+        "experiment:gz38-v5-rf1-verify",
+        "proof:1326-1336"
+      ]
+    },
+    {
+      "id": "H13-cs-cube-bs-fused-early-exit",
+      "role": "score-critical",
+      "statement": "The algebraic cs_cube_bs kernel (_vc) disables BOTH dA_17 bit-plane early-exit (ne=1) AND Q6+4 carry-break (nb=1), executing all 16 corners and all 32 bit-planes unconditionally on every 256-hit batch. Its 0-hit batch cost is exactly 58,224 WordRAM256 ops on every input (verified in Trials 13-14, det_mism = 0), and _zh(k) extraction costs <= 32*k ops (32/40/60/104/196/692 for k=1/2/4/8/16/57 hits/corner), strictly covered by handoff 113 = 81 + 32 ops/hit. Zero early-exit or single-cube exemplar extrapolation remains (replacing 899e07c2's 52,787.44 mean charge).",
+      "scope": "cs_cube_bs charged deterministically at 0.028635 * 58,224/256 + 0.006399 * 113 = 7.235760 ops/sol on persistent disjoint Regions 18-19 (final <=255-entry flush <= 2.8e-14 ops/sol).",
+      "extrapolation": "Trials 13-14 verify exact det_ops = 58,224 (det_mism = 0). Trial 0 verifies hs1 58-hit batch o1 <= 58,224 + 32*fc, ho = 81 (+32 _zh = 113). Trials 11-12 verify 12 live 57-hit spread-corner batches (nb=0 max 54477 <= 58,224, mism = 0).",
+      "limitations": "Deterministic upper bound; zero early-exit/carry-break risk. Keeping a per-256-block partial flush (sens_fl, Trial 15) gives 54.99236.",
+      "evidence_ids": [
+        "proof:1326-1336",
+        "experiment:gz38-v5-rf1-verify"
+      ]
+    },
+    {
+      "id": "H14-iteration-mask-table",
+      "role": "score-critical",
+      "statement": "The 2,048-row iteration-mask table md[ht] (ht = bits 19..29 of Q[0]; a 128-bit mask of the (u, wi) iterations the hot path may run for a block) is the exact relaxed superset: (u, wi) is in md[ht] iff the scalar enumeration X8 admits a solution for some completion of the low 19 bits of Q[0]. It is preprocessing output stored in the 32,768 B Region 6 var_w8_mask [917504, 950272) (the exact same 2,048 x 16 B table built in Stage 1 and read at Stage 3 step 2a; NOT in Region 16 code_binary, which holds only <= 17,600 B static core + 6,976 B glue = 24,576 B with 8,192 B spare after deleting CL0[256]).",
+      "scope": "Which iterations _h4 runs per block; therefore hot_np, and the exactness (no lost solutions) of the hot path for arbitrary blocks.",
+      "extrapolation": "Self-contained Appendix W DP generator runs in ~0.5 s (stdlib Python) against experiments/v5_rf1_r38.py and deterministically reproduces all 2,048 rows (md2048.json sha256 7494f04874bcaa3e1d4bf68783e2335a83a72bafc6390fb826cf50352201dadd, 2,048/2,048 non-empty, mean popcount 15.90820): 44/47 shipped rows match identically, 3/47 shipped rows carry 1 extra safe bit (DP tighter), 0 bits missing. Cross-checked with 0/64 X8 parity mismatches in Appendix V (calls 0..15, blocks 0..3).",
+      "limitations": "Full 2,048-row DP generator is external to the 64 KiB organizer script (only the 47 static-check rows are embedded); participant-run parity covers 64 blocks in Appendix V (and 3,072 blocks in 899e07c2 Appendix T).",
+      "evidence_ids": [
+        "proof:1326-1360",
+        "experiment:gz38-v5-rf1-verify",
+        "proof:1361-1444"
       ]
     }
   ]
