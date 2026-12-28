@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "experiments": [
+    {
+      "id": "gz37-v5-rf1-verify",
+      "kind": "python-message-pairs-v1",
+      "program": "experiments/v5_rf1_r37.py",
+      "event": {
+        "kind": "full-collision"
+      },
+      "scope": "Deterministic WordRAM256 checks for sha256-r37-prefix-v1 (v6.3 Section 64: _up mask drop + _B49S + hard-enforced HOT_CAP=500,000 hot_np=24.57 from Appendix S 768k + paired 49,152-block R=37 dR=-0.929493; 2-wide 128-bit base_mid RF1-256K 6/38/39 with 524256->1048544 full-scale wraparound fix, live ix>=114,688 regression test, and +14-op/cold-hit streaming push; 100% deterministic ne=1, nb=1 cs_cube_bs M=58,224 + ho=113 (81+32) on persistent disjoint 19-region 1,048,576 B cold_q_cxe5/cold_q_meta; Step-18 123.410819; verify=0.0032; ws=1.0001; W_blk_max=1,850,000; mu_req=0.49702; T_pre=50.5145; ops_per_sol=43.813715 (incl. +0.75 C_16 spill, H10 dropped); time_log2=55.06572; 65319 B <= 65,536 B). ALL trials 0..255 return null pairs by design. Organizer trials are consistency checks and make no cost or probability inference.",
+      "hypothesis": "Returned pairs: 0 in all trials 0..255 (by design). Trial 0: all_checks_ok=1, table5_witness_ok=1, std25_and_std24_ok=1, bs_block0_mism=0, bs_block0_ops_per_sol=1.4093, hot_static_mism=0, hot_static_ops_per_sol=20.788 (< 24.57), rf1_mism=0 (incl. ix=150,000 wraparound test), rf1_miss_ops=6, rf1_hit_fail_ops=38, rf1_hit_ok_ops=39, cs_cube_mism=0, cs_cube_bs_256_ops=58224, cs_cube_handoff_ops=113, step18_abort_mism=0, step18_worst_ops=161. Trial 1: peak_ram_bytes=1048576, memory_log2_bytes=20.0, preprocessing_log2=50.5145, ops_per_sol=43.813715, hot_np=24.57, b_max=16383, sb=4662.9, mu_req=0.49702, primary_time_log2=55.06572, primary_scalar_score=55.06572, base_ledger=55.15529, sens_pt=54.97479, h_work_exp_log10=3.789, h_yield_exp_log10=4.009, p_succ_bonferroni_lb=0.390001. Trial 6: cdr_ok=1, e2e_ok=1, mini_cl=48, n_reg=19, disj_ok=1, peak_ram_bytes=1048576, slack_b=0, xs_mism=0, pre_l2=50.5145. Trials 11..12: csf_n=6, csf_mism=0, csf_hits>=57, csf_max<=58224. Trials 13..14: det_ops=58224, det_mism=0. Trial 15: cs_m=58224.0, sens_fl=55.09395, sens_sb_x2=55.07328, sens_hot_x2=55.68571, sens_h3_m1=56.03462, sens_zero=55.74635."
+    },
+    {
+      "id": "gz37-v5-rf1-upper-q18",
+      "kind": "python-message-pairs-v1",
+      "program": "experiments/v5_rf1_r37.py",
+      "event": {
+        "kind": "full-collision"
+      },
+      "scope": "Deterministic algebraic & public-seed (holdout_nonce=null; NOT a secret-nonce holdout) verification of GF(2) Maj_18 Pass-1 C++/Python parity, 14-corner A15Cube14 hypercube + GF2Key23 (bit 0 ^ bit 19 XOR fold) collapse on Cube #1 (a14=0xe7469ee2, base=0x5dea02a0, vmask=0xff3f), and public-seed held-out q_18 Pass-1 ranking discrimination across Goldzweig's pair and 6 distinct-A14 super-clusters (trials 0..7, 107,520 conditional draws/trial). ALL trials 0..255 return null pairs by design.",
+      "hypothesis": "Returned pairs: 0 across all trials 0..255 (null pairs by design). Trials 0..7 confirm cpp_ok=3, cpp_n=2393, gz_ok=1, c1_corners=14, c1_vbad=0, c1_kpi=56320, c1_cl=1347, c1_nofold=1592, c1_saved=245, c1_ratio=41.81, n_ranked=168, ho_draws=107520, and public-seed r_over_u > 1 across trials 0..7. Consistency check only; score-critical SUM_Q18=2425.0 is priced by the adverse zero-enrichment row (55.74635 on this ledger)."
+    },
+    {
+      "id": "gz37-v5-rf1-tail",
+      "kind": "python-message-pairs-v1",
+      "program": "experiments/v5_rf1_r37.py",
+      "event": {
+        "kind": "full-collision"
+      },
+      "scope": "Deterministic algebraic & public-seed (holdout_nonce=null) verification of Table 5 message-schedule identities (cnt8_ok=1, tau_ok=1), c7ccedd9's RF1-256K 37-round semi-free-start collision witness (witness_ok=1), the exact (Q[1..7]) <-> (W[6..0]) measure-preserving bijection (bijection_ok=1), and 8 fresh-seed REAL-SCHEDULE 4-stage SMC replicates directly sampling (W[3..6]) -> real W[18..26] and checking real dW[25]==0, dW[26]==0, and joint full 37-round collisions with zero row-25/26 factorization shortcut. ALL trials 0..255 return null pairs by design.",
+      "hypothesis": "Returned pairs: 0 across all trials 0..255 (null pairs by design). Trials 0..7 confirm cnt8_ok=1, tau_ok=1, witness_ok=1, bijection_ok=1, pool19=16. Small-sample 16-state SMC counts are seed-dependent (consistency check only): r19 ~0.01-0.025, dw26_r ~0.1484, 0 to a few dw25, and every joint hit verified as a full 37-round SFS collision. Declared rates come from c7ccedd9's conservative 64-rep unfactored audit (Appendix B-37: 7,317 verified full 37R/38R collisions, full_bad=0, q_19=0.015460, q_tail_real=2.61398e-11); unchanged from d87ec32d."
+    }
+  ]
+}
