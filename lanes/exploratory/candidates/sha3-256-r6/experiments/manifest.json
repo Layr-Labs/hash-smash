@@ -1,29 +1,29 @@
 {
+  "schema_version": 1,
   "experiments": [
     {
-      "event": {
-        "expected_hex": "0000000000000000000000000000000000000000000000000000000000000000",
-        "kind": "digest-xor-mask",
-        "mask_hex": "ff0f000000000000000000000000000000000000000000000000000000000000"
-      },
-      "hypothesis": "The emitted programs reproduce the declared hashes, implement the checked chain and controller paths, and return pairs satisfying the declared projected event.",
-      "id": "exact-controller",
+      "id": "exact-witness-and-h2",
       "kind": "python-message-pairs-v1",
-      "program": "experiments/compact.py",
-      "scope": "Regenerate the r6 step and controller, check all hashes and packed-field boundaries, execute scalar equivalence and every controller path including the all-no-DP charged-limit halt, then return 12-bit projected pairs."
+      "program": "experiments/verify_r6.py",
+      "hypothesis": "The 4-round period-32 differential core (R1: 66 active, 94 passive, w1=141; R2: w2=23; R3: w3=11 with differential round constants dRC1..dRC3), 4 active Round-4 rows (c_prod=1/256, p_max(R4)=1/256), four full-production 271-byte A^(3) == 6cp_C witnesses, and 256 deterministic salted 271-byte 12-bit VOW DP runs reproduce cleanly and satisfy the orthogonal 12-bit projected collision predicate.",
+      "scope": "Verify period-32 trail invariants through LOCKED_dA4 -> dB4, four 271-byte v6 A^(3) == 6cp_C witnesses under 6-round FIPS-202 SHA3-256, the v6 12-bit VOW DP pair, and 256 deterministic salted 271-byte 12-bit VOW DP runs on digest mask ff0f00....",
+      "event": {
+        "kind": "digest-xor-mask",
+        "mask_hex": "ff0f000000000000000000000000000000000000000000000000000000000000",
+        "expected_hex": "0000000000000000000000000000000000000000000000000000000000000000"
+      }
     },
     {
-      "event": {
-        "expected_hex": "0000000000000000000000000000000000000000000000000000000000000000",
-        "kind": "digest-xor-mask",
-        "mask_hex": "ff0f000000000000000000000000000000000000000000000000000000000000"
-      },
-      "hypothesis": "The comparator-F union lower bound is arithmetically at least 0.39 under the stated aggregate H1 premise.",
       "id": "success-certificate",
       "kind": "python-message-pairs-v1",
-      "program": "experiments/compact.py",
-      "scope": "Recompute Appendix A at 200-digit precision, check every outward interval and the adjacent-grid straddle, while rerunning the exact emitters and path checks."
+      "program": "experiments/verify_r6.py",
+      "hypothesis": "All 256 embedded virgin-seed raw calibration rows replay exact mean/SD/SE/Student-t_255 UCB/N_BUDGET, the exact integer power time_log2 bound holds while the lower 10^-5 grid point fails, freestanding memory is <= 1 MiB, the 220-digit directionally rounded P_F >= 0.39 bound holds, and 256 orthogonal salted 271-byte 12-bit VOW DP runs verify deterministically.",
+      "scope": "Recompute the 220-digit directionally rounded comparator success bound P_F >= 0.39409652 > 0.39 (0.39309652 > 0.39 at F_trunc=10^-3), replay all 256 raw [sid, p1_ops, p2_ops, hits, da3_hits] rows and SHA-256, verify N_BUDGET and integer-power time_log2 bound, check DP mask disjointness and WordRAM256 fraction, and return 256 orthogonal 12-bit VOW DP pairs on digest mask 00f0ff....",
+      "event": {
+        "kind": "digest-xor-mask",
+        "mask_hex": "00f0ff0000000000000000000000000000000000000000000000000000000000",
+        "expected_hex": "0000000000000000000000000000000000000000000000000000000000000000"
+      }
     }
-  ],
-  "schema_version": 1
+  ]
 }
