@@ -6,23 +6,23 @@
         "kind": "digest-xor-mask",
         "mask_hex": "ff0f000000000000000000000000000000000000000000000000000000000000"
       },
-      "hypothesis": "The emitted programs reproduce the declared hashes, implement the checked chain and controller paths, and return pairs satisfying the declared projected event.",
-      "id": "exact-controller",
+      "hypothesis": "Locked 4-round trail, 160/160 L_5 rank, exact rational p_coll=152097259545/2^183 and p_max=1/2^138, 4 v7.12c A^(3) witnesses, v7.12c dp_pair_12b, 512 64-bit R4->R5 checks, 64 R4->R5 DP walks, and 256 packed-48-bit-slot DP controller runs reproduce deterministically.",
+      "id": "exact-witness-and-h2",
       "kind": "python-message-pairs-v1",
-      "program": "experiments/compact.py",
-      "scope": "Regenerate the r6 step and controller, check all hashes and packed-field boundaries, execute scalar equivalence and every controller path including the all-no-DP charged-limit halt, then return 12-bit projected pairs."
+      "program": "experiments/verify_r6.py",
+      "scope": "Derive p_coll/p_max/rank/span from LOCKED_dA4_PRIMARY, verify R1..R3 witnesses and dp_pair_12b, run 256 salted 271B 12-bit trials for mask ff0f00...., and verify constructive advice DP bounds < 2^48."
     },
     {
       "event": {
         "expected_hex": "0000000000000000000000000000000000000000000000000000000000000000",
         "kind": "digest-xor-mask",
-        "mask_hex": "ff0f000000000000000000000000000000000000000000000000000000000000"
+        "mask_hex": "00f0ff0000000000000000000000000000000000000000000000000000000000"
       },
-      "hypothesis": "The comparator-F union lower bound is arithmetically at least 0.39 under the stated aggregate H1 premise.",
+      "hypothesis": "All 256 virgin raw calibration rows (9930000..9930255) replay exact mean/SD/SE/Student-t_255 UCB/N_BUDGET, integer-power time_log2 cert holds, freestanding RAM <= 1 MiB, P_F >= 0.39110000 > 0.39 at E_tot=8961147863287236461796, and 256 orthogonal DP runs verify deterministically.",
       "id": "success-certificate",
       "kind": "python-message-pairs-v1",
-      "program": "experiments/compact.py",
-      "scope": "Recompute Appendix A at 200-digit precision, check every outward interval and the adjacent-grid straddle, while rerunning the exact emitters and path checks."
+      "program": "experiments/verify_r6.py",
+      "scope": "Recompute 220-digit outward P_F from derived p_coll/p_max, replay all 256 raw rows and SHA-256, verify N_BUDGET/time_log2/WordRAM256, and run 256 orthogonal 12-bit trials for mask 00f0ff...."
     }
   ],
   "schema_version": 1
