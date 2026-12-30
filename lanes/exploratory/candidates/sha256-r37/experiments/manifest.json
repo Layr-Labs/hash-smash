@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "experiments": [
+    {
+      "id": "gz37-v8-rf1-verify",
+      "kind": "python-message-pairs-v1",
+      "program": "experiments/v7_rf1_r37.py",
+      "event": {
+        "kind": "full-collision"
+      },
+      "scope": "Section-66 deterministic WordRAM256 verification for sha256-r37-prefix-v1: G=16,384, N_cl=244,224, H15 LCB99=1.0333 -> SUM_Q18=2508.33265010; lossless mixed DP dictionaries with worst 54 ops/block; H16 forced-drain charge 0.002643770034319963; exact 24-region 1,048,576 B layout; final cluster regression 243,824..244,223. Trial 0 _vr executes literal Q and original M_0[0..7] cold-ring stores plus the M_0 full-verify load and equality check. ALL trials 0..255 return null pairs by design.",
+      "hypothesis": "Returned pairs: 0 in all trials. Trial 0: all_checks_ok=1 (including literal M_0 cold-ring store/load equality), hot_static_mism=0, hot_static_ops_per_sol=18.969, rf1_mism=0, rf1_miss_ops=6, rf1_hit_ok_max=39.0, cs_cube_mism=0, cs_cube_det_ops=54903, cs_cube_handoff_ops=110, step18_abort_mism=0. Trial 1: ops_per_sol=41.556781668389675, primary_time_log2=54.89734, peak_ram_bytes=1048576, mu_req=0.49713, p_succ_bonferroni_lb=0.390001, h_work_exp_log10=4.410, h_yield_exp_log10=5.179. Trial 6: n_reg=24, disj_ok=1, slack_b=0, dp4_crc=710230546, dp_dict_bytes=6272, dp_dec_worst_ops=54. Trial 15: sens_h15_lcb999=54.90794, sens_cold_cap=55.00692, sens_zero=55.62228, sens_joint=56.46857. Public-seed consistency checks only; no full-scale collision or secret-holdout claim."
+    },
+    {
+      "id": "gz37-v8-rf1-upper-q18",
+      "kind": "python-message-pairs-v1",
+      "program": "experiments/v7_rf1_r37.py",
+      "event": {
+        "kind": "full-collision"
+      },
+      "scope": "Deterministic algebraic and public-seed (holdout_nonce=null) verification of GF(2) Maj_18 parity, the 14-corner A15Cube14/GF2Key23 collapse, and eight base ranking trials. Section-66 separately declares the strictly disjoint r37 H15 audit for G=16,384/N_cl=244,224 with conservative LCB99=1.0333. ALL trials return null pairs by design.",
+      "hypothesis": "Returned pairs: 0 across all trials. Trials 0..7 confirm the existing cpp/gz/cube/GF2Key23 consistency counts. These are not a secret-nonce holdout and do not independently re-execute the H15 strata; score-critical SUM_Q18=2508.33265010 is conditional on H8/H15 and priced by LCB99.9=54.90794 and zero-enrichment=55.62228 sensitivities."
+    },
+    {
+      "id": "gz37-v8-rf1-tail",
+      "kind": "python-message-pairs-v1",
+      "program": "experiments/v7_rf1_r37.py",
+      "event": {
+        "kind": "full-collision"
+      },
+      "scope": "Deterministic algebraic & public-seed (holdout_nonce=null) verification of Table 5 message-schedule identities (cnt8_ok=1, tau_ok=1), c7ccedd9's RF1-256K 37-round semi-free-start collision witness (witness_ok=1), the exact (Q[1..7]) <-> (W[6..0]) measure-preserving bijection (bijection_ok=1), and 8 fresh-seed REAL-SCHEDULE 4-stage SMC replicates directly sampling (W[3..6]) -> real W[18..26] and checking real dW[25]==0, dW[26]==0, and joint full 37-round collisions with zero row-25/26 factorization shortcut. ALL trials 0..255 return null pairs by design.",
+      "hypothesis": "Returned pairs: 0 across all trials. Trials 0..7 confirm cnt8/tau/witness/bijection and real-schedule SMC consistency. Declared rates remain the r37-native 120e0d8b Appendix-B values (7,414 direct verified full38/full37 collisions, full_bad=0, q_19=0.015594, q_tail_real=2.68622e-11); no r38-only collision evidence is used. Older-tail sensitivity is 54.99320 and joint H15-LCB99.9/tail-0.5-bit/2x-hot sensitivity is 56.46857."
+    }
+  ]
+}
