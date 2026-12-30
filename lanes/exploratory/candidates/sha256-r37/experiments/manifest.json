@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "experiments": [
+    {
+      "id": "gz37-v82b-rf1-verify",
+      "kind": "python-message-pairs-v1",
+      "program": "experiments/v82b_rf1_r37.py",
+      "event": {
+        "kind": "full-collision"
+      },
+      "scope": "Deterministic WordRAM256 verification for sha256-r37-prefix-v1 (v8.2-B Sec 67, App W: 4-window DP l4_opt2 literal inside _h4 + literal 832 B PC1 in pc_rows + literal W3_stream_v3 + literal Mode-U x4/x7/rx cold-hit batching + preshifted A14S-64b G=16,384 N_cl=252,416 18-slot det cs_cube_bs v3 M=56,500 ho=116 + SIMD Step-18 105/144 + 24-region disjoint 1,048,576 B RAM, 0 B OOB, 0 B overlap; H15 LCB99=1.0574x; ops_per_sol=41.261331, time_log2=54.85588, 65374 B <= 65,536 B). ALL trials 0..255 return null pairs by design.",
+      "hypothesis": "Returned pairs: 0 in all trials 0..255. Trial 0: all_checks_ok=1, table5_witness_ok=1, std25_and_std24_ok=1, bs_block0_mism=0, bs_block0_ops=73589, hot_static_mism=0, rf1_mism=0, rf1_miss_ops=6, rf1_hit_ok_max=39.0, cs_cube_mism=0, cs_cube_det_ops=56500, cs_cube_handoff_ops=116, step18_abort_mism=0, step18_worst_ops=144. Trial 1: peak_ram_bytes=1048576, memory_log2_bytes=20.0, preprocessing_log2=50.5145, ops_per_sol=41.261330612552, hot_np=21.96, b_max=16383, sb=4692.3, mu_req=0.49712, primary_time_log2=54.85588, primary_scalar_score=54.85588, h_work_exp_log10=4.383, h_yield_exp_log10=5.168, p_succ_bonferroni_lb=0.390006. Trial 6: cdr_ok=1, e2e_ok=1, n_reg=24, disj_ok=1, peak_ram_bytes=1048576, slack_b=0, dp4_crc=710230546. Trials 11..14: det_min=det_max=56500, det_mism=0. Trial 15: cs_m=56500.0, sens_h15_lcb999=54.87372, sens_zero=55.61226, sens_cold_cap=54.96922, sens_joint=56.44120."
+    },
+    {
+      "id": "gz37-v82b-rf1-upper-q18",
+      "kind": "python-message-pairs-v1",
+      "program": "experiments/v82b_rf1_r37.py",
+      "event": {
+        "kind": "full-collision"
+      },
+      "scope": "Deterministic algebraic & public-seed (holdout_nonce=null) verification of GF(2) Maj_18 Pass-1 C++/Python parity, 14-corner A15Cube14 + GF2Key23 collapse on Cube #1, and held-out q_18 ranking discrimination across 8 trials. ALL trials 0..255 return null pairs by design.",
+      "hypothesis": "Returned pairs: 0 across all trials 0..255. Trials 0..7 confirm cpp_ok=3, cpp_n=2393, gz_ok=1, c1_corners=14, c1_vbad=0, c1_kpi=56320, c1_cl=1347, c1_nofold=1592, c1_saved=245, c1_ratio=41.81, n_ranked=168, ho_draws=107520. Consistency checks only (holdout_nonce=null); zero-enrichment sensitivity=55.61226."
+    },
+    {
+      "id": "gz37-v82b-rf1-tail",
+      "kind": "python-message-pairs-v1",
+      "program": "experiments/v82b_rf1_r37.py",
+      "event": {
+        "kind": "full-collision"
+      },
+      "scope": "Deterministic algebraic & public-seed (holdout_nonce=null) verification of Table-5 identities, 37-round SFS witness, exact (Q[1..7]) <-> (W[6..0]) bijection, and 8 fresh-seed unfactored real-schedule 4-stage SMC replicates. ALL trials 0..255 return null pairs by design.",
+      "hypothesis": "Returned pairs: 0 across all trials 0..255. Trials 0..7 confirm cnt8_ok=1, tau_ok=1, witness_ok=1, bijection_ok=1, pool19=16. Declared rates come from 120e0d8b's 64-rep unfactored audit (Appendix B: 7,414 verified collisions, full_bad=0, q_19=0.015594, q_tail_real=2.68622e-11). Consistency checks only (holdout_nonce=null); -1.0 bit tail sensitivity=55.81984."
+    }
+  ]
+}
